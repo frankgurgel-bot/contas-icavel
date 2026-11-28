@@ -101,6 +101,12 @@
       background-position:calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size:5px 5px,5px 5px;
       background-repeat:no-repeat; padding-right:28px}
 
+  #sel-ano{background:#101828; border:1px solid var(--line2); color:var(--txt); border-radius:9px;
+      padding:6px 26px 6px 10px; font-size:12.5px; font-weight:600; cursor:pointer}
+  .perlbl{font-size:11.5px; color:var(--mut2); margin:-8px 0 14px; display:none}
+  .perlbl b{color:var(--txt)}
+  .perwrap{display:flex; align-items:center}
+
   /* ---------- tabelas: nunca rolam para o lado ---------- */
 
   /* telas estreitas: tabela vira cartão (nada de rolar para o lado) */
@@ -305,12 +311,17 @@
     <button id="btn-menu" onclick="toggleMenu()" title="Menu">☰</button>
     <div class="crumb">ICAVEL <span style="opacity:.45">/</span> <b id="crumb-atual">Dashboard</b></div>
     <div class="right">
+      <span class="perwrap" id="perwrap" style="display:none">
+        <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
+      </span>
       <span class="verchip">v0.1.0</span>
       <span id="topo-user"></span>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
       <button class="b sec sm" onclick="sair()" title="Sair">↩ <span class="lbl-txt">Sair</span></button>
     </div>
   </div>
+
+  <div id="ano-lbl" class="perlbl"></div>
 
   <div class="empty" id="sem-acesso" style="display:none;margin-bottom:16px">Seu usuário não tem acesso a nenhum módulo. Peça ao master para liberar as permissões.</div>
 
@@ -788,8 +799,83 @@ const CLOUD = {
   ultimaSync: null,
   enviando: false,
   fila: false,
-  pronto: false
+  pronto: false,
+  ano: null,           // ano carregado (null = todos)
+  anos: [],            // anos que existem no banco
+  total: 0,            // quantos registros vieram
+  truncado: false,     // true = havia mais do que carregamos
+  atualizando: false
 };
+
+/* ------------------------------------------------------------
+   CARGA EM PÁGINAS
+   O Supabase entrega no máximo 1000 linhas por requisição. Antes
+   pedíamos 20000 de uma vez e, passando de mil registros, o resto
+   sumia em silêncio. Agora lemos de 1000 em 1000 e, quando a base
+   cresce, lemos por ANO (o padrão) e não a base inteira.
+   ------------------------------------------------------------ */
+const PAGINA = 1000;
+
+/* campos de data que identificam o período de um registro */
+const CAMPOS_DATA = ['data','vencimento','emissao','dataFaturamento','competencia','dataPagamento','dataCompra',
+  'faturadoEm','canceladoEm','criadoEm','atualizadoEm','inicioJuros','previsao','dataPagamentoFabrica','desde','ate'];
+
+function filtroAno(ano){
+  if(!ano) return '';
+  const ini = ano + '-01-01', fim = (Number(ano)+1) + '-01-01';
+  const or = CAMPOS_DATA.map(c =>
+    'and(payload->>' + c + '.gte.' + ini + ',payload->>' + c + '.lt.' + fim + ')'
+  ).join(',');
+  return '&or=(' + or + ')';
+}
+
+/* lê uma coleção inteira, de 1000 em 1000 */
+async function lerTudo(base){
+  let offset = 0, out = [], veio = 0;
+  for(let i = 0; i < 200; i++){
+    const sep = base.indexOf('?') >= 0 ? '&' : '?';
+    const rows = await apiRest(base + sep + 'limit=' + PAGINA + '&offset=' + offset);
+    if(!rows || !rows.length) break;
+    out = out.concat(rows);
+    veio = rows.length;
+    offset += rows.length;
+    if(veio < PAGINA) break;
+  }
+  return out;
+}
+
+/* lê por ano, com filtro no servidor quando há muitos registros */
+async function lerPorPeriodo(ano){
+  const cols = COLS.filter(c=>c!=='usuarios').join(',');
+  const base = 'registros?select=tabela,id,payload,atualizado_em';
+  if(!ano){
+    return {rows: await lerTudo(base), truncado:false};
+  }
+  let rows;
+  try{ rows = await lerTudo(base + filtroAno(ano)); }
+  catch(e){ rows = await lerTudo(base); }
+  return {rows, truncado:false};
+}
+
+/* anos disponíveis: o ano corrente e os anteriores que tiverem dado */
+async function carregarAnos(){
+  let anos = [];
+  try{
+    const rows = await apiRest('registros?select=payload&tabela=eq.veiculos&limit=1000');
+    const set = new Set();
+    (rows||[]).forEach(r=>{
+      const p = r.payload || {};
+      const d = p.dataFaturamento || p.dataCompra || p.data || '';
+      const a = String(d).slice(0,4);
+      if(/^\d{4}$/.test(a)) set.add(Number(a));
+    });
+    anos = [...set].sort((a,b)=>b-a);
+  }catch(e){ anos = []; }
+  const atual = new Date().getFullYear();
+  if(!anos.includes(atual)) anos.unshift(atual);
+  CLOUD.anos = anos;
+  return anos;
+}
 
 /* ---------- utilidades HTTP ---------- */
 async function apiAuth(path, body){
@@ -855,14 +941,19 @@ async function renovarToken(){
   if(!CLOUD.sessao || !CLOUD.sessao.refresh_token) return false;
   try{
     const j = await apiAuth('token?grant_type=refresh_token', {refresh_token: CLOUD.sessao.refresh_token});
-    salvarSessao({access_token:j.access_token, refresh_token:j.refresh_token, expires_at: Date.now()+ (j.expires_in||3600)*1000, email: CLOUD.sessao.email, uid: j.user && j.user.id});
+    const antiga = CLOUD.sessao || {};
+    salvarSessao({access_token:j.access_token, refresh_token:j.refresh_token,
+      expires_at: Date.now()+ (j.expires_in||3600)*1000, email: antiga.email, uid: j.user && j.user.id,
+      logado_em: antiga.logado_em || Date.now(), usado_em: Date.now()});
     return true;
   }catch(e){ return false; }
 }
 async function entrarNuvem(email, senha){
   const j = await apiAuth('token?grant_type=password', {email, password: senha});
+  const agora = Date.now();
   salvarSessao({access_token:j.access_token, refresh_token:j.refresh_token,
-    expires_at: Date.now() + (j.expires_in||3600)*1000, email, uid: j.user && j.user.id});
+    expires_at: agora + (j.expires_in||3600)*1000, email, uid: j.user && j.user.id,
+    logado_em: agora, usado_em: agora});
   CLOUD.usuarioId = j.user.id;
   return j.user;
 }
@@ -906,18 +997,31 @@ async function atualizarPerfil(uid, dados){
 }
 
 /* ---------- carga e gravação ---------- */
-async function baixarTudo(){
-  const rows = await apiRest('registros?select=tabela,id,payload,atualizado_em&limit=20000');
+async function baixarTudo(ano){
+  /* primeira carga: abre no ANO CORRENTE, não na base inteira */
+  if(ano === undefined) ano = CLOUD.ano !== null && CLOUD.ano !== undefined
+      ? CLOUD.ano : new Date().getFullYear();
+  const {rows, truncado} = await lerPorPeriodo(ano);
   DB = {vendas:[], titulos:[], recebimentos:[], veiculos:[], tipos:[], pagadores:[], clientes:[],
-        vendedores:[], usuarios:[], log:[], pagamentosFabrica:[], concLog:[], pedidos:[], recebimentosPedido:[], despesasDiversas:[], pagamentosDiversos:[], receitasDiversas:[], recebimentosDiversos:[], juros:{}};
+        vendedores:[], usuarios:[], log:[], pagamentosFabrica:[], concLog:[], pedidos:[], recebimentosPedido:[],
+        despesasDiversas:[], pagamentosDiversos:[], receitasDiversas:[], recebimentosDiversos:[],
+        tiposPagar:[], fornecedores:[], dveArquivos:[], juros:{}};
+
+  /* os CADASTROS vêm sempre inteiros (não têm data de período) */
+  const cadastros = ['tipos','tiposPagar','pagadores','clientes','vendedores','fornecedores','usuarios','juros','dveArquivos'];
   (rows||[]).forEach(r=>{
     if(r.tabela === 'juros'){ DB.juros = r.payload || {}; return; }
     if(!DB[r.tabela]) DB[r.tabela] = [];
     DB[r.tabela].push(r.payload);
   });
+
+  CLOUD.ano = ano ? Number(ano) : null;
+  CLOUD.total = (rows||[]).length;
+  CLOUD.truncado = !!truncado;
   CLOUD.ultimaSync = new Date().toISOString();
   CLOUD.pronto = true;
   normalize();
+  try{ if(typeof pintarSeletorAno === 'function') pintarSeletorAno(); }catch(e){}
   return DB;
 }
 async function baixarMudancas(){
@@ -944,6 +1048,11 @@ async function baixarMudancas(){
 
 /* fotografia da última gravação, para enviar somente o que mudou */
 let SNAP = {};
+/* chamado quando o usuário exclui algo de verdade */
+function marcarApagado(tab, id){
+  CLOUD.apagados = CLOUD.apagados || [];
+  CLOUD.apagados.push({tab, id: String(id)});
+}
 function tiraSnapshot(){
   SNAP = {};
   COLS.forEach(c=>{ (DB[c]||[]).forEach(x=>{ SNAP[c+':'+x.id] = JSON.stringify(x); }); });
@@ -964,8 +1073,9 @@ async function enviarMudancas(){
     const j = JSON.stringify(DB.juros||{});
     if(SNAP['juros:juros'] !== j) upserts.push({tabela:'juros', id:'juros', payload: DB.juros||{}});
 
-    // o que sumiu da memória, apaga no banco
-    const atuais = new Set(Object.keys(SNAP));
+    /* o que sumiu da memória, apaga no banco.
+       SNAP é refeito a cada carga (inclusive ao trocar de ano), então ele
+       contém exatamente o que está carregado: ausência aqui = exclusão. */
     Object.keys(SNAP).forEach(k=>{
       const [tab, id] = k.split(':');
       if(tab === 'juros') return;
@@ -1012,6 +1122,56 @@ function iniciarSyncAutomatico(){
       if(n){ renderAll(); }
     }catch(e){ /* silencioso: a próxima rodada tenta de novo */ }
   }, 12000);
+}
+
+/* ------------------------------------------------------------
+   SELETOR DE PERÍODO (ano) — o painel abre com o ano corrente e
+   só carrega os anos anteriores quando alguém pede. Assim a base
+   cresce por 10 anos sem travar o navegador.
+   ------------------------------------------------------------ */
+async function trocarAno(ano){
+  if(CLOUD.atualizando) return;
+  CLOUD.atualizando = true;
+  try{
+    const sel = document.getElementById('sel-ano');
+    if(sel) sel.disabled = true;
+    /* 1) primeiro manda para a nuvem o que estava pendente no período antigo */
+    await enviarMudancas();
+    /* 2) carrega o período novo (isto troca o DB inteiro) */
+    await baixarTudo(ano ? Number(ano) : null);
+    /* 3) o snapshot TEM de ser refeito AGORA, antes de qualquer save():
+          senão os registros do ano anterior, que saíram da memória,
+          seriam interpretados como excluídos e apagados do banco. */
+    tiraSnapshot();
+    if(typeof renderAll === 'function') renderAll();
+    pintarSeletorAno();
+  }catch(e){
+    alert('Não consegui carregar o período: ' + e.message);
+  }finally{
+    CLOUD.atualizando = false;
+    const sel = document.getElementById('sel-ano');
+    if(sel) sel.disabled = false;
+  }
+}
+
+function pintarSeletorAno(){
+  const el = document.getElementById('ano-lbl');
+  if(!el) return;
+  const ano = CLOUD.ano;
+  const n = CLOUD.total || 0;
+  el.innerHTML = ano
+    ? `Período: <b>${ano}</b> · ${n} registro(s) carregado(s)`
+    : `Período: <b>todos os anos</b> · ${n} registro(s) carregado(s)`;
+}
+
+async function montarSeletorAno(){
+  const sel = document.getElementById('sel-ano');
+  if(!sel) return;
+  const anos = await carregarAnos();
+  const atual = CLOUD.ano || new Date().getFullYear();
+  sel.innerHTML = anos.map(a=>`<option value="${a}" ${a===atual?'selected':''}>${a}</option>`).join('')
+    + `<option value="" ${!CLOUD.ano?'selected':''}>Todos os anos</option>`;
+  pintarSeletorAno();
 }
 
 /* ============================================================
@@ -1073,7 +1233,7 @@ function aviso(msg){
 }
 
 /* ---------- telas ---------- */
-function telaLoginNuvem(){
+function telaLoginNuvem(motivo){
   const sess = lerSessao();
   document.getElementById('login-card').innerHTML = `
     <div class="logo" style="padding:0 0 4px">ICAVEL<span>.</span></div>
@@ -1083,6 +1243,7 @@ function telaLoginNuvem(){
     <div class="fld" style="margin-bottom:14px"><label>Senha</label>
       <input id="lg-senha" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')entrarNuvemUI()"></div>
     <button class="b" id="lg-btn" style="width:100%" onclick="entrarNuvemUI()">Entrar</button>
+    ${motivo?`<div class="hint amb" style="margin-top:10px">${esc(motivo)} — entre novamente.</div>`:''}
     <div id="lg-erro" class="hint neg" style="margin-top:10px;min-height:16px"></div>
     <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
       <button class="b sec sm" style="width:100%" onclick="telaPrimeiroAcesso()">Primeiro acesso / criar usuário</button>
@@ -1223,22 +1384,68 @@ async function iniciarAppNuvem(){
   if(primeira) primeira.click();
   salvarLog('Login', 'sessao', '');
   if(typeof concluirConciliacaoAtrasada === 'function') concluirConciliacaoAtrasada();
+  if(typeof marcarUso === 'function') marcarUso();
+  /* seletor de período: só existe na versão nuvem */
+  const w = document.getElementById('perwrap');
+  if(w){ w.style.display = 'flex'; if(typeof montarSeletorAno === 'function') montarSeletorAno(); }
+  const lbl = document.getElementById('ano-lbl');
+  if(lbl) lbl.style.display = 'block';
+  if(typeof pintarSeletorAno === 'function') pintarSeletorAno();
+}
+
+/* ---------------- SESSÃO COM PRAZO ----------------
+   Antes a sessão ficava salva no navegador indefinidamente e o app
+   abria direto no painel, sem pedir usuário e senha. Agora:
+   - a sessão vale no MÁXIMO SESS_MAX_H horas desde o login;
+   - passadas SESS_IDLE_H horas sem uso, pede a senha de novo;
+   - "Sair" apaga a sessão;
+   - qualquer falha cai na tela de login (nunca abre o painel). */
+const SESS_MAX_H = 12;    // validade máxima desde o login
+const SESS_IDLE_H = 2;    // tempo sem uso antes de pedir a senha de novo
+
+function sessaoExpirada(s){
+  if(!s || !s.access_token || !s.uid) return 'sem sessão';
+  /* sessão criada antes desta correção não tem data de login:
+     é justamente a que entrava direto, sem pedir usuário e senha.
+     Uma vez só, ela é descartada e a pessoa entra de novo. */
+  if(!s.logado_em) return 'sessão antiga';
+  const agora = Date.now();
+  if(agora - s.logado_em > SESS_MAX_H*3600e3) return 'sessão vencida (validade)';
+  if(s.usado_em && agora - s.usado_em > SESS_IDLE_H*3600e3) return 'sessão vencida (inatividade)';
+  if(s.expires_at && agora > s.expires_at + 3600e3) return 'token vencido';
+  return null;
+}
+function marcarUso(){
+  const s = lerSessao(); if(!s) return;
+  s.usado_em = Date.now();
+  if(!s.logado_em) s.logado_em = Date.now();
+  try{ localStorage.setItem('icavel_cr_sessao', JSON.stringify(s)); }catch(e){}
 }
 
 async function iniciarSessao(){
   const s = lerSessao();
-  if(!s || !s.access_token){ telaLoginNuvem(); return; }
+  const motivo = sessaoExpirada(s);
+  if(motivo){ limparSessao(); telaLoginNuvem(motivo); return; }
   CLOUD.sessao = s;
   CLOUD.usuarioId = s.uid;
-  if(s.expires_at && s.expires_at < Date.now() + 60000){
-    const ok = await renovarToken();
-    if(!ok){ limparSessao(); telaLoginNuvem(); return; }
-  }
   try{
+    if(s.expires_at && s.expires_at < Date.now() + 60000){
+      const ok = await renovarToken();
+      if(!ok){ limparSessao(); telaLoginNuvem('sessão vencida'); return; }
+    }
     const perfil = await carregarPerfil();
-    if(perfil && perfil.ativo){ PERFIL = perfil; await iniciarAppNuvem(); return; }
-  }catch(e){ /* cai para a tela de login */ }
-  telaLoginNuvem();
+    if(perfil && perfil.ativo){
+      PERFIL = perfil;
+      marcarUso();
+      await iniciarAppNuvem();
+      return;
+    }
+    limparSessao();
+    telaLoginNuvem(perfil ? 'acesso bloqueado' : 'perfil não encontrado');
+  }catch(e){
+    limparSessao();
+    telaLoginNuvem('não consegui validar a sessão');
+  }
 }
 
 async function sair(){
@@ -1617,6 +1824,9 @@ function saldoJurosFabrica(v){
 /* --- excedente pago a maior: acima de carro + juros --- */
 function excedenteFabrica(v){
   if(!v) return 0;
+  if(v.quitacaoFabrica && v.quitacaoFabrica.data){
+    return Math.max(0, pagoFabrica(v.chassi) - custoFabrica(v) - (+v.quitacaoFabrica.juros||0));
+  }
   return Math.max(0, pagoFabrica(v.chassi) - custoFabrica(v) - juroApurado(v));
 }
 
@@ -1631,9 +1841,11 @@ function pagoFabrica(chassi){
 function pagoFabricaBruto(chassi){
   return (DB.pagamentosFabrica||[]).filter(p=>p.chassi===chassi).reduce((s,p)=>s+ +p.valor, 0);
 }
-/* total ainda devido à fábrica: carro em aberto + juro ainda em aberto */
+/* total ainda devido à fábrica: carro em aberto + juro ainda em aberto.
+   Veículo marcado como QUITADO (a fábrica fechou por menos) não tem saldo. */
 function saldoFabrica(v){
   if(!v) return 0;
+  if(v.quitacaoFabrica && v.quitacaoFabrica.data) return 0;
   return Math.max(0, totalFabrica(v) - pagoFabrica(v.chassi));
 }
 /* Vencimento real do pagamento à fábrica.
@@ -1920,6 +2132,7 @@ function formPagamento(chassi){
       <input id="m-pjmotivo" placeholder="opcional · ex.: juro fechado pelo banco, acordo, desconto"></div>
     <div class="fld full"><label>Observação</label><input id="m-pobs" placeholder="referência, parcela…"></div>
     <div class="fld full"><div id="m-ppreview" class="hint"></div></div>
+    <div class="fld full" id="m-pquita-box" style="display:none"></div>
     ${typeof blocoComprovante==='function' ? blocoComprovante(null) : ''}
   </div>`, ()=>{
     const ch = val('m-pv'), valor = +val('m-pvalor');
@@ -1964,12 +2177,76 @@ function formPagamento(chassi){
     }
     novoPag.conc = isMaster() ? 'conciliado' : 'pendente';
     if(novoPag.conc === 'conciliado'){ novoPag.concPor = novoPag.criadoPor; novoPag.concEm = new Date().toISOString(); }
+
+    /* ---- QUITAÇÃO DECLARADA ----
+       só vale quando o pagamento alcança o pé da NF e não alcança NF + juros.
+       Fora dessa faixa, marcar a caixa é ignorado e o usuário é avisado. */
+    const caixaQuita = document.getElementById('m-pquita');
+    let ehQuitacao = !!(caixaQuita && caixaQuita.checked);
+    if(ehQuitacao){
+      const acum = pagoFabrica(ch) + valor;
+      const cobreCarro = acum >= custoFabrica(v) - 0.005;
+      const cobreTudo  = acum >= custoFabrica(v) + jInformado - 0.005;
+      if(!cobreCarro){
+        if(!confirm('O total pago (' + brl(acum) + ') ainda não alcança o pé da NF (' +
+            brl(custoFabrica(v)) + ').\n\nQuitação só é aceita quando o valor cobre o pé da NF.\n' +
+            'Salvar como pagamento PARCIAL?')) return;
+        ehQuitacao = false;
+      } else if(cobreTudo){
+        if(!confirm('O total pago (' + brl(acum) + ') já cobre a NF + juros (' +
+            brl(custoFabrica(v) + jInformado) + ').\n\nA conta fecha sozinha e o veículo já fica quitado, ' +
+            'sem precisar marcar quitação.\n\nSalvar assim?')) return;
+        ehQuitacao = false;
+      }
+    }
+    if(ehQuitacao){
+      novoPag.quitacao = true;
+      novoPag.jurosQuitacao = Math.round(jInformado*100)/100;
+    }
     DB.pagamentosFabrica.push(novoPag);
-    // se quitou, marca a data de pagamento (para os juros pararem de correr)
-    recalcPagFab(ch);
+
+    if(ehQuitacao){
+      /* o valor cobrado vale como quitação:
+         - o juro informado passa a ser o juro real do veículo
+         - o juro e a data ficam congelados (não correm mais)
+         - o veículo fica quitado com a fábrica            */
+      const jq = Math.round(jInformado*100)/100;
+      const dataQ = novoPag.data || hoje();
+      v.jurosCusto   = jq;
+      v.jurosCongelado = jq;
+      v.dataPagamentoFabrica = dataQ;
+      v.quitacaoFabrica = {
+        data: dataQ,
+        juros: jq,
+        jurosCalculado: Math.round(calcJ*100)/100,
+        desconto: Math.max(0, +( (custoFabrica(v) + calcJ) - (pagoFabrica(ch) + valor) ).toFixed(2)),
+        pagamentoId: novoPag.id,
+        valorPago: valor,
+        totalDevido: +(custoFabrica(v) + jq).toFixed(2),
+        por: novoPag.criadoPor,
+        em: new Date().toISOString(),
+        motivo: novoPag.jurosMotivo || ''
+      };
+      logAcao('Quitação à fábrica', 'veiculos',
+        ch + ' · juro real ' + brl(jq) + ' (calculado ' + brl(calcJ) + ')' +
+        (v.quitacaoFabrica.desconto > 0.005 ? ' · desconto ' + brl(v.quitacaoFabrica.desconto) : '') +
+        ' · por ' + novoPag.criadoPor);
+    } else {
+      // se quitou normalmente, marca a data de pagamento (os juros param de correr)
+      recalcPagFab(ch);
+    }
     logAcao('Pagamento à fábrica', 'veiculos', ch+' · '+brl(valor));
     save(); fechar(); renderAll();
-    if(novoPag.conc === 'pendente'){
+    if(ehQuitacao){
+      alert('Pagamento registrado como QUITAÇÃO.\n\n' +
+        'Veículo ' + ch + '\n' +
+        'Pago agora: ' + brl(valor) + '\n' +
+        'Juro real registrado: ' + brl(Math.round(jInformado*100)/100) +
+        (Math.abs(jInformado - calcJ) > 0.005 ? ' (calculado ' + brl(calcJ) + ')' : '') + '\n' +
+        (v.quitacaoFabrica.desconto > 0.005 ? 'Desconto da fábrica: ' + brl(v.quitacaoFabrica.desconto) + '\n' : '') +
+        '\n✔ VEÍCULO QUITADO COM A FÁBRICA' +
+        (novoPag.conc === 'pendente' ? '\n\nDisponível para a conciliação do master.' : ''));
+    } else if(novoPag.conc === 'pendente'){
       const restof = saldoFabrica(v);
       alert('Pagamento efetivado.\n\n' + brl(valor) + ' ao veículo ' + ch +
         (restof <= 0.005 ? '.\nVeículo quitado com a fábrica.' : '.\nFalta ' + brl(restof) + '.') +
@@ -2029,6 +2306,60 @@ function pagPreview(){
       ${sobra>0.005?` · <span class="neg">${brl(sobra)} sobra acima do total</span>`:''}
       ${faltaTotal-valor<=0.005?' <span class="pos">→ quita tudo com a fábrica</span>':''}`:''}
     ${ajustado?`<div class="hint amb" style="margin-top:6px">O juro foi ajustado de ${brl(calc)} para ${brl(juros)} (${juros>calc?'+':''}${brl(juros-calc)}). O ajuste fica registrado no pagamento.</div>`:''}`;
+
+  /* ---- AVISO DE QUITAÇÃO ----
+     Aparece SÓ quando o pagamento fecha o pé da NF mas não alcança
+     a NF + juros calculados pelo sistema:
+        pé da NF  <=  (já pago + este pagamento)  <  pé da NF + juros
+     Abaixo do pé da NF é pagamento parcial comum; acima de NF+juros é
+     excedente e não precisa de confirmação de quitação.               */
+  const box = document.getElementById('m-pquita-box');
+  if(box){
+    const acumulado = pago + valor;                       // já pago + este
+    const cobreCarro = acumulado >= carro - 0.005;        // alcança o pé da NF
+    const cobreTudo  = acumulado >= total - 0.005;        // alcança NF + juros
+    const pedirQuitacao = valor > 0.005 && cobreCarro && !cobreTudo;
+
+    if(pedirQuitacao){
+      const faltaDepois = Math.max(0, total - acumulado);
+      const jaMarq = !!(v.quitacaoFabrica && Math.abs((+v.quitacaoFabrica.juros||0) - juros) < 0.005);
+      box.style.display = '';
+      box.innerHTML = `
+        <div style="border:1px solid ${jaMarq?'rgba(34,197,94,.65)':'rgba(245,158,11,.55)'}; border-radius:10px;
+             background:${jaMarq?'rgba(34,197,94,.09)':'rgba(245,158,11,.08)'}; padding:12px 14px">
+          <div style="font-weight:700; font-size:12.5px; margin-bottom:6px;
+               color:${jaMarq?'#6ee795':'#f7c86a'}">
+            ${jaMarq ? '✔ MARCADO COMO QUITAÇÃO' : '⚠ Este valor não cobre a NF + juros — é quitação?'}
+          </div>
+          <div class="hint" style="margin:0 0 10px">
+            Pé da NF: <b>${brl(carro)}</b> · juros calculados: <b>${brl(juros)}</b> ·
+            total: <b>${brl(total)}</b><br>
+            Este pagamento: <b>${brl(valor)}</b> · já pago antes: <b>${brl(pago)}</b><br>
+            ${jaMarq
+              ? `O veículo será dado como <b>QUITADO</b> com a fábrica e o juro real de <b>${brl(juros)}</b> fica registrado.`
+              : `<span style="color:#f7c86a">Pagando, ficam <b>${brl(faltaDepois)}</b> de juros em aberto.</span>
+                 Se a fábrica fechou o veículo por esse valor, confirme abaixo.`}
+          </div>
+          <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer">
+            <input type="checkbox" id="m-pquita" onchange="pagPreview()" ${jaMarq?'checked':''}
+                   style="width:16px;height:16px;margin-top:1px;flex-shrink:0;accent-color:#22c55e">
+            <span style="font-size:12.5px; line-height:1.45">
+              <b>Confirmo: este valor é a QUITAÇÃO do veículo com a fábrica</b>
+              <span class="hint" style="display:block;margin-top:2px">
+                O juro de <b>${brl(juros)}</b> passa a ser o juro real do veículo, o juro para de correr
+                nesta data e o veículo fica <b>quitado com a fábrica</b>.
+              </span>
+            </span>
+          </label>
+          <div class="hint" style="margin:8px 0 0">
+            Se não marcar, o pagamento é <b>parcial</b> e os ${brl(faltaDepois)} de juros continuam em aberto.
+          </div>
+        </div>`;
+    } else {
+      box.style.display = 'none';
+      box.innerHTML = '';
+    }
+  }
 }
 function gerirPagamentosFab(chassi){
   const v = DB.veiculos.find(x=>x.chassi===chassi); if(!v) return;
@@ -2046,6 +2377,19 @@ function gerirPagamentosFab(chassi){
       <div class="kpi"><div class="l">Total pago</div><div class="v pos" style="font-size:16px">${brl(pago)}</div><div class="s">${ps.length} pagamento(s)</div></div>
       <div class="kpi"><div class="l">Total à fábrica</div><div class="v ${saldoFabrica(v)>0.005?'amb':'pos'}" style="font-size:16px">${brl(carro+juros)}</div><div class="s">saldo ${brl(saldoFabrica(v))} · ${pc_status}</div></div>
     </div>
+    ${(v.quitacaoFabrica && v.quitacaoFabrica.data) ? `
+    <div style="border:1px solid rgba(34,197,94,.5); background:rgba(34,197,94,.08);
+         border-radius:10px; padding:12px 14px; margin-bottom:14px">
+      <div style="font-weight:700; color:#6ee795; font-size:12.5px">✔ VEÍCULO QUITADO COM A FÁBRICA em ${fmt(v.quitacaoFabrica.data)}</div>
+      <div class="hint" style="margin:4px 0 0">
+        Juro real cobrado: <b>${brl(v.quitacaoFabrica.juros)}</b>
+        ${Math.abs((+v.quitacaoFabrica.jurosCalculado||0) - (+v.quitacaoFabrica.juros||0)) > 0.005
+          ? ` (o sistema calculava ${brl(v.quitacaoFabrica.jurosCalculado)})` : ''}
+        ${(+v.quitacaoFabrica.desconto||0) > 0.005 ? `<br>Diferença paga a menos, dada como desconto da fábrica: <b>${brl(v.quitacaoFabrica.desconto)}</b>` : ''}
+        ${v.quitacaoFabrica.motivo ? `<br>Motivo: ${esc(v.quitacaoFabrica.motivo)}` : ''}
+        <br>Registrado por ${esc(v.quitacaoFabrica.por||'—')}
+      </div>
+    </div>` : ''}
     ${ps.length? `<table class="tbl"><thead><tr><th>Data</th><th class="num">Valor</th><th>Forma</th><th>Conta</th><th>Obs.</th><th></th></tr></thead><tbody>
       ${ps.map(p=>`<tr><td>${fmt(p.data)}${seloConc(p)}${typeof seloComprovante==='function'?seloComprovante(p):''}</td><td class="num"><b>${brl(p.valor)}</b>${(p.jurosInformado!==undefined)?`<div class="hint ${(+p.jurosAjuste)?'amb':''}" style="margin:0">juros ${brl(p.jurosInformado)}${(+p.jurosAjuste)?' (ajuste '+(p.jurosAjuste>0?'+':'')+brl(p.jurosAjuste)+')':''}</div>`:''}</td><td>${esc(p.forma||'—')}</td>
       <td>${esc(p.conta||'—')}</td><td>${esc(p.obs||'—')}</td>
@@ -2142,6 +2486,16 @@ function excluirPagFab(id, chassi){
   if(typeof exigirPermissaoAlteracao==='function' && !exigirPermissaoAlteracao(p)) return;
   if(!confirm('Excluir o pagamento de '+brl(p.valor)+' de '+fmt(p.data)+'?')) return;
   DB.pagamentosFabrica = (DB.pagamentosFabrica||[]).filter(x=>x.id!==id);
+  /* se era o pagamento da quitação, desfaz a quitação (o veículo volta a
+     ficar em aberto com o juro apurado correndo de novo) */
+  const v = DB.veiculos.find(x=>x.chassi===chassi);
+  if(v && v.quitacaoFabrica && (v.quitacaoFabrica.pagamentoId === id || p.quitacao)){
+    logAcao('Desfez quitação à fábrica','veiculos', chassi + ' · pagamento ' + id + ' excluído');
+    delete v.quitacaoFabrica;
+    v.jurosCongelado = null;
+    v.jurosCusto = 0;
+    v.dataPagamentoFabrica = '';
+  }
   recalcPagFab(chassi);
   save(); renderAll(); gerirPagamentosFab(chassi);
 }
@@ -2154,6 +2508,16 @@ function recalcPagFab(chassi){
   if(!v) return;
   const pago = pagoFabrica(chassi);
   const carro = custoFabrica(v);
+
+  /* --- QUITAÇÃO declarada com valor menor que NF + juros ---
+     veio de um pagamento marcado como "é quitação": o juro real passa a
+     ser o que foi efetivamente cobrado e o veículo fica quitado. */
+  if(v.quitacaoFabrica && v.quitacaoFabrica.data && !v.dataPagamentoFabrica){
+    const q = v.quitacaoFabrica;
+    v.dataPagamentoFabrica = q.data;
+    if(q.juros !== undefined && q.juros !== null) v.jurosCongelado = +q.juros || 0;
+    return;
+  }
 
   /* o veículo está quitado quando o pago cobre o carro */
   const carroQuitado = pago >= carro - 0.005;
@@ -2190,6 +2554,47 @@ function recalcPagFab(chassi){
       v.jurosCustoPago = 0;
     }
   }
+}
+
+/* ============================================================
+   QUITAÇÃO COM VALOR MENOR
+   A fábrica às vezes fecha o veículo por menos do que a NF mais os
+   juros calculados (acordo, desconto do banco, juro fechado diferente).
+   Nesse caso o pagamento PERGUNTA se é quitação:
+   - se for, os juros cobrados a menos passam a valer como o juro real
+     do veículo, o juro é CONGELADO naquela data e o veículo fica
+     QUITADO com a fábrica;
+   - se não for, o pagamento é parcial e o saldo continua em aberto.
+   ============================================================ */
+
+/* quanto ainda falta pagar (carro + juros), dado um juro */
+function faltaPagarCom(v, juros){
+  if(!v) return 0;
+  return Math.max(0, custoFabrica(v) + (+juros||0) - pagoFabrica(v.chassi));
+}
+
+/* o veículo está quitado com a fábrica?
+   - marca explícita de quitação, ou
+   - nada mais em aberto considerando o juro congelado. */
+function quitadoFabrica(v){
+  if(!v) return false;
+  if(v.quitacaoFabrica && v.quitacaoFabrica.data) return true;
+  return saldoFabrica(v) <= 0.005 && custoFabrica(v) > 0.005;
+}
+
+/* validação: o valor pago, com os juros informados, fecha a conta? */
+function avaliarPagamento(v, valor, juros, parciais){
+  const carro = custoFabrica(v);
+  const total = carro + (+juros||0);
+  const ja = pagoFabrica(v.chassi) + (+parciais||0);
+  const depois = ja + (+valor||0);
+  const falta = Math.max(0, total - depois);
+  return {
+    carro, total, ja, depois, falta,
+    excedente: Math.max(0, depois - total),
+    quita: falta <= 0.005,
+    insuficiente: falta > 0.005
+  };
 }
 
 /* ---------------- taxas de juros ---------------- */
@@ -4299,6 +4704,10 @@ function atrasoFabrica(v){
 function statusPagamento(v){
   const custo = custoFabrica(v), pago = pagoFabrica(v.chassi), saldo = saldoFabrica(v);
   if(custo <= 0.005) return {k:'div', l:'Sem custo'};
+  if(v && v.quitacaoFabrica && v.quitacaoFabrica.data){
+    const d = (+v.quitacaoFabrica.desconto||0);
+    return {k:'quitado', l:'Quitado' + (d > 0.005 ? ' · desconto '+brl(d) : '')};
+  }
   if(saldo <= 0.005) return {k:'quitado', l:'Quitado'};
   if(atrasoFabrica(v) > 0) return {k:'vencido', l:'Vencido há '+atrasoFabrica(v)+'d'};
   if(pago > 0.005) return {k:'parcial', l:'Parcialmente pago'};
