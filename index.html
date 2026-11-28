@@ -2186,16 +2186,10 @@ function formPagamento(chassi){
     if(ehQuitacao){
       const acum = pagoFabrica(ch) + valor;
       const cobreCarro = acum >= custoFabrica(v) - 0.005;
-      const cobreTudo  = acum >= custoFabrica(v) + jInformado - 0.005;
       if(!cobreCarro){
         if(!confirm('O total pago (' + brl(acum) + ') ainda não alcança o pé da NF (' +
-            brl(custoFabrica(v)) + ').\n\nQuitação só é aceita quando o valor cobre o pé da NF.\n' +
-            'Salvar como pagamento PARCIAL?')) return;
-        ehQuitacao = false;
-      } else if(cobreTudo){
-        if(!confirm('O total pago (' + brl(acum) + ') já cobre a NF + juros (' +
-            brl(custoFabrica(v) + jInformado) + ').\n\nA conta fecha sozinha e o veículo já fica quitado, ' +
-            'sem precisar marcar quitação.\n\nSalvar assim?')) return;
+            brl(custoFabrica(v)) + ').\n\nQuitação só é aceita quando o valor pago é igual ou maior ' +
+            'que o pé da NF.\n\nSalvar como pagamento PARCIAL?')) return;
         ehQuitacao = false;
       }
     }
@@ -2308,17 +2302,16 @@ function pagPreview(){
     ${ajustado?`<div class="hint amb" style="margin-top:6px">O juro foi ajustado de ${brl(calc)} para ${brl(juros)} (${juros>calc?'+':''}${brl(juros-calc)}). O ajuste fica registrado no pagamento.</div>`:''}`;
 
   /* ---- AVISO DE QUITAÇÃO ----
-     Aparece SÓ quando o pagamento fecha o pé da NF mas não alcança
-     a NF + juros calculados pelo sistema:
-        pé da NF  <=  (já pago + este pagamento)  <  pé da NF + juros
-     Abaixo do pé da NF é pagamento parcial comum; acima de NF+juros é
-     excedente e não precisa de confirmação de quitação.               */
+     Aparece SEMPRE que (já pago + este pagamento) alcança o pé da NF:
+        (já pago + este pagamento)  >=  pé da NF
+     Abaixo do pé da NF é pagamento parcial comum. Acima, o sistema
+     sempre confirma se o veículo ficou quitado com a fábrica.        */
   const box = document.getElementById('m-pquita-box');
   if(box){
     const acumulado = pago + valor;                       // já pago + este
     const cobreCarro = acumulado >= carro - 0.005;        // alcança o pé da NF
     const cobreTudo  = acumulado >= total - 0.005;        // alcança NF + juros
-    const pedirQuitacao = valor > 0.005 && cobreCarro && !cobreTudo;
+    const pedirQuitacao = valor > 0.005 && cobreCarro;
 
     if(pedirQuitacao){
       const faltaDepois = Math.max(0, total - acumulado);
@@ -2329,14 +2322,17 @@ function pagPreview(){
              background:${jaMarq?'rgba(34,197,94,.09)':'rgba(245,158,11,.08)'}; padding:12px 14px">
           <div style="font-weight:700; font-size:12.5px; margin-bottom:6px;
                color:${jaMarq?'#6ee795':'#f7c86a'}">
-            ${jaMarq ? '✔ MARCADO COMO QUITAÇÃO' : '⚠ Este valor não cobre a NF + juros — é quitação?'}
+            ${jaMarq ? '✔ MARCADO COMO QUITAÇÃO'
+              : (cobreTudo ? '✔ O valor cobre a NF + juros — confirmar quitação'
+                           : '⚠ Este valor cobre o pé da NF, mas não a NF + juros — é quitação?')}
           </div>
           <div class="hint" style="margin:0 0 10px">
             Pé da NF: <b>${brl(carro)}</b> · juros calculados: <b>${brl(juros)}</b> ·
             total: <b>${brl(total)}</b><br>
             Este pagamento: <b>${brl(valor)}</b> · já pago antes: <b>${brl(pago)}</b><br>
-            ${jaMarq
-              ? `O veículo será dado como <b>QUITADO</b> com a fábrica e o juro real de <b>${brl(juros)}</b> fica registrado.`
+            ${cobreTudo
+              ? `O valor pago alcança o total (NF + juros), então a conta fecha.
+                 Confirmando, o veículo fica <b>quitado com a fábrica</b> e o juro de <b>${brl(juros)}</b> fica registrado.`
               : `<span style="color:#f7c86a">Pagando, ficam <b>${brl(faltaDepois)}</b> de juros em aberto.</span>
                  Se a fábrica fechou o veículo por esse valor, confirme abaixo.`}
           </div>
@@ -2352,7 +2348,9 @@ function pagPreview(){
             </span>
           </label>
           <div class="hint" style="margin:8px 0 0">
-            Se não marcar, o pagamento é <b>parcial</b> e os ${brl(faltaDepois)} de juros continuam em aberto.
+            ${cobreTudo
+              ? `Se não marcar, o pagamento é registrado normalmente e o veículo também fica quitado (a conta fecha sozinha).`
+              : `Se não marcar, o pagamento é <b>parcial</b> e os ${brl(faltaDepois)} de juros continuam em aberto.`}
           </div>
         </div>`;
     } else {
