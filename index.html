@@ -529,6 +529,7 @@
       <div class="cards" id="dr-kpis"></div>
       <div class="bar">
         <button class="b ok" data-perm="diversos:edit" onclick="formReceitaDiversa()">＋ Nova conta a receber</button>
+        <button class="b" data-perm="diversos:edit" onclick="formBonusVeiculo()" title="Bônus da fábrica e comissões de F&amp;I (banco, consórcio, seguradora)">💰 Bonificação / F&amp;I</button>
         <input id="f-busca-dr" placeholder="Buscar cliente, categoria, documento…" oninput="renderReceitas()" style="flex:1;min-width:170px">
         <select id="f-cc-dr" onchange="renderReceitas()">
           <option value="">Todos os centros</option>
@@ -597,6 +598,7 @@
       <button onclick="relTiposMovimento()"><b>13 · Movimentação por tipo</b><span>Quanto entrou e saiu em cada tipo, e o que está em aberto</span></button>
       <button onclick="relPagamentosEfetivados()"><b>14 · Pagamentos efetivados</b><span>Tudo que saiu do caixa no período, por tipo de pagamento</span></button>
       <button onclick="relRecebimentosEfetivados()"><b>15 · Recebimentos efetivados</b><span>Tudo que entrou no caixa no período, por tipo de recebimento</span></button>
+      <button onclick="relResultadoVendas()"><b>16 · Resultado por venda</b><span>Resultado de cada carro após finalizar todos os recebimentos, com bônus e F&amp;I</span></button>
     </div>
     <div id="rep-out"><div class="empty">Escolha um relatório acima.</div></div>
   </section>
@@ -1763,10 +1765,21 @@ function inicioJurosCond(cond, faturamento){
    quitação é conferida pelo TOTAL (custo + juros).
    ------------------------------------------------------------------ */
 
-/* carro + desconto − bônus: o que a fábrica cobra pelo veículo */
+/* O QUE A FÁBRICA COBRA PELO VEÍCULO = pé da NF + desconto em NF.
+   O BÔNUS NÃO ENTRA AQUI (regra de 01/12/2026): a bonificação não está
+   incluída no valor da NF e é cobrada À PARTE, num título próprio a
+   receber da fábrica. Subtraí-lo do custo fazia o veículo parecer quitado
+   com menos dinheiro do que realmente custou. */
 function custoFabrica(v){
   if(!v) return 0;
-  return (+v.peNF||0) + (+v.descontoNF||0) - (+v.bonusFabrica||0);
+  return (+v.peNF||0) + (+v.descontoNF||0);
+}
+
+/* bônus de fábrica do veículo: valor que a fábrica paga à parte.
+   NÃO reduz o custo — é receita a receber.
+   (nome diferente de bonusDoVeiculo() do cre-dve, que casa o MVS com a carta) */
+function bonusFabricaDoVeiculo(v){
+  return v ? (+v.bonusFabrica||0) : 0;
 }
 
 /* --- juro APURADO: o que a fábrica cobra de juros pelo veículo ---
@@ -2001,7 +2014,7 @@ function renderPagar(){
         <td>${esc(veicRotulo(v)||'—')}</td>
         <td>${c? `<span style="color:${c.cor};font-weight:700">${c.rotulo}</span>`:'<span class="hint">manual</span>'}</td>
         <td>${fmt(v.dataFaturamento||v.dataCompra)}${ini?`<div class="hint" style="margin:0">juros ${fmt(ini)}</div>`:''}</td>
-        <td class="num">${brl(v.peNF)}${(+v.descontoNF)?`<div class="hint" style="margin:0">+${brl(v.descontoNF)} desc.</div>`:''}${(+v.bonusFabrica)?`<div class="hint" style="margin:0">−${brl(v.bonusFabrica)} bônus</div>`:''}</td>
+        <td class="num">${brl(v.peNF)}${(+v.descontoNF)?`<div class="hint" style="margin:0">+${brl(v.descontoNF)} desc.</div>`:''}${(+v.bonusFabrica)?`<div class="hint" style="margin:0">bônus ${brl(v.bonusFabrica)} à parte</div>`:''}</td>
         <td class="num">${brl(jurosFabrica(v))}${saldoJurosFabrica(v)>0.005&&pagoFabrica(v.chassi)>0.005?`<div class="hint amb" style="margin:0">falta ${brl(saldoJurosFabrica(v))}</div>`:''}</td>
         <td class="num"><b>${brl(custoFabrica(v))}</b><div class="hint" style="margin:0">total ${brl(totalFabrica(v))}</div></td>
         <td class="num pos">${brl(pagoFabrica(v.chassi))}${
@@ -2289,7 +2302,7 @@ function pagPreview(){
     <table class="tbl" style="margin:0 0 8px">
       <thead><tr><th>Conta</th><th class="num">Valor</th><th class="num">Já pago</th><th class="num">Em aberto</th></tr></thead>
       <tbody>
-        <tr><td><b>Veículo</b> <span class="hint">pé NF ${brl(v.peNF)}${v.descontoNF?' + desc. '+brl(v.descontoNF):''}${v.bonusFabrica?' − bônus '+brl(v.bonusFabrica):''}</span></td>
+        <tr><td><b>Veículo</b> <span class="hint">pé NF ${brl(v.peNF)}${v.descontoNF?' + desc. '+brl(v.descontoNF):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}</span></td>
             <td class="num">${brl(carro)}</td><td class="num">${brl(Math.min(pago,carro))}</td><td class="num">${brl(faltaCarro)}</td></tr>
         <tr><td><b>Juros</b> <span class="hint">${ajustado?'ajustado (calculado '+brl(calc)+')':'calculado pelo sistema'}</span></td>
             <td class="num${ajustado?' amb':''}">${brl(juros)}</td><td class="num">${brl(pagoJuros)}</td><td class="num">${brl(faltaJuros)}</td></tr>
@@ -2369,11 +2382,20 @@ function gerirPagamentosFab(chassi){
   const corpo = `
     <div class="cards" style="margin-bottom:14px">
       <div class="kpi"><div class="l">Conta do veículo</div><div class="v" style="font-size:16px">${brl(carro)}</div>
-        <div class="s">pé NF ${brl(v.peNF)}${v.descontoNF?' + desc '+brl(v.descontoNF):''}${v.bonusFabrica?' − bônus '+brl(v.bonusFabrica):''}<br>pago ${brl(pagoCarro)} · <b>${brl(Math.max(0,carro-pago))} em aberto</b></div></div>
+        <div class="s">pé NF ${brl(v.peNF)}${v.descontoNF?' + desc '+brl(v.descontoNF):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}<br>pago ${brl(pagoCarro)} · <b>${brl(Math.max(0,carro-pago))} em aberto</b></div></div>
       <div class="kpi"><div class="l">Juros ${esc(condRot)}</div><div class="v amb" style="font-size:16px">${brl(juros)}</div>
         <div class="s">conta separada<br>pago ${brl(pagoJuros)} · <b>${brl(saldoJurosFabrica(v))} em aberto</b></div></div>
       <div class="kpi"><div class="l">Total pago</div><div class="v pos" style="font-size:16px">${brl(pago)}</div><div class="s">${ps.length} pagamento(s)</div></div>
       <div class="kpi"><div class="l">Total à fábrica</div><div class="v ${saldoFabrica(v)>0.005?'amb':'pos'}" style="font-size:16px">${brl(carro+juros)}</div><div class="s">saldo ${brl(saldoFabrica(v))} · ${pc_status}</div></div>
+      ${(()=>{
+        const bs = (typeof bonusReceberDoVeiculo==='function') ? bonusReceberDoVeiculo(chassi) : null;
+        if(!bs) return '';
+        return `<div class="kpi"><div class="l">A receber à parte</div>
+          <div class="v pos" style="font-size:16px">${brl(bs.total)}</div>
+          <div class="s">bônus/F&amp;I cobrados do pagador — <b>não</b> abatem a conta do carro
+            <br>recebido ${brl(bs.recebido)} · aberto ${brl(bs.saldo)}
+            ${bs.contas.length?`<br><a href="#" onclick="formBonusVeiculo('${esc(chassi)}');return false" style="color:#8dbefb">ver / lançar</a>`:''}</div></div>`;
+      })()}
     </div>
     ${(v.quitacaoFabrica && v.quitacaoFabrica.data) ? `
     <div style="border:1px solid rgba(34,197,94,.5); background:rgba(34,197,94,.08);
@@ -3291,6 +3313,95 @@ function statusVenda(v){
   if(rec > 0.005) return {k:'parcial', l:'Parcialmente quitado'};
   return {k:'aberto', l:'Em aberto'};
 }
+/* ============================================================
+   RESULTADO DA VENDA
+   Só é apurado quando TODOS os recebimentos do carro estão
+   finalizados (nenhum título em aberto). Antes disso aparece
+   como "aguardando recebimentos", porque o número mudaria a
+   cada baixa.
+   Receita  = o que o cliente pagou (títulos) + bonificações e F&I
+              efetivamente recebidos da fábrica/banco/consórcio/seguradora
+   Custo    = pé da NF + desconto em NF + juros pagos à fábrica
+              (o bônus NÃO abate o custo: ele é receita à parte)
+   ============================================================ */
+function chassiIgualSimples(a, b){
+  const x = String(a||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const y = String(b||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!x || !y) return false;
+  if(x === y) return true;
+  const menor = x.length <= y.length ? x : y, maior = x.length <= y.length ? y : x;
+  return menor.length >= 6 && maior.endsWith(menor);
+}
+
+/* veículo do estoque ligado à venda (para custo e juros) */
+function veiculoDaVenda(v){
+  if(!v) return null;
+  return (DB.veiculos||[]).find(x => chassiIgualSimples(x.chassi, v.chassi)) || null;
+}
+
+/* bônus + F&I RECEBIDOS deste veículo (não o previsto) */
+function recebidoBonusVenda(v){
+  const ch = v && v.chassi; if(!ch) return 0;
+  return (DB.receitasDiversas||[]).filter(r=> r.chassi && chassiIgualSimples(r.chassi, ch) &&
+      (r.naturezaReceita === 'bonus' || r.origemBonus))
+    .reduce((s,r)=> s + (DB.recebimentosDiversos||[])
+      .filter(p=>p.contaId===r.id && concOk(p))
+      .reduce((a,p)=>a+(+p.valor||0), 0), 0);
+}
+
+/* previsto de bônus/F&I (para mostrar o que ainda falta receber) */
+function previstoBonusVenda(v){
+  const ch = v && v.chassi; if(!ch) return 0;
+  return (DB.receitasDiversas||[]).filter(r=> r.chassi && chassiIgualSimples(r.chassi, ch) &&
+      (r.naturezaReceita === 'bonus' || r.origemBonus))
+    .reduce((s,r)=> s + (+r.valor||0), 0);
+}
+
+/* a venda está com todos os recebimentos finalizados? */
+function vendaFinalizada(v){
+  if(!v) return false;
+  const ts = titulosDaVenda(v.id);
+  if(!ts.length) return false;                 // sem plano = nada a receber lançado
+  return saldoVenda(v.id) <= 0.005;
+}
+
+/* resultado apurado (null quando a venda não está finalizada) */
+function resultadoDaVenda(v){
+  if(!v) return null;
+  const recebidoCliente = recebidoVenda(v.id);
+  const veic = veiculoDaVenda(v);
+  const custoVeic = veic ? custoFabrica(veic) : 0;
+  const juros = veic ? juroApurado(veic) : 0;
+  const custoTotal = custoVeic + juros;
+  const bonus = recebidoBonusVenda(v);
+  const bonusPrevisto = previstoBonusVenda(v);
+  const receita = recebidoCliente + bonus;
+  const resultado = receita - custoTotal;
+  const base = receita || 1;
+  return {
+    finalizada: vendaFinalizada(v),
+    recebidoCliente, custoVeic, juros, custoTotal, bonus, bonusPrevisto,
+    receita, resultado,
+    margem: receita > 0.005 ? (resultado/base)*100 : 0,
+    semCusto: !veic || custoVeic <= 0.005,
+    faltaReceber: saldoVenda(v.id),
+    faltaBonus: Math.max(0, bonusPrevisto - bonus)
+  };
+}
+
+/* célula do resultado na lista de vendidos */
+function celulaResultado(v){
+  const r = resultadoDaVenda(v);
+  if(!r) return '<span class="hint">—</span>';
+  if(!r.finalizada)
+    return `<span class="hint" title="O resultado aparece quando todos os recebimentos estiverem finalizados">
+      aguardando · falta ${brl(r.faltaReceber)}</span>`;
+  if(r.semCusto)
+    return `<span class="amb" title="O veículo não está no estoque, sem custo apurado">${brl(r.resultado)}<div class="hint" style="margin:0">sem custo</div></span>`;
+  return `<b class="${r.resultado >= 0 ? 'pos' : 'neg'}">${brl(r.resultado)}</b>
+    <div class="hint" style="margin:0">${r.margem.toFixed(1)}%${r.faltaBonus > 0.005 ? ` · bônus a receber ${brl(r.faltaBonus)}` : ''}</div>`;
+}
+
 const divergente = v => { const ts = titulosDaVenda(v.id); if(!ts.length) return false;
   return Math.abs(ts.reduce((s,t)=>s+(+t.valor||0),0) - (+v.valorVenda||0)) > 0.5; };
 const badge = (k,l) => `<span class="tag t-${k}">${l}</span>`;
@@ -3518,7 +3629,7 @@ function renderVendas(){
   el.innerHTML = `<table class="tbl"><thead><tr>
     <th>Chassi</th><th>Carro</th><th>Venda</th><th>Cliente</th><th>Vendedor</th>
     <th class="num">Valor da venda</th><th class="num">Títulos</th><th class="num">Recebido</th><th class="num">Saldo</th>
-    <th>Situação</th><th>Progresso</th><th></th></tr></thead><tbody>
+    <th class="num">Resultado</th><th>Situação</th><th>Progresso</th><th></th></tr></thead><tbody>
     ${lista.map(v=>{
       const s = statusVenda(v), total = somaTitulos(v.id), rec = recebidoVenda(v.id), saldo = saldoVenda(v.id);
       const p = pct(rec, total || v.valorVenda);
@@ -3533,6 +3644,7 @@ function renderVendas(){
         <td class="num">${brl(total)}<div class="hint" style="margin:0">${titulosDaVenda(v.id).length} título(s)</div></td>
         <td class="num pos">${brl(rec)}</td>
         <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b>${atrasada?' <span class="tag t-vencido">atraso</span>':''}</td>
+        <td class="num">${celulaResultado(v)}</td>
         <td>${badge(s.k==='sem-plano'?'div':s.k, s.l)}</td>
         <td><div class="prog"><i class="${p<99.9?'p':''}" style="width:${p}%"></i></div><div class="hint" style="margin:0">${p.toFixed(0)}%</div></td>
         <td>
@@ -3542,6 +3654,20 @@ function renderVendas(){
           ${pode('vendas','del')?`<button class="b sm dang" onclick="excluirVenda('${v.id}')" title="Excluir">🗑</button>`:''}
         </td></tr>`;
     }).join('')}</tbody></table>
+    ${(()=>{
+      const fin = lista.map(resultadoDaVenda).filter(r=>r && r.finalizada);
+      if(!fin.length) return '';
+      const res = fin.reduce((s,r)=>s+r.resultado,0);
+      const rec = fin.reduce((s,r)=>s+r.receita,0);
+      const mg = rec > 0.005 ? (res/rec)*100 : 0;
+      return `<div class="cards" style="margin:14px 0 6px">
+        <div class="kpi"><div class="l">Vendas com resultado apurado</div><div class="v">${fin.length}</div>
+          <div class="s">de ${lista.length} listada(s)</div></div>
+        <div class="kpi"><div class="l">Resultado apurado</div>
+          <div class="v ${res>=0?'pos':'neg'}">${brl(res)}</div>
+          <div class="s">margem ${mg.toFixed(1)}% sobre a receita</div></div>
+      </div>`;
+    })()}
     <div class="hint">${lista.length} venda(s) · valor ${brl(lista.reduce((s,v)=>s+(+v.valorVenda||0),0))} · recebido ${brl(lista.reduce((s,v)=>s+recebidoVenda(v.id),0))} · saldo ${brl(lista.reduce((s,v)=>s+saldoVenda(v.id),0))}</div>`;
 }
 
@@ -4154,6 +4280,117 @@ function csvAtual(){
   baixarCSV(REP_CSV.nome, REP_CSV.linhas);
 }
 
+/* ============================================================
+   RELATÓRIO ESPECÍFICO: RESULTADO POR VENDA
+   Mostra, venda a venda, o que entrou e o que custou, e o
+   resultado. Vendas com recebimento em aberto aparecem em
+   seção separada ("aguardando recebimentos") porque o
+   resultado ainda pode mudar.
+   ============================================================ */
+function relResultadoVendas(){
+  const ini = val('rep-ini'), fim = val('rep-fim');
+  const vs = DB.vendas.filter(v=>noPeriodo(v.data, ini, fim));
+  repHeader('Resultado por venda',
+    `Resultado apurado após a finalização dos recebimentos · vendas de ${fmt(ini)} a ${fmt(fim)}`);
+
+  const apuradas = [], aguardando = [];
+  vs.forEach(v=>{
+    const r = resultadoDaVenda(v);
+    if(r && r.finalizada) apuradas.push({v, r});
+    else aguardando.push({v, r});
+  });
+
+  const linhas = [['Chassi','Carro','Data','Cliente','Vendedor',
+    'Recebido do cliente','Bônus / F&I recebido','Receita total',
+    'Custo do veículo','Juros fábrica','Custo total','Resultado','Margem %','Situação']];
+
+  const tot = apuradas.reduce((a,x)=>({
+    cliente: a.cliente + x.r.recebidoCliente,
+    bonus: a.bonus + x.r.bonus,
+    receita: a.receita + x.r.receita,
+    custo: a.custo + x.r.custoTotal,
+    resultado: a.resultado + x.r.resultado
+  }), {cliente:0, bonus:0, receita:0, custo:0, resultado:0});
+
+  const mg = tot.receita > 0.005 ? (tot.resultado / tot.receita) * 100 : 0;
+
+  apuradas.forEach(({v, r})=>{
+    linhas.push([v.chassi, v.veiculo, v.data, v.cliente, v.vendedor,
+      r.recebidoCliente.toFixed(2), r.bonus.toFixed(2), r.receita.toFixed(2),
+      r.custoVeic.toFixed(2), r.juros.toFixed(2), r.custoTotal.toFixed(2),
+      r.resultado.toFixed(2), r.margem.toFixed(1), 'apurado']);
+  });
+  aguardando.forEach(({v, r})=>{
+    linhas.push([v.chassi, v.veiculo, v.data, v.cliente, v.vendedor,
+      (r?r.recebidoCliente:0).toFixed(2), (r?r.bonus:0).toFixed(2), '', '', '', '',
+      '', '', 'aguardando · falta ' + (r?r.faltaReceber:0).toFixed(2)]);
+  });
+
+  let html = `
+    <div class="cards">
+      <div class="kpi"><div class="l">Vendas apuradas</div><div class="v">${apuradas.length}</div>
+        <div class="s">recebimentos finalizados</div></div>
+      <div class="kpi"><div class="l">Receita total</div><div class="v" style="font-size:17px">${brl(tot.receita)}</div>
+        <div class="s">cliente ${brl(tot.cliente)} + bônus/F&amp;I ${brl(tot.bonus)}</div></div>
+      <div class="kpi"><div class="l">Custo total</div><div class="v" style="font-size:17px">${brl(tot.custo)}</div>
+        <div class="s">veículo + juros da fábrica</div></div>
+      <div class="kpi"><div class="l">Resultado</div>
+        <div class="v ${tot.resultado>=0?'pos':'neg'}" style="font-size:17px">${brl(tot.resultado)}</div>
+        <div class="s">margem ${mg.toFixed(1)}%</div></div>
+      ${aguardando.length?`<div class="kpi"><div class="l">Aguardando recebimentos</div>
+        <div class="v amb">${aguardando.length}</div>
+        <div class="s">resultado só após finalizar</div></div>`:''}
+    </div>`;
+
+  if(apuradas.length){
+    html += `<h3 style="margin:16px 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px">
+      Vendas com resultado apurado (${apuradas.length})</h3>
+      <table class="tbl"><thead><tr>
+        <th>Chassi</th><th>Carro</th><th>Cliente</th>
+        <th class="num">Cliente pagou</th><th class="num">Bônus / F&amp;I</th>
+        <th class="num">Custo veículo</th><th class="num">Juros</th>
+        <th class="num">Resultado</th><th class="num">Margem</th></tr></thead><tbody>
+      ${apuradas.map(({v, r})=>`<tr>
+        <td><b>${esc(v.chassi)}</b></td>
+        <td>${esc(v.veiculo||'—')}<div class="hint" style="margin:0">${fmt(v.data)}</div></td>
+        <td>${esc(v.cliente||'—')}<div class="hint" style="margin:0">${esc(v.vendedor||'')}</div></td>
+        <td class="num">${brl(r.recebidoCliente)}</td>
+        <td class="num pos">${brl(r.bonus)}${r.faltaBonus>0.005?`<div class="hint amb" style="margin:0">falta ${brl(r.faltaBonus)}</div>`:''}</td>
+        <td class="num">${brl(r.custoVeic)}</td>
+        <td class="num amb">${brl(r.juros)}</td>
+        <td class="num"><b class="${r.resultado>=0?'pos':'neg'}">${brl(r.resultado)}</b></td>
+        <td class="num ${r.margem>=0?'pos':'neg'}">${r.margem.toFixed(1)}%</td></tr>`).join('')}
+      </tbody><tfoot><tr style="background:var(--panel2);font-weight:700">
+        <td colspan="3">TOTAL (${apuradas.length})</td>
+        <td class="num">${brl(tot.cliente)}</td><td class="num">${brl(tot.bonus)}</td>
+        <td class="num" colspan="2">${brl(tot.custo)}</td>
+        <td class="num ${tot.resultado>=0?'pos':'neg'}">${brl(tot.resultado)}</td>
+        <td class="num">${mg.toFixed(1)}%</td></tr></tfoot></table>`;
+  } else {
+    html += '<div class="empty" style="margin-top:14px">Nenhuma venda do período está com os recebimentos finalizados.</div>';
+  }
+
+  if(aguardando.length){
+    html += `<h3 style="margin:22px 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px">
+      Aguardando a finalização dos recebimentos (${aguardando.length})</h3>
+      <table class="tbl"><thead><tr><th>Chassi</th><th>Carro</th><th>Cliente</th>
+        <th class="num">Já recebido</th><th class="num">Falta receber</th><th>Situação</th></tr></thead><tbody>
+      ${aguardando.map(({v, r})=>`<tr>
+        <td><b>${esc(v.chassi)}</b></td><td>${esc(v.veiculo||'—')}</td><td>${esc(v.cliente||'—')}</td>
+        <td class="num">${brl(r?r.recebidoCliente:0)}</td>
+        <td class="num amb">${brl(r?r.faltaReceber:0)}</td>
+        <td>${badge(statusVenda(v).k==='sem-plano'?'div':statusVenda(v).k, statusVenda(v).l)}</td></tr>`).join('')}
+      </tbody></table>`;
+  }
+
+  REP_CSV = {nome:'resultado-por-venda', linhas};
+  document.getElementById('rep-body').innerHTML = html +
+    `<div class="hint" style="margin-top:10px">
+      Resultado = (o que o cliente pagou + bônus e F&amp;I efetivamente recebidos) − (custo do veículo + juros pagos à fábrica).
+      O bônus não abate o custo do veículo: ele entra como receita à parte.
+    </div>`;
+}
+
 function relCarteira(){
   const ini = val('rep-ini'), fim = val('rep-fim');
   const vs = DB.vendas.filter(v=>noPeriodo(v.data, ini, fim));
@@ -4675,11 +4912,12 @@ function boletosVencidos(chassi){
   return boletosDoVeic(chassi).filter(r=>!boletoPago(r) && r.vencimento && diasAte(r.vencimento) < 0);
 }
 
-/* custo = pé da NF + desconto + juros − bônus da fábrica */
-/* mesma regra do cre-pagar: o juro NÃO entra no custo do veículo */
+/* custo = pé da NF + desconto. O juro NÃO entra no custo do veículo e
+   o BÔNUS também não (regra de 01/12/2026): o bônus não está na NF e é
+   cobrado à parte, num título a receber da fábrica. */
 function custoFabrica(v){
   if(!v) return 0;
-  return (+v.peNF||0) + (+v.descontoNF||0) - (+v.bonusFabrica||0);
+  return (+v.peNF||0) + (+v.descontoNF||0);
 }
 function saldoFabrica(v){
   if(!v) return 0;
@@ -4915,6 +5153,8 @@ function renderEstoque(){
           ${vend?`<button class="b sm sec" onclick="dossie(DB.vendas.find(x=>x.chassi==='${v.chassi}').id)" title="Ver a venda">📄</button>`:''}
           ${pode('estoque','edit')?`<button class="b sm sec" onclick="formVeiculo('${v.chassi}')" title="Editar">✏️</button>`:''}
           ${pode('pagamentos','edit')?`<button class="b sm sec" onclick="gerirBoletos('${v.chassi}')" title="Boletos à fábrica">🏭</button>`:''}
+          ${(typeof formBonusVeiculo==='function' && pode('diversos','edit'))
+            ? `<button class="b sm sec" onclick="formBonusVeiculo('${v.chassi}')" title="Bonificação / F&I a receber deste veículo">💰</button>` : ''}
           ${pode('estoque','del')?`<button class="b sm dang" onclick="excluirVeiculo('${v.chassi}')" title="Excluir">🗑</button>`:''}
         </td></tr>`;
     }).join('')}</tbody></table>
@@ -7957,6 +8197,23 @@ const CATEGORIAS_RECEITA = ['Serviço de oficina','Serviço de funilaria','Venda
   'Comissão de seguro','Comissão de financiamento','Ressarcimento de fábrica',
   'Aluguel recebido','Serviço terceirizado','Venda de sucata','Outros'];
 
+/* ============================================================
+   BONIFICAÇÕES E F&I — COBRANÇA À PARTE
+   O que a fábrica, os bancos, o consórcio e as seguradoras pagam
+   NÃO está dentro do valor da NF do veículo. Cada um é um título
+   a receber próprio, com o pagador certo, para não se perder na
+   conta do carro (que fecha só com o pé da NF).
+   ============================================================ */
+const ORIGENS_BONUS = [
+  {k:'fiat',      l:'Fábrica Fiat',        tipo:'fábrica',    cat:'Bônus Fábrica',           centro:'novos'},
+  {k:'gm',        l:'Fábrica Chevrolet',   tipo:'fábrica',    cat:'Bônus Fábrica',           centro:'novos'},
+  {k:'banco',     l:'Banco / Financeira',  tipo:'financeira', cat:'Comissão de financiamento', centro:'fi'},
+  {k:'consorcio', l:'Consórcio',           tipo:'financeira', cat:'Comissão de consórcio',   centro:'fi'},
+  {k:'seguradora',l:'Seguradora',          tipo:'seguradora', cat:'Comissão de seguro',      centro:'fi'},
+  {k:'outro',     l:'Outro pagador',       tipo:'outro',      cat:'Ressarcimento de fábrica', centro:'adm'}
+];
+function origemDoBonus(k){ return ORIGENS_BONUS.find(o=>o.k===k) || ORIGENS_BONUS[0]; }
+
 function recebidoDiverso(r){
   return (DB.recebimentosDiversos||[]).filter(p=>p.contaId===r.id && concOk(p))
     .reduce((s,p)=>s+(+p.valor||0),0);
@@ -8061,6 +8318,202 @@ function renderReceitas(){
         </td></tr>`;}).join('')}
     </tbody></table></div>
     <div class="hint">${lista.length} conta(s) · ${brl(lista.reduce((s,r)=>s+(+r.valor||0),0))}</div>`;
+}
+
+
+
+
+/* o que o veículo tem a receber À PARTE (bônus da fábrica + F&I) */
+function bonusReceberDoVeiculo(chassi){
+  if(!chassi) return null;
+  const contas = (DB.receitasDiversas||[]).filter(r=>r.chassi===chassi &&
+    (r.naturezaReceita==='bonus' || r.origemBonus));
+  if(!contas.length) return null;
+  const total = contas.reduce((s,r)=>s+(+r.valor||0),0);
+  const recebido = contas.reduce((s,r)=>
+    s + (DB.recebimentosDiversos||[]).filter(p=>p.contaId===r.id && concOk(p))
+        .reduce((a,p)=>a+(+p.valor||0),0), 0);
+  return {contas, total, recebido, saldo: Math.max(0, total - recebido)};
+}
+
+/* ============================================================
+   CONTA A RECEBER DA BONIFICAÇÃO DA FÁBRICA (gerada pelo DVE)
+   Mantém UMA conta por veículo: se o bônus mudar, atualiza o valor
+   em vez de duplicar. Nunca toca no custo do veículo.
+   ============================================================ */
+function lancarBonusFabricante(v, bonus, anterior, vencimento){
+  if(!v || !(+bonus > 0.005)) return null;
+  DB.receitasDiversas = DB.receitasDiversas || [];
+  const fab = (v.fabricante === 'GM') ? 'gm' : 'fiat';
+  const o = origemDoBonus(fab);
+  const pagador = (o.l || 'Fábrica');
+
+  const existente = DB.receitasDiversas.find(r =>
+    r.origemBonus === fab && r.chassi === v.chassi && r.naturezaReceita === 'bonus');
+
+  if(existente){
+    /* ajusta pelo valor novo, preservando o que já foi recebido */
+    const dif = (+bonus) - (+existente.valor || 0);
+    if(Math.abs(dif) < 0.005) return null;
+    existente.valor = +bonus;
+    existente.descricao = (existente.descricao||'Bônus de fábrica') +
+      ' · atualizado de ' + brl(anterior||0) + ' para ' + brl(bonus);
+    existente.atualizadoEm = new Date().toISOString();
+    return existente;
+  }
+
+  const reg = {
+    id: uid(),
+    centro: o.centro,
+    categoria: o.cat,
+    cliente: pagador,
+    valor: +bonus,
+    vencimento: vencimento || somarDias(hoje(), 30),
+    documento: v.nf || '',
+    competencia: hoje().slice(0, 7),
+    descricao: 'Bônus de fábrica · ' + (v.bonusMvs || '') + ' ' + (v.modelo || ''),
+    origemBonus: fab,
+    origemBonusRotulo: o.l,
+    chassi: v.chassi,
+    modelo: v.modelo || '',
+    naturezaReceita: 'bonus',
+    criadoEm: new Date().toISOString(),
+    criadoPor: (usuarioAtual()||{}).nome || ''
+  };
+  DB.receitasDiversas.push(reg);
+  return reg;
+}
+
+/* ============================================================
+   LANÇAR BONIFICAÇÃO / F&I PARA UM VEÍCULO
+   Gera uma CONTA A RECEBER separada (nunca mexe no custo do carro),
+   com o pagador certo: fábrica (bonificações), banco (F&I de
+   financiamento), consórcio (comissão), seguradora (seguro).
+   ============================================================ */
+function formBonusVeiculo(chassi, origem){
+  if(!precisaPermissao('diversos','edit')) return;
+  const v = chassi ? (DB.veiculos||[]).find(x=>x.chassi===chassi) : null;
+  const o = origemDoBonus(origem || (v && v.fabricante === 'GM' ? 'gm' : 'fiat'));
+
+  const optsVeic = (DB.veiculos||[]).map(x=>
+    `<option value="${esc(x.chassi)}" ${v && x.chassi===v.chassi?'selected':''}>${esc(x.chassi)} — ${esc(veicRotulo(x)||'')}</option>`
+  ).join('');
+
+  modal('Nova bonificação / F&I', `
+    <p class="hint" style="margin:0 0 12px">
+      Este valor <b>não está na NF do veículo</b> e <b>não altera o custo dele</b>.
+      Vira uma <b>conta a receber própria</b>, com o pagador certo — assim o carro
+      fecha só com o pé da NF e a bonificação é cobrada à parte.
+    </p>
+    <div class="grid">
+      <div class="fld full"><label>Veículo</label>
+        <select id="bn-veic" onchange="bonusPreview()">
+          <option value="">— sem veículo (receita geral) —</option>${optsVeic}
+        </select></div>
+
+      <div class="fld"><label>De quem vamos receber *</label>
+        <select id="bn-origem" onchange="bonusPreview()">
+          ${ORIGENS_BONUS.map(x=>`<option value="${x.k}" ${x.k===o.k?'selected':''}>${x.l}</option>`).join('')}
+        </select></div>
+
+      <div class="fld"><label>Tipo de conta a receber *</label>
+        <input id="bn-cat" value="${esc(o.cat)}" list="dl-bn-cat">
+        <datalist id="dl-bn-cat">${CATEGORIAS_RECEITA.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></div>
+
+      <div class="fld full"><label>Pagador (quem paga) *</label>
+        <input id="bn-pagador" value="" list="dl-bn-pag" placeholder="ex.: Banco Fiat, Stellantis, Porto Seguro">
+        <datalist id="dl-bn-pag">${(DB.pagadores||[]).map(x=>`<option value="${esc(x.nome)}">`).join('')}</datalist>
+        <div class="hint" style="margin:2px 0 0">Cadastrados em Cadastros → Pagadores / Financeiras.</div></div>
+
+      <div class="fld"><label>Valor (R$) *</label>
+        <input id="bn-valor" type="text" inputmode="decimal" data-mask="moeda" step="0.01" oninput="bonusPreview()"></div>
+      <div class="fld"><label>Vencimento</label>
+        <input id="bn-venc" type="date" value="${somarDias(hoje(),30)}"></div>
+
+      <div class="fld"><label>Competência (mês)</label>
+        <input id="bn-comp" type="month" value="${hoje().slice(0,7)}"></div>
+      <div class="fld"><label>Documento / NF</label>
+        <input id="bn-doc" placeholder="opcional"></div>
+
+      <div class="fld full"><label>Descrição</label>
+        <input id="bn-desc" placeholder="ex.: bônus de varejo / comissão de financiamento"></div>
+
+      <div class="fld full"><div id="bn-preview" class="hint"></div></div>
+    </div>`, ()=>{
+    const ch = val('bn-veic') || '';
+    const valor = valorMoeda('bn-valor')||0;
+    const pagador = (val('bn-pagador')||'').trim();
+    const cat = (val('bn-cat')||'').trim();
+    if(!valor || valor <= 0) return alert('Informe o valor.');
+    if(!pagador) return alert('Informe quem vai pagar (fábrica, banco, consórcio, seguradora…).');
+    if(!cat) return alert('Informe o tipo de conta a receber.');
+
+    const orig = val('bn-origem') || 'fiat';
+    const oo = origemDoBonus(orig);
+    const vv = ch ? (DB.veiculos||[]).find(x=>x.chassi===ch) : null;
+
+    const reg = {
+      id: uid(),
+      centro: oo.centro,
+      categoria: cat,
+      cliente: pagador,
+      valor,
+      vencimento: val('bn-venc') || somarDias(hoje(),30),
+      documento: (val('bn-doc')||'').trim(),
+      competencia: val('bn-comp') || hoje().slice(0,7),
+      descricao: (val('bn-desc')||'').trim() || oo.cat,
+      origemBonus: orig,
+      origemBonusRotulo: oo.l,
+      chassi: ch || '',
+      modelo: vv ? (vv.modelo||'') : '',
+      /* marca a natureza: nunca é receita do carro */
+      naturezaReceita: 'bonus',
+      criadoEm: new Date().toISOString(),
+      criadoPor: (usuarioAtual()||{}).nome || ''
+    };
+    DB.receitasDiversas = DB.receitasDiversas || [];
+    DB.receitasDiversas.push(reg);
+
+    logAcao('Lançou bonificação/F&I', 'diversos',
+      oo.l + ' · ' + cat + ' · ' + brl(valor) + (ch ? ' · ' + ch : ''));
+    save(); fechar(); renderAll();
+    alert('Conta a receber criada.\n\n' +
+      'De: ' + pagador + '\n' +
+      'Valor: ' + brl(valor) + '\n' +
+      'Tipo: ' + cat + '\n' +
+      (ch ? 'Veículo: ' + ch + '\n' : '') +
+      '\nO custo do veículo NÃO foi alterado — o carro fecha só com o pé da NF.');
+  });
+
+  /* pagador sugerido conforme a origem */
+  const sug = {fiat:'Fábrica Fiat', gm:'Fábrica Chevrolet', banco:'', consorcio:'', seguradora:''};
+  document.getElementById('bn-pagador').value = sug[o.k] || '';
+  bonusPreview();
+}
+
+/* previa: mostra o que acontece com o custo do veículo */
+function bonusPreview(){
+  const el = document.getElementById('bn-preview'); if(!el) return;
+  const ch = val('bn-veic') || '';
+  const v = ch ? (DB.veiculos||[]).find(x=>x.chassi===ch) : null;
+  const orig = val('bn-origem') || 'fiat';
+  const o = origemDoBonus(orig);
+
+  /* ao trocar a origem, sugere tipo e pagador */
+  const catEl = document.getElementById('bn-cat');
+  if(catEl && !catEl.dataset.tocado) catEl.value = o.cat;
+
+  if(!v){
+    el.innerHTML = `<span class="hint">Sem veículo: a conta entra como receita geral de F&amp;I.</span>`;
+    return;
+  }
+  const custo = custoFabrica(v);
+  const bonus = +v.bonusFabrica || 0;
+  el.innerHTML = `Veículo <b>${esc(veicRotulo(v)||'')}</b> · pé da NF <b>${brl(v.peNF)}</b>` +
+    ((+v.descontoNF||0) ? ` + desc. ${brl(v.descontoNF)}` : '') +
+    ` = custo à fábrica <b>${brl(custo)}</b>.
+    ${bonus > 0.005 ? `<br><span class="amb">Bônus do veículo: ${brl(bonus)} — cobrado à parte, NÃO abate este custo.</span>` : ''}
+    <br>Cobrando de <b>${esc(o.l)}</b> como <b>${esc(o.cat)}</b>.`;
 }
 
 function formReceitaDiversa(id){
@@ -9385,17 +9838,38 @@ function dveAplicar(){
   if(!vinc.length) return alert('Nada para aplicar.');
   const total = vinc.reduce((s,l)=>s + l.r.bonus * l.veics.length, 0);
   if(!confirm('Aplicar o bônus em ' + vinc.reduce((s,l)=>s+l.veics.length,0) + ' veículo(s)?\n\n' +
-      'Bônus total: ' + brl(total) + '\n\nO valor entra no campo "Bônus de fábrica" de cada veículo e reduz o custo.')) return;
+      'Bônus total: ' + brl(total) + '\n\n' +
+      'O valor fica gravado no veículo como bonificação da fábrica e\n' +
+      'NÃO reduz o custo dele (o bônus não está na NF).\n\n' +
+      'Será criada uma CONTA A RECEBER da fábrica para cada bônus,\n' +
+      'para a cobrança ser feita à parte.')) return;
   let n = 0;
+  const contasCriadas = [];
   vinc.forEach(l=>{
     l.veics.forEach(v=>{
+      const anterior = +v.bonusFabrica || 0;
       v.bonusFabrica = l.r.bonus;
       v.bonusMvs = l.r.mvs;
       v.bonusMy = l.r.my;
       v.bonusAplicadoEm = new Date().toISOString();
       n++;
+
+      /* cobrança à parte: uma conta a receber da fábrica por veículo.
+         Se já existir uma para este veículo/origem, atualiza o valor. */
+      const bonus = +l.r.bonus || 0;
+      if(bonus > 0.005 && typeof lancarBonusFabricante === 'function'){
+        try{
+          const r = lancarBonusFabricante(v, bonus, anterior,
+            (DVE_IMP.meta||{}).fim || somarDias(hoje(), 30));
+          if(r) contasCriadas.push(r);
+        }catch(e){ console.warn('bônus a receber:', e.message); }
+      }
     });
   });
+  if(contasCriadas.length){
+    logAcao('Bônus a receber gerados', 'diversos',
+      contasCriadas.length + ' conta(s) · ' + brl(contasCriadas.reduce((s,x)=>s+(+x.valor||0),0)));
+  }
 
   /* arquiva o PDF no sistema */
   const arq = DVE_IMP.arquivo;
