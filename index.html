@@ -115,17 +115,60 @@
     #app, main, section.view{max-width:100%}
     .tbl{border:none; background:transparent; border-radius:0; overflow:visible}
     .tbl thead{display:none}
-    .tbl tbody tr{display:block; background:var(--panel); border:1px solid var(--line);
-        border-radius:11px; margin-bottom:9px; padding:5px 0; overflow:hidden}
+    /* CARTÃO (celular) — FLEX, não grid: com grid, uma célula de meia
+       largura e outra de largura inteira na sequência trocavam de coluna.
+       Regra: identificação ocupa a linha toda (chassi, carro, cliente)
+       e os valores ficam lado a lado, dois por linha. */
+    .tbl tbody tr{display:flex; flex-wrap:wrap; align-items:flex-start;
+        background:var(--panel); border:1px solid var(--line);
+        border-radius:11px; margin-bottom:9px; padding:6px 0 7px; overflow:hidden}
     .tbl tbody tr:hover td{background:transparent}
-    .tbl tbody td{display:flex; justify-content:space-between; align-items:flex-start; gap:12px;
-        border:none; padding:6px 12px; text-align:right; white-space:normal; overflow-wrap:anywhere}
-    .tbl tbody td::before{content:attr(data-label); color:var(--mut2); font-size:10px;
-        text-transform:uppercase; letter-spacing:.05em; font-weight:700; text-align:left;
-        flex:0 0 42%; padding-top:2px; line-height:1.3}
+
+    /* padrão: linha inteira */
+    .tbl tbody td{flex:0 0 100%; max-width:100%; border:none;
+        padding:3px 12px; text-align:left; white-space:normal;
+        overflow-wrap:anywhere; font-size:12.5px; line-height:1.45}
+    .tbl tbody td::before{content:attr(data-label); display:block;
+        color:var(--mut2); font-size:9px; text-transform:uppercase;
+        letter-spacing:.05em; font-weight:700; margin-bottom:1px}
     .tbl tbody td:not([data-label])::before{display:none}
-    .tbl tbody td.num{white-space:normal}
+
+    /* meia largura: os valores e as colunas curtas */
+    .tbl tbody td.num,
+    .tbl tbody td[data-label="Venda"],
+    .tbl tbody td[data-label="Data"],
+    .tbl tbody td[data-label="Vencimento"],
+    .tbl tbody td[data-label="Emissão"],
+    .tbl tbody td[data-label="Vendedor"],
+    .tbl tbody td[data-label="Progresso"],
+    .tbl tbody td[data-label="Prazo"],
+    .tbl tbody td[data-label="Dias"]{
+      flex:0 0 50%; max-width:50%; padding:5px 12px 3px}
+    .tbl tbody td.num .hint{font-size:10.5px}
+
+    /* chassi: título do cartão, separado por uma linha */
+    .tbl tbody td:first-child{display:block; flex:0 0 100%; max-width:100%;
+        font-size:14px; padding:2px 12px 6px; margin-bottom:4px;
+        border-bottom:1px solid var(--line); order:1}
+    .tbl tbody td:first-child::before{display:block}
+
+    /* ordem de leitura no cartão: identificação primeiro
+       (chassi, carro, cliente, venda + vendedor), depois os valores.
+       Sem isso sobrava meia linha vazia ao lado da data. */
+    .tbl tbody td[data-label="Carro"]{order:2}
+    .tbl tbody td[data-label="Cliente"]{order:3}
+    .tbl tbody td[data-label="Venda"]{order:4}
+    .tbl tbody td[data-label="Vendedor"]{order:5}
+    .tbl tbody td.num{order:6}
+    .tbl tbody td[data-label="Situação"]{order:7}
+    .tbl tbody td[data-label="Progresso"]{order:8}
+    .tbl tbody td:last-child{order:9}
+
+    /* situação: fica ao lado do progresso, não centralizada */
+    .tbl tbody td[data-label="Situação"]{flex:0 0 100%; padding-top:4px}
+    .tbl tbody td:last-child{flex:0 0 100%; padding-top:6px}
     .tbl tbody tr:first-child td{border-top:none}
+  }
     .tblwrap{overflow:visible}
   }
   .tblwrap{width:100%; max-width:100%; overflow-x:hidden}
@@ -3628,7 +3671,7 @@ function renderVendas(){
 
   el.innerHTML = `<table class="tbl"><thead><tr>
     <th>Chassi</th><th>Carro</th><th>Venda</th><th>Cliente</th><th>Vendedor</th>
-    <th class="num">Valor da venda</th><th class="num">Títulos</th><th class="num">Recebido</th><th class="num">Saldo</th>
+    <th class="num">Valor da venda</th><th class="num">Recebido</th><th class="num">Saldo</th><th class="num">Títulos</th>
     <th class="num">Resultado</th><th>Situação</th><th>Progresso</th><th></th></tr></thead><tbody>
     ${lista.map(v=>{
       const s = statusVenda(v), total = somaTitulos(v.id), rec = recebidoVenda(v.id), saldo = saldoVenda(v.id);
@@ -3641,9 +3684,9 @@ function renderVendas(){
         <td>${esc(v.cliente||'—')}</td>
         <td>${esc(v.vendedor||'—')}</td>
         <td class="num">${brl(v.valorVenda)}${divergente(v)?' <span class="flag">títulos ≠ venda</span>':''}</td>
-        <td class="num">${brl(total)}<div class="hint" style="margin:0">${titulosDaVenda(v.id).length} título(s)</div></td>
         <td class="num pos">${brl(rec)}</td>
         <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b>${atrasada?' <span class="tag t-vencido">atraso</span>':''}</td>
+        <td class="num">${brl(total)}<div class="hint" style="margin:0">${titulosDaVenda(v.id).length} título(s)</div></td>
         <td class="num">${celulaResultado(v)}</td>
         <td>${badge(s.k==='sem-plano'?'div':s.k, s.l)}</td>
         <td><div class="prog"><i class="${p<99.9?'p':''}" style="width:${p}%"></i></div><div class="hint" style="margin:0">${p.toFixed(0)}%</div></td>
