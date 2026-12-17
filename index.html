@@ -302,6 +302,11 @@
     .tbl th{background:#eee; color:#000} .tbl td{border-color:#ddd}
     section.view{display:none} section.view.on{display:block}
   }
+  /* "Esqueci minha senha": link discreto, sem cara de botão */
+  .linkbtn{display:block; width:100%; background:none; border:none; padding:4px 0;
+      color:var(--mut2); font-size:12.5px; text-decoration:underline; text-underline-offset:3px;
+      cursor:pointer; box-shadow:none}
+  .linkbtn:hover{color:var(--txt); background:none; border:none}
 </style>
 </head>
 <body>
@@ -942,9 +947,31 @@ function traduzErroAuth(j, status){
     user_already_exists:'Já existe uma conta com este e-mail.',
     email_exists:'Já existe uma conta com este e-mail.',
     weak_password:'A senha é muito curta. Use ao menos 8 caracteres.',
-    over_email_send_rate_limit:'Muitos e-mails enviados em pouco tempo. Aguarde alguns minutos.'
+    over_email_send_rate_limit:'Muitos e-mails enviados em pouco tempo. Aguarde alguns minutos.',
+    over_request_rate_limit:'Muitas tentativas em pouco tempo. Aguarde alguns minutos.',
+    otp_expired:'O código ou o link venceu. Peça um novo.',
+    same_password:'A senha nova precisa ser diferente da anterior.',
+    reauthentication_needed:'É preciso confirmar a identidade antes de trocar a senha.',
+    email_address_invalid:'Este e-mail não é aceito. Confira o endereço.',
+    user_not_found:'Não existe acesso com este e-mail.',
+    validation_failed:'Código inválido ou vencido. Confira os 6 dígitos do e-mail.',
+    email_address_not_authorized:'O servidor de e-mail do sistema não está liberado para este endereço.',
+    email_address_invalid:'Este e-mail não é aceito. Confira o endereço.'
   };
   return m[c] || (j && (j.msg || j.message)) || ('Falha na autenticação ('+status+').');
+}
+/* chamadas de /auth/v1/user: precisam do TOKEN do usuário no cabeçalho.
+   Serve para trocar a senha de quem acabou de chegar pelo link do e-mail. */
+async function apiAuthUser(method, body, token){
+  const r = await fetch(`${SUPA_URL}/auth/v1/user`, {
+    method: method || 'GET',
+    headers:{'apikey':SUPA_KEY, 'Authorization':'Bearer '+token, 'Content-Type':'application/json'},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const txt = await r.text();
+  let j = {}; try{ j = JSON.parse(txt||'{}'); }catch(e){}
+  if(!r.ok) throw new Error(traduzErroAuth(j, r.status));
+  return j;
 }
 async function apiRest(path, opts){
   opts = opts || {};
@@ -1290,6 +1317,7 @@ function telaLoginNuvem(motivo){
     <button class="b" id="lg-btn" style="width:100%" onclick="entrarNuvemUI()">Entrar</button>
     ${motivo?`<div class="hint amb" style="margin-top:10px">${esc(motivo)} — entre novamente.</div>`:''}
     <div id="lg-erro" class="hint neg" style="margin-top:10px;min-height:16px"></div>
+    <button class="linkbtn" onclick="telaEsqueciSenha()" style="margin-top:2px">Esqueci minha senha</button>
     <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
       <button class="b sec sm" style="width:100%" onclick="telaPrimeiroAcesso()">Primeiro acesso / criar usuário</button>
     </div>
@@ -1338,6 +1366,244 @@ async function entrarNuvemUI(){
     btn.disabled = false; btn.textContent = 'Entrar';
     erro.textContent = e.message;
   }
+}
+
+/* ============ ESQUECI MINHA SENHA ============
+   O sistema não tem servidor de e-mail próprio: quem envia é o Supabase.
+   O e-mail leva um LINK que volta para o próprio site já com o token de
+   recuperação no endereço (#access_token=...&type=recovery). Ao abrir,
+   o app reconhece esse token (ver tratarLinkRecuperacao, no fim do
+   arquivo) e mostra a tela de criar a senha nova.
+
+   Quem preferir não clicar no link pode digitar o CÓDIGO de 6 dígitos que
+   o mesmo e-mail traz: fluxoPorCodigo() usa verify?type=recovery. */
+
+const ENDERECO_SITE = 'https://contas-icavel.onrender.com';
+
+function telaEsqueciSenha(){
+  document.getElementById('login-card').innerHTML = `
+    <div class="logo" style="padding:0 0 4px">ICAVEL<span>.</span></div>
+    <div class="logo-sub" style="padding:0 0 18px">Recuperar acesso</div>
+    <p class="hint" style="font-size:12.5px;line-height:1.5;margin-bottom:14px">
+      Informe o e-mail do seu acesso. Enviaremos um <b>link</b> e um <b>código de 6 dígitos</b> para você criar uma senha nova.</p>
+    <div class="fld" style="margin-bottom:14px"><label>E-mail</label>
+      <input id="lg-email" type="email" autocomplete="username" placeholder="seu@email.com"
+        onkeydown="if(event.key==='Enter')pedirLinkSenha()"></div>
+    <button class="b" id="lg-btn" style="width:100%" onclick="pedirLinkSenha()">Enviar link e código</button>
+    <div id="lg-erro" class="hint neg" style="margin-top:10px;min-height:16px"></div>
+    <button class="linkbtn" style="margin-top:10px" onclick="telaLoginNuvem()">← Voltar para o login</button>`;
+  document.getElementById('login').classList.add('on');
+  document.getElementById('app').style.display = 'none';
+  setTimeout(()=>{ const e = document.getElementById('lg-email'); if(e) e.focus(); }, 120);
+}
+
+function erroLogin(msg){
+  const e = document.getElementById('lg-erro');
+  if(e) e.textContent = msg;
+}
+function ocupado(txt){
+  const b = document.getElementById('lg-btn');
+  if(!b) return;
+  if(txt){ b.dataset.orig = b.dataset.orig || b.textContent; b.disabled = true; b.textContent = txt; }
+  else { b.disabled = false; if(b.dataset.orig) b.textContent = b.dataset.orig; }
+}
+
+async function pedirLinkSenha(){
+  const email = (val('lg-email')||'').trim().toLowerCase();
+  if(!email || !/@/.test(email)) return erroLogin('Informe um e-mail válido.');
+  erroLogin(''); ocupado('Enviando…');
+  try{
+    await apiAuth('recover', {email, redirect_to: ENDERECO_SITE});
+  }catch(e){
+    ocupado('');
+    /* servidor fora do ar / sem internet: nada saiu, e é preciso DIZER isso —
+       antes a tela seguinte aparecia e dava a impressão de e-mail enviado. */
+    if(/Failed to fetch|NetworkError|load failed|fetch|abort/i.test(String(e.message||''))){
+      return erroLogin('Não foi possível falar com o servidor do sistema. '+
+        'Verifique sua internet e tente de novo em alguns minutos.');
+    }
+    /* Aqui NÃO se diz se o e-mail existe ou não: isso entregaria a quem
+       tenta adivinhar quais contas o sistema tem. Só o limite de envio
+       aparece, porque nesse caso o e-mail realmente não saiu. */
+    if(/rate_limit|Muitos e-mails|Muitas tentativas/i.test(e.message)){
+      return erroLogin('Muitos pedidos em pouco tempo. Aguarde alguns minutos e tente de novo.');
+    }
+    /* remetente do projeto ainda não está configurado: o e-mail NÃO sai, e isso
+       é problema de configuração — esconder atrás de "se existir acesso" só
+       deixaria a pessoa tentando para sempre. */
+    if(/not authorized|não autoriz|address_not_authorized/i.test(e.message)){
+      return erroLogin('O envio de e-mail do sistema ainda não está liberado para este endereço. '+
+        'Fale com o administrador: é preciso configurar o servidor de e-mail (SMTP) no Supabase.');
+    }
+  }
+  ocupado('');
+  telaInformarCodigo(email);
+}
+
+function telaInformarCodigo(email){
+  document.getElementById('login-card').innerHTML = `
+    <div class="logo" style="padding:0 0 4px">ICAVEL<span>.</span></div>
+    <div class="logo-sub" style="padding:0 0 18px">Criar senha nova</div>
+    <p class="hint" style="font-size:12.5px;line-height:1.6;margin-bottom:14px">
+      Se existir acesso para <b>${esc(email)}</b>, o e-mail acabou de sair.<br>
+      • <b>No celular:</b> toque no link do e-mail — ele abre o sistema já nesta tela.<br>
+      • <b>No computador:</b> digite abaixo o <b>código de 6 dígitos</b> que está no e-mail.</p>
+    <div class="fld" style="margin-bottom:12px"><label>E-mail</label>
+      <input id="lg-email" type="email" value="${esc(email)}" autocomplete="username"></div>
+    <div class="fld" style="margin-bottom:14px"><label>Código do e-mail (6 dígitos)</label>
+      <input id="lg-codigo" inputmode="numeric" maxlength="8" autocomplete="one-time-code"
+        placeholder="000000" style="letter-spacing:.35em;font-size:18px;text-align:center"
+        onkeydown="if(event.key==='Enter')conferirCodigo()"></div>
+    <button class="b" id="lg-btn" style="width:100%" onclick="conferirCodigo()">Continuar</button>
+    <div id="lg-erro" class="hint neg" style="margin-top:10px;min-height:16px"></div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="b sec sm" style="flex:1" onclick="pedirLinkSenha()">Reenviar</button>
+      <button class="b sec sm" style="flex:1" onclick="telaEsqueciSenha()">Trocar e-mail</button>
+    </div>
+    <button class="linkbtn" style="margin-top:12px" onclick="telaLoginNuvem()">← Voltar para o login</button>`;
+  document.getElementById('login').classList.add('on');
+  setTimeout(()=>{ const c = document.getElementById('lg-codigo'); if(c) c.focus(); }, 120);
+}
+
+/* O e-mail traz o código; o endereço do link traz o token. Serve para os dois. */
+async function conferirCodigo(){
+  const email = (val('lg-email')||'').trim().toLowerCase();
+  const codigo = (val('lg-codigo')||'').trim();
+  if(!email) return erroLogin('Informe o e-mail.');
+  if(!codigo) return erroLogin('Digite o código que veio no e-mail — ou abra o link.');
+  erroLogin(''); ocupado('Conferindo…');
+  try{
+    const j = await apiAuth('verify', {type:'recovery', email, token: codigo});
+    if(!j.access_token) throw new Error('O link ou o código não devolveram a sessão. Peça um novo.');
+    sessaoRecuperacao(j, email);
+    ocupado('');
+    telaNovaSenha(email);
+  }catch(e){ ocupado(''); erroLogin(e.message); }
+}
+
+/* guarda a sessão temporária da recuperação sem substituir a do app */
+function sessaoRecuperacao(j, email){
+  window.__recuperacao = {
+    access_token: j.access_token,
+    refresh_token: j.refresh_token,
+    email: (j.user && j.user.email) || email,
+    uid: j.user && j.user.id
+  };
+}
+
+function telaNovaSenha(email){
+  const rec = window.__recuperacao || {};
+  document.getElementById('login-card').innerHTML = `
+    <div class="logo" style="padding:0 0 4px">ICAVEL<span>.</span></div>
+    <div class="logo-sub" style="padding:0 0 18px">Definir senha</div>
+    <p class="hint" style="font-size:12.5px;line-height:1.5;margin-bottom:14px">
+      Acesso confirmado: <b>${esc(email || rec.email || '')}</b>. Escolha a senha nova.</p>
+    <div class="fld" style="margin-bottom:10px"><label>Nova senha (mín. 8 caracteres)</label>
+      <input id="lg-senha" type="password" autocomplete="new-password"
+        onkeydown="if(event.key==='Enter')salvarNovaSenha()"></div>
+    <div class="fld" style="margin-bottom:14px"><label>Repetir nova senha</label>
+      <input id="lg-senha2" type="password" autocomplete="new-password"
+        onkeydown="if(event.key==='Enter')salvarNovaSenha()"></div>
+    <button class="b" id="lg-btn" style="width:100%" onclick="salvarNovaSenha()">Salvar senha e entrar</button>
+    <div id="lg-erro" class="hint neg" style="margin-top:10px;min-height:16px"></div>
+    <button class="linkbtn" style="margin-top:10px" onclick="cancelarRecuperacao()">← Voltar para o login</button>`;
+  document.getElementById('login').classList.add('on');
+  setTimeout(()=>{ const s1 = document.getElementById('lg-senha'); if(s1) s1.focus(); }, 120);
+}
+
+async function salvarNovaSenha(){
+  const s1 = val('lg-senha'), s2 = val('lg-senha2');
+  const rec = window.__recuperacao;
+  if(!rec || !rec.access_token) { telaEsqueciSenha(); return erroLogin('A recuperação venceu. Peça um novo link.'); }
+  if(s1.length < 8) return erroLogin('A senha precisa ter ao menos 8 caracteres.');
+  if(s1 !== s2) return erroLogin('As senhas não conferem.');
+  erroLogin(''); ocupado('Salvando…');
+  try{
+    await apiAuthUser('PUT', {password: s1}, rec.access_token);
+    /* já entra direto: a sessão da recuperação vale como login */
+    const html = (location.hash||'') + (location.search||'');
+    if(/access_token=|code=/.test(html)) history.replaceState(null, '', location.pathname);
+    salvarSessao({access_token: rec.access_token,
+      refresh_token: rec.refresh_token || (CLOUD.sessao && CLOUD.sessao.refresh_token),
+      expires_at: Date.now() + 3600*1000, email: rec.email, uid: rec.uid,
+      logado_em: Date.now(), usado_em: Date.now()});
+    CLOUD.usuarioId = rec.uid;
+    window.__recuperacao = null;
+    const perfil = await carregarPerfil();
+    ocupado('');
+    if(!perfil){ return erroLogin('Senha salva, mas o perfil deste e-mail não foi encontrado. Fale com o master.'); }
+    if(!perfil.ativo){
+      await sairNuvem();
+      telaLoginNuvem('acesso ainda não liberado pelo master');
+      return;
+    }
+    PERFIL = perfil;
+    try{ await apiRest('auditoria', {method:'POST', body:{usuario_id:perfil.id, usuario_nome:perfil.nome,
+      acao:'Redefiniu a própria senha (esqueci a senha)', entidade:'usuarios', detalhe:''}}); }catch(e){}
+    await iniciarAppNuvem();
+  }catch(e){ ocupado(''); erroLogin(e.message); }
+}
+
+function cancelarRecuperacao(){
+  window.__recuperacao = null;
+  if(/access_token=|code=|error=/.test(location.hash)) history.replaceState(null, '', location.pathname);
+  telaLoginNuvem();
+}
+
+/* ---------- chegada pelo LINK do e-mail ----------
+   O Supabase devolve o token no próprio endereço, depois do #:
+     #access_token=...&refresh_token=...&type=recovery        (fluxo normal)
+     #error=access_denied&error_code=otp_expired&...          (link vencido)
+   Sem esta função o link cairia na tela de login e não faria nada. */
+async function tratarLinkRecuperacao(){
+  const bruto = (location.hash || '').replace(/^#/, '');
+  const q = (location.search || '').replace(/^\?/, '');
+  if(!bruto && !q) return false;
+  const p = {};
+  (bruto + '&' + q).split('&').forEach(par=>{
+    const i = par.indexOf('='); if(i < 0) return;
+    const k = decodeURIComponent(par.slice(0,i).replace(/\+/g,' '));
+    const v = decodeURIComponent(par.slice(i+1).replace(/\+/g,' '));
+    if(k && !(k in p)) p[k] = v;
+  });
+
+  /* link vencido ou já usado — o caso mais comum, com validade de 1 hora */
+  if(p.error || p.error_code){
+    const vencido = /expired|otp/i.test(String(p.error_code||p.error||''));
+    history.replaceState(null, '', location.pathname);
+    telaLoginNuvem(vencido ? 'o link do e-mail venceu (vale 1 hora) — peça outro em “Esqueci minha senha”'
+                           : 'não foi possível usar este link');
+    return true;
+  }
+
+  /* formato novo: ?code=... (PKCE) — troca o código por uma sessão */
+  if(p.code && !p.access_token){
+    try{
+      const j = await apiAuth('token?grant_type=pkce', {auth_code: p.code, code_verifier: ''});
+      sessaoRecuperacao(j, p.email);
+      history.replaceState(null, '', location.pathname);
+      telaNovaSenha((j.user && j.user.email) || '');
+      return true;
+    }catch(e){
+      history.replaceState(null, '', location.pathname);
+      telaLoginNuvem('o link do e-mail não pôde ser usado — peça outro em “Esqueci minha senha”');
+      return true;
+    }
+  }
+
+  /* formato normal: token solto no endereço */
+  if(p.access_token){
+    let tipo = String(p.type||'').toLowerCase();
+    if(!tipo && p.refresh_token){ try{ tipo = 'recovery'; }catch(e){} }
+    if(tipo === 'recovery' || tipo === 'signup' || tipo === 'invite' || tipo === 'magiclink'){
+      sessaoRecuperacao({access_token:p.access_token, refresh_token:p.refresh_token,
+        user:{id:p.user_id||null, email:p.email||''}}, p.email||'');
+      history.replaceState(null, '', location.pathname);
+      telaNovaSenha(p.email||'');
+      return true;
+    }
+  }
+  return false;
 }
 
 async function criarContaNuvem(){
@@ -1468,6 +1734,8 @@ function marcarUso(){
 }
 
 async function iniciarSessao(){
+  /* chegou pelo link do e-mail de recuperação? então é a senha nova, não o painel */
+  try{ if(await tratarLinkRecuperacao()) return; }catch(e){ /* segue o fluxo normal */ }
   const s = lerSessao();
   const motivo = sessaoExpirada(s);
   if(motivo){ limparSessao(); telaLoginNuvem(motivo); return; }
