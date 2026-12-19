@@ -180,6 +180,12 @@
       font-size:10.5px; text-transform:uppercase; letter-spacing:.055em; font-weight:700;
       white-space:normal; overflow-wrap:anywhere; border-bottom:1px solid var(--line)}
   .tbl td{padding:9px 11px; border-top:1px solid #212b3f; white-space:normal; overflow-wrap:anywhere; vertical-align:top}
+  /* a tabela de carros vendidos tem 13 colunas: padding menor para caber
+     na tela sem empurrar a tabela para fora */
+  .tbl-vendas th, .tbl-vendas td{padding:8px 6px}
+  .tbl-vendas .hint{font-size:10px; line-height:1.25}
+  .tbl-vendas{font-size:12.2px}
+  @media(max-width:1180px){ .tbl-vendas{font-size:11.4px} .tbl-vendas th, .tbl-vendas td{padding:7px 5px} }
   .tbl tbody tr:first-child td{border-top:none}
   .tbl tr:hover td{background:rgba(59,130,246,.055)}
   .tbl .num{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
@@ -480,8 +486,9 @@
       <input id="f-busca-v" placeholder="Buscar chassi, carro, cliente, vendedor…" oninput="renderVendas()" style="flex:1;min-width:170px">
       <select id="f-status-v" onchange="renderVendas()">
         <option value="">Todos os status</option>
-        <option value="quitado">Quitados</option>
-        <option value="parcial">Parcialmente quitados</option>
+        <option value="final">✔ Quitação final (tudo conciliado)</option>
+        <option value="compra-quitada">✔ Compra quitada (sem conciliação)</option>
+        <option value="parcial">Em aberto (parcial)</option>
         <option value="aberto">Em aberto</option>
         <option value="div">Com divergência</option>
       </select>
@@ -2081,9 +2088,14 @@ function inicioJurosCond(cond, faturamento){
    incluída no valor da NF e é cobrada À PARTE, num título próprio a
    receber da fábrica. Subtraí-lo do custo fazia o veículo parecer quitado
    com menos dinheiro do que realmente custou. */
+/* mesma regra do cre-estoque: pé da NF MENOS o desconto (o desconto é
+   abatimento, digitado positivo ou negativo — sempre reduz) */
+function descontoNFde(v){
+  return Math.abs(+(v && v.descontoNF) || 0);
+}
 function custoFabrica(v){
   if(!v) return 0;
-  return (+v.peNF||0) + (+v.descontoNF||0);
+  return (+v.peNF||0) - descontoNFde(v);
 }
 
 /* bônus de fábrica do veículo: valor que a fábrica paga à parte.
@@ -2325,7 +2337,7 @@ function renderPagar(){
         <td>${esc(veicRotulo(v)||'—')}</td>
         <td>${c? `<span style="color:${c.cor};font-weight:700">${c.rotulo}</span>`:'<span class="hint">manual</span>'}</td>
         <td>${fmt(v.dataFaturamento||v.dataCompra)}${ini?`<div class="hint" style="margin:0">juros ${fmt(ini)}</div>`:''}</td>
-        <td class="num">${brl(v.peNF)}${(+v.descontoNF)?`<div class="hint" style="margin:0">+${brl(v.descontoNF)} desc.</div>`:''}${(+v.bonusFabrica)?`<div class="hint" style="margin:0">bônus ${brl(v.bonusFabrica)} à parte</div>`:''}</td>
+        <td class="num">${brl(v.peNF)}${(+v.descontoNF)?`<div class="hint" style="margin:0">− ${brl(descontoNFde(v))} desc.</div>`:''}${(+v.bonusFabrica)?`<div class="hint" style="margin:0">bônus ${brl(v.bonusFabrica)} à parte</div>`:''}</td>
         <td class="num">${brl(jurosFabrica(v))}${saldoJurosFabrica(v)>0.005&&pagoFabrica(v.chassi)>0.005?`<div class="hint amb" style="margin:0">falta ${brl(saldoJurosFabrica(v))}</div>`:''}</td>
         <td class="num"><b>${brl(custoFabrica(v))}</b><div class="hint" style="margin:0">total ${brl(totalFabrica(v))}</div></td>
         <td class="num pos">${brl(pagoFabrica(v.chassi))}${
@@ -2368,7 +2380,8 @@ function formCusto(chassi){
   modal(chassi? 'Custo e condição · '+esc(chassi) : 'Custo / condição do veículo', `<div class="grid">
     ${chassi? '' : `<div class="fld full"><label>Veículo *</label><select id="m-vchassi" onchange="formCusto(this.value)">${opcoes}</select></div>`}
     <div class="fld"><label>Pé da NF (R$)</label><input id="m-penf" type="number" step="0.01" value="${v.peNF||''}"></div>
-    <div class="fld"><label>Desconto em NF (R$)</label><input id="m-desc" type="number" step="0.01" value="${v.descontoNF||''}"></div>
+    <div class="fld"><label>Desconto em NF (R$)</label><input id="m-desc" type="number" step="0.01" value="${v.descontoNF||''}">
+      <div class="hint" style="margin:2px 0 0">Abate do pé da NF (positivo ou negativo, sempre reduz).</div></div>
     <div class="fld"><label>Data do faturamento</label><input id="m-fat" type="date" value="${v.dataFaturamento||v.dataCompra||''}"></div>
     <div class="fld"><label>Condição de pagamento</label>
       <select id="m-cond" onchange="calcCustoPreview()">
@@ -2421,10 +2434,10 @@ function calcCustoPreview(){
     jurosCusto: +((document.getElementById('m-juros')||{}).value)||0
   };
   const j = jurosFabrica(temp);
-  const custo = (+temp.peNF) + (+temp.descontoNF) + j;
+  const custo = (+temp.peNF) - descontoNFde(temp) + j;
   const dias = temp.inicioJuros ? diasCorridos(temp.inicioJuros, temp.dataPagamentoFabrica||hoje()) : 0;
   el.innerHTML = `${cond? `<b>${c.rotulo}</b> · `:''}juros até ${temp.dataPagamentoFabrica? 'o pagamento':'"hoje"'} (${dias} dia(s)) =
-    <b>${brl(j)}</b><br>Custo total = ${brl(temp.peNF)} + ${brl(temp.descontoNF)} + ${brl(j)} = <b style="font-size:14px">${brl(custo)}</b>`;
+    <b>${brl(j)}</b><br>Custo total = ${brl(temp.peNF)}${+temp.descontoNF?` − ${brl(descontoNFde(temp))}`:''} + ${brl(j)} = <b style="font-size:14px">${brl(custo)}</b>`;
 }
 
 /* ---------------- pagamentos (baixas) ---------------- */
@@ -2613,7 +2626,7 @@ function pagPreview(){
     <table class="tbl" style="margin:0 0 8px">
       <thead><tr><th>Conta</th><th class="num">Valor</th><th class="num">Já pago</th><th class="num">Em aberto</th></tr></thead>
       <tbody>
-        <tr><td><b>Veículo</b> <span class="hint">pé NF ${brl(v.peNF)}${v.descontoNF?' + desc. '+brl(v.descontoNF):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}</span></td>
+        <tr><td><b>Veículo</b> <span class="hint">pé NF ${brl(v.peNF)}${v.descontoNF?' − desc. '+brl(descontoNFde(v)):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}</span></td>
             <td class="num">${brl(carro)}</td><td class="num">${brl(Math.min(pago,carro))}</td><td class="num">${brl(faltaCarro)}</td></tr>
         <tr><td><b>Juros</b> <span class="hint">${ajustado?'ajustado (calculado '+brl(calc)+')':'calculado pelo sistema'}</span></td>
             <td class="num${ajustado?' amb':''}">${brl(juros)}</td><td class="num">${brl(pagoJuros)}</td><td class="num">${brl(faltaJuros)}</td></tr>
@@ -2693,7 +2706,7 @@ function gerirPagamentosFab(chassi){
   const corpo = `
     <div class="cards" style="margin-bottom:14px">
       <div class="kpi"><div class="l">Conta do veículo</div><div class="v" style="font-size:16px">${brl(carro)}</div>
-        <div class="s">pé NF ${brl(v.peNF)}${v.descontoNF?' + desc '+brl(v.descontoNF):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}<br>pago ${brl(pagoCarro)} · <b>${brl(Math.max(0,carro-pago))} em aberto</b></div></div>
+        <div class="s">pé NF ${brl(v.peNF)}${v.descontoNF?' − desc '+brl(descontoNFde(v)):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}<br>pago ${brl(pagoCarro)} · <b>${brl(Math.max(0,carro-pago))} em aberto</b></div></div>
       <div class="kpi"><div class="l">Juros ${esc(condRot)}</div><div class="v amb" style="font-size:16px">${brl(juros)}</div>
         <div class="s">conta separada<br>pago ${brl(pagoJuros)} · <b>${brl(saldoJurosFabrica(v))} em aberto</b></div></div>
       <div class="kpi"><div class="l">Total pago</div><div class="v pos" style="font-size:16px">${brl(pago)}</div><div class="s">${ps.length} pagamento(s)</div></div>
@@ -2971,7 +2984,7 @@ function exportarPagamentos(){
     const s = statusPagamento(v);
     linhas.push([v.chassi, veicRotulo(v), (COND_PAG[v.condicao||'']||{}).rotulo||'manual',
       v.dataFaturamento||v.dataCompra||'', v.inicioJuros||'',
-      vencFabrica(v), (+v.peNF||0).toFixed(2), (+v.descontoNF||0).toFixed(2),
+      vencFabrica(v), (+v.peNF||0).toFixed(2), descontoNFde(v).toFixed(2),
       jurosFabrica(v).toFixed(2), custoFabrica(v).toFixed(2),
       pagoFabrica(v.chassi).toFixed(2), saldoFabrica(v).toFixed(2), s.l, atrasoFabrica(v)]);
   });
@@ -3625,6 +3638,149 @@ function statusVenda(v){
   return {k:'aberto', l:'Em aberto'};
 }
 /* ============================================================
+   QUITAÇÃO EM DUAS PARTES
+   A venda só está QUITADA quando as duas pontas fecham:
+     1) PARTE DO CLIENTE  — todos os títulos da venda recebidos;
+     2) PARTE DO BÔNUS/F&I — o que a fábrica, o banco, a consórcio ou a
+        seguradora pagam à parte foi todo recebido.
+   Antes o status olhava só os títulos: uma venda com bônus de fábrica
+   em aberto aparecia "Quitado". Agora aparece o que falta e de quem.
+   ============================================================ */
+function quitacaoCliente(v){
+  const ts = titulosDaVenda(v.id);
+  const total = ts.reduce((s,t)=>s+(+t.valor||0),0);
+  const recebido = recebidoVenda(v.id);
+  return {
+    total, recebido,
+    saldo: Math.max(0, total - recebido),
+    temPlano: ts.length > 0 && total > 0.005,
+    quitado: ts.length > 0 && total > 0.005 && (total - recebido) <= 0.005
+  };
+}
+
+function quitacaoBonus(v){
+  const previsto = previstoBonusVenda(v);          // o que a fábrica/banco deve pagar
+  const recebido = recebidoBonusVenda(v);
+  const contas = (DB.receitasDiversas||[]).filter(r=> r.chassi && v.chassi &&
+      chassiIgualSimples(r.chassi, v.chassi) &&
+      (r.naturezaReceita === 'bonus' || r.origemBonus));
+  return {
+    previsto, recebido,
+    saldo: Math.max(0, previsto - recebido),
+    contas,
+    existe: previsto > 0.005,
+    quitado: previsto > 0.005 && (previsto - recebido) <= 0.005
+  };
+}
+
+/* situação completa da venda: as duas pontas */
+function situacaoQuitacao(v){
+  if(!v) return {k:'aberto', l:'—'};
+  const c = quitacaoCliente(v), b = quitacaoBonus(v);
+  if(!c.temPlano && !b.existe) return {k:'sem-plano', l:'Sem plano de recebimento'};
+  if(c.quitado && (!b.existe || b.quitado)) return {k:'quitado', l:'Quitado'};
+  if(c.quitado && b.existe && !b.quitado){
+    return {k:'parcial', l:'Falta o bônus/F&I', detalhe:'cliente quitou · falta ' + brl(b.saldo) + ' de bônus/F&I'};
+  }
+  if(!c.quitado && b.existe && b.quitado){
+    return {k:'parcial', l:'Falta o cliente', detalhe:'bônus recebido · falta ' + brl(c.saldo) + ' do cliente'};
+  }
+  return {k:c.quitado?'parcial':(c.recebido>0.005?'parcial':'aberto'),
+          l: c.quitado?'Falta o bônus/F&I':'Em aberto'};
+}
+
+/* texto curto com as duas pontas, para dossiê e relatórios */
+function resumoQuitacao(v){
+  const c = quitacaoCliente(v), b = quitacaoBonus(v);
+  const p1 = c.temPlano
+    ? `${brl(c.recebido)} de ${brl(c.total)}`
+    : 'sem plano';
+  const p2 = b.existe
+    ? `${brl(b.recebido)} de ${brl(b.previsto)}`
+    : 'sem bônus';
+  return {cliente:p1, bonus:p2, clienteOk:c.quitado, bonusOk:!b.existe || b.quitado};
+}
+
+/* ============================================================
+   AS DUAS ETAPAS DA QUITAÇÃO (nomenclatura definida pelo Dr. Frank)
+
+   1) COMPRA QUITADA (sem conciliação)
+      O dinheiro do cliente entrou E a parte da financeira
+      (fábrica / banco / consórcio / seguradora) entrou.
+      Aqui AINDA NÃO importa a conciliação: é dinheiro recebido.
+      Antes: statusVenda olhava só os títulos e chamava de "Quitado"
+      uma venda com bônus de fábrica em aberto.
+
+   2) QUITAÇÃO FINAL
+      Depois de TODAS as conciliações: nenhum recebimento em aberto
+      de conferência e nenhum rejeitado. É o fechamento definitivo.
+   ============================================================ */
+/* recebimento já conciliado? ('conciliado' ou 'conferido'; 'rejeitado' não conta) */
+const RECEB_CONCILIADO = r => !!r && (r.conc === 'conciliado' || r.conc === 'conferido');
+
+function recebimentosDaVenda(v){
+  const ids = titulosDaVenda(v.id).map(t=>t.id);
+  return (DB.recebimentos||[]).filter(r=> ids.includes(r.tituloId) && concOk(r));
+}
+function recebimentosBonusDaVenda(v){
+  const ch = v && v.chassi; if(!ch) return [];
+  const contas = (DB.receitasDiversas||[]).filter(r=> r.chassi && chassiIgualSimples(r.chassi, ch) &&
+      (r.naturezaReceita === 'bonus' || r.origemBonus)).map(r=>r.id);
+  if(!contas.length) return [];
+  return (DB.recebimentosDiversos||[]).filter(p=> contas.includes(p.contaId) && concOk(p));
+}
+
+/* etapa 1: compra quitada (sem conciliação) */
+function compraQuitada(v){
+  if(!v) return {ok:false, motivo:'—'};
+  const c = quitacaoCliente(v), b = quitacaoBonus(v);
+  const ok = (c.temPlano && c.quitado) && (!b.existe || b.quitado);
+  return {ok, cliente:c, bonus:b,
+    motivo: ok ? '' : (!c.temPlano ? 'sem plano de recebimento'
+      : !c.quitado ? 'falta '+brl(c.saldo)+' do cliente'
+      : 'falta '+brl(b.saldo)+' da financeira')};
+}
+
+/* etapa 2: quitação final (tudo conciliado) */
+function quitacaoFinal(v){
+  const cq = compraQuitada(v);
+  if(!cq.ok) return {ok:false, motivo:'a compra ainda não está quitada', pendentes:0, rejeitados:0};
+  const recs = recebimentosDaVenda(v).concat(recebimentosBonusDaVenda(v));
+  const pendentes = recs.filter(r=> !RECEB_CONCILIADO(r));
+  const rejeitados = recs.filter(r=> r.conc === 'rejeitado');
+  const semConc = (DB.recebimentos||[]).filter(r=> titulosDaVenda(v.id).map(t=>t.id).includes(r.tituloId) && !r.conc);
+  return {ok: !pendentes.length && !rejeitados.length && !semConc.length,
+    motivo: pendentes.length ? pendentes.length+' recebimento(s) aguardando conciliação'
+          : rejeitados.length ? rejeitados.length+' recebimento(s) rejeitado(s)'
+          : 'tudo conciliado',
+    pendentes: pendentes.length + semConc.length, rejeitados: rejeitados.length};
+}
+
+/* situação mostrada na tela: prioriza QUITAÇÃO FINAL quando alcançada */
+function situacaoVenda(v){
+  if(!v) return {k:'aberto', l:'—'};
+  const fin = quitacaoFinal(v);
+  if(fin.ok) return {k:'final', l:'Quitação final',
+    detalhe:'compra quitada e tudo conciliado'};
+  const cq = compraQuitada(v);
+  if(cq.ok) return {k:'compra-quitada', l:'Compra quitada',
+    detalhe:'sem conciliação: ' + fin.motivo};
+  const c = cq.cliente, b = cq.bonus;
+  if(!c.temPlano && !b.existe) return {k:'sem-plano', l:'Sem plano de recebimento'};
+  return {k: c.recebido > 0.005 || b.recebido > 0.005 ? 'parcial' : 'aberto',
+    l: c.recebido > 0.005 || b.recebido > 0.005 ? 'Em aberto (parcial)' : 'Em aberto',
+    detalhe: cq.motivo};
+}
+
+/* selo das duas pontas + a etapa, usado na lista e no dossiê */
+function seloQuitacao(v){
+  const q = situacaoVenda(v), r = resumoQuitacao(v);
+  const cor = (q.k === 'final' || q.k === 'compra-quitada') ? 't-quitado'
+            : q.k === 'sem-plano' ? 't-div' : 't-vencido';
+  return `<span class="tag ${cor}" title="${esc(q.detalhe||'')} — Cliente: ${esc(r.cliente)} · Financeira: ${esc(r.bonus)}">${esc(q.l)}</span>`;
+}
+
+/* ============================================================
    RESULTADO DA VENDA
    Só é apurado quando TODOS os recebimentos do carro estão
    finalizados (nenhum título em aberto). Antes disso aparece
@@ -3930,6 +4086,8 @@ function renderVendas(){
   let lista = DB.vendas.slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''));
   if(busca) lista = lista.filter(v=>[v.chassi,v.veiculo,v.cliente,v.vendedor].join(' ').toLowerCase().includes(busca));
   if(st === 'div') lista = lista.filter(divergente);
+  else if(st === 'final') lista = lista.filter(v=>situacaoVenda(v).k==='final');
+  else if(st === 'compra-quitada') lista = lista.filter(v=>situacaoVenda(v).k==='compra-quitada');
   else if(st) lista = lista.filter(v=>statusVenda(v).k===st);
   if(tp) lista = lista.filter(v=>titulosDaVenda(v.id).some(t=>t.tipoNome===tp));
 
@@ -3937,12 +4095,14 @@ function renderVendas(){
   if(!DB.vendas.length){ el.innerHTML = '<div class="empty">Nenhum carro vendido registrado. Comece em “＋ Nova venda”.</div>'; return; }
   if(!lista.length){ el.innerHTML = '<div class="empty">Nenhuma venda encontrada com esses filtros.</div>'; return; }
 
-  el.innerHTML = `<table class="tbl"><thead><tr>
-    <th>Chassi</th><th>Carro</th><th>Venda</th><th>Cliente</th><th>Vendedor</th>
-    <th class="num">Valor da venda</th><th class="num">Recebido</th><th class="num">Saldo</th><th class="num">Títulos</th>
-    <th class="num">Resultado</th><th>Situação</th><th>Progresso</th><th></th></tr></thead><tbody>
+  el.innerHTML = `<table class="tbl tbl-vendas"><thead><tr>
+    <th style="min-width:88px">Chassi</th><th style="min-width:112px">Carro</th>
+    <th style="min-width:74px">Venda</th><th style="min-width:96px">Cliente</th><th style="min-width:80px">Vendedor</th>
+    <th class="num">Valor da venda</th><th class="num">Recebido</th><th class="num">Saldo</th>
+    <th class="num">Resultado</th><th>Situação</th><th></th></tr></thead><tbody>
     ${lista.map(v=>{
-      const s = statusVenda(v), total = somaTitulos(v.id), rec = recebidoVenda(v.id), saldo = saldoVenda(v.id);
+      const s = situacaoVenda(v), total = somaTitulos(v.id), rec = recebidoVenda(v.id), saldo = saldoVenda(v.id);
+      const rq = resumoQuitacao(v);
       const p = pct(rec, total || v.valorVenda);
       const atrasada = titulosDaVenda(v.id).some(vencidoTitulo);
       return `<tr>
@@ -3951,13 +4111,18 @@ function renderVendas(){
         <td>${fmt(v.data)}</td>
         <td>${esc(v.cliente||'—')}</td>
         <td>${esc(v.vendedor||'—')}</td>
-        <td class="num">${brl(v.valorVenda)}${divergente(v)?' <span class="flag">títulos ≠ venda</span>':''}</td>
-        <td class="num pos">${brl(rec)}</td>
+        <td class="num">${brl(v.valorVenda)}
+          <div class="hint" style="margin:0">${titulosDaVenda(v.id).length} título(s)</div>
+          ${divergente(v)?' <span class="flag">títulos ≠ venda</span>':''}</td>
+        <td class="num pos">${brl(rec)}<div class="hint" style="margin:0">${p.toFixed(0)}%</div></td>
         <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b>${atrasada?' <span class="tag t-vencido">atraso</span>':''}</td>
-        <td class="num">${brl(total)}<div class="hint" style="margin:0">${titulosDaVenda(v.id).length} título(s)</div></td>
         <td class="num">${celulaResultado(v)}</td>
-        <td>${badge(s.k==='sem-plano'?'div':s.k, s.l)}</td>
-        <td><div class="prog"><i class="${p<99.9?'p':''}" style="width:${p}%"></i></div><div class="hint" style="margin:0">${p.toFixed(0)}%</div></td>
+        <td>${badge(s.k==='sem-plano'?'div':(s.k==='final'||s.k==='compra-quitada')?'quitado':s.k, s.l)}
+          <div class="hint" style="margin:2px 0 0; white-space:nowrap"
+            title="Cliente: ${esc(rq.cliente)} · Financeira: ${esc(rq.bonus)}">
+            <span class="${rq.clienteOk?'pos':'amb'}">${rq.clienteOk?'✔':'○'} cliente</span>
+            <span class="${rq.bonusOk?'pos':'amb'}">${rq.bonusOk?'✔':'○'} fin.</span>
+          </div></td>
         <td>
           <button class="b sm sec" onclick="dossie('${v.id}')" title="Dossiê da venda">📄</button>
           ${pode('titulos','edit')?`<button class="b sm ok" onclick="formBaixa(null,'${v.id}')" title="Registrar recebimento">💵</button>`:''}
@@ -4028,6 +4193,8 @@ function dossie(id){
   const veicDossie = DB.veiculos.find(x=>x.chassi===v.chassi) || {};
   const ts = titulosDaVenda(id).sort((a,b)=>(a.vencimento||'').localeCompare(b.vencimento||''));
   const s = statusVenda(v), total = somaTitulos(id), rec = recebidoVenda(id), saldo = saldoVenda(id);
+  const q = {c:quitacaoCliente(v), b:quitacaoBonus(v)};
+  const rq = resumoQuitacao(v);
   const p = pct(rec, total || v.valorVenda);
   const porTipo = {};
   ts.forEach(t=>{ porTipo[t.tipoNome] = (porTipo[t.tipoNome]||0) + (+t.valor||0); });
@@ -4038,7 +4205,16 @@ function dossie(id){
       <div class="kpi"><div class="l">Custo fábrica</div><div class="v" style="font-size:17px">${brl(custoFabrica(veicDossie))}</div><div class="s">pé NF ${brl(veicDossie.peNF)} + juros ${brl(jurosFabrica(veicDossie))}</div></div>
       <div class="kpi"><div class="l">Pago à fábrica</div><div class="v ${saldoFabrica(veicDossie)>0.005?'amb':'pos'}" style="font-size:17px">${brl(pagoFabrica(v.chassi))}</div><div class="s">saldo ${brl(saldoFabrica(veicDossie))} · ${badgePag(statusPagamento(veicDossie))}</div></div>
     </div>
-    <div class="prog" style="height:9px;margin-bottom:16px"><i class="${p<99.9?'p':''}" style="width:${p}%"></i></div>
+    <div class="prog" style="height:9px;margin-bottom:10px"><i class="${p<99.9?'p':''}" style="width:${p}%"></i></div>
+    <div class="cards" style="margin-bottom:16px">
+      <div class="kpi"><div class="l">1 · Quitação do cliente</div>
+        <div class="v ${q.c.clienteOk?'pos':'amb'}" style="font-size:16px">${rq.clienteOk?'✔ Quitado':brl(q.c.saldo)+' em aberto'}</div>
+        <div class="s">recebido ${esc(rq.cliente)}</div></div>
+      <div class="kpi"><div class="l">2 · Quitação do bônus / F&amp;I</div>
+        <div class="v ${rq.bonusOk?'pos':'amb'}" style="font-size:16px">${!q.b.existe?'— sem bônus':(rq.bonusOk?'✔ Quitado':brl(q.b.saldo)+' em aberto')}</div>
+        <div class="s">${q.b.existe?'recebido '+esc(rq.bonus)+' · pagador: '+esc([...new Set(q.b.contas.map(c=>c.pagador||'—'))].join(', ')):'nada a receber à parte'}</div></div>
+    </div>
+    <div class="hint" style="margin:-6px 0 14px">${esc(seloQuitacao(v))}</div>
     <p class="hint" style="margin:0 0 12px">
       <b>${esc(v.chassi||'—')}</b> · ${esc(v.veiculo||'—')} · venda ${fmt(v.data)} · ${esc(v.cliente||'—')}${v.doc?' ('+esc(v.doc)+')':''} · vendedor ${esc(v.vendedor||'—')}${v.nf?' · NF/pedido '+esc(v.nf):''}
       ${v.obs?'<br>Obs.: '+esc(v.obs):''}
@@ -5226,9 +5402,20 @@ function boletosVencidos(chassi){
 /* custo = pé da NF + desconto. O juro NÃO entra no custo do veículo e
    o BÔNUS também não (regra de 01/12/2026): o bônus não está na NF e é
    cobrado à parte, num título a receber da fábrica. */
+/* ============================================================
+   CUSTO À FÁBRICA — REGRA (17/12/2026)
+   Sem desconto: o custo é o PÉ DA NF.
+   Com desconto: é o pé da NF MENOS o desconto.
+   O campo "Desconto em NF" é sempre ABATIMENTO — aceita o valor
+   digitado como positivo (5.000) ou negativo (-5.000) e nos dois
+   casos REDUZ. O bônus NÃO entra no custo: ele é receita à parte.
+   ============================================================ */
+function descontoNFde(v){
+  return Math.abs(+(v && v.descontoNF) || 0);
+}
 function custoFabrica(v){
   if(!v) return 0;
-  return (+v.peNF||0) + (+v.descontoNF||0);
+  return (+v.peNF||0) - descontoNFde(v);
 }
 function saldoFabrica(v){
   if(!v) return 0;
@@ -5328,7 +5515,8 @@ function formVeiculo(chassi){
     <div class="fld"><label>Nota fiscal</label><input id="v-nf" value="${esc(v.nf||'')}"></div>
     <div class="fld"><label>Faturamento fábrica</label><input id="v-fat" type="date" value="${v.dataFaturamento||''}"></div>
     <div class="fld"><label>Pé da NF (R$)</label><input id="v-pen" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.peNF||''}"></div>
-    <div class="fld"><label>Desconto em NF (R$)</label><input id="v-desc" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.descontoNF||''}"></div>
+    <div class="fld"><label>Desconto em NF (R$)</label><input id="v-desc" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.descontoNF||''}">
+        <div class="hint" style="margin:2px 0 0">Abate do pé da NF. Deixe vazio ou 0 quando não houver.</div></div>
     <div class="fld"><label>Bônus da fábrica (R$)</label><input id="v-bonus" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.bonusFabrica||''}"></div>
     <div class="fld"><label>Condição de pagamento</label><select id="v-cond">
       <option value="fdic" ${v.condicao==='fdic'?'selected':''}>FDIC</option>
@@ -7112,9 +7300,15 @@ function formVenderVeiculo(chassi){
       <div class="fld"><label>Data da venda</label><input id="vv-data" type="date" value="${hoje()}"></div>
       <div class="fld"><label>Valor total da venda (R$) *</label>
         <input id="vv-valor" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${sugestao}" oninput="planoAjustarAoTotal()"></div>
-      <div class="fld"><label>Cliente *</label><input id="vv-cliente" list="dl-vv-cli" placeholder="nome do cliente">
+      <div class="fld full"><label>Cliente *</label>
+        <div style="display:flex; gap:6px; align-items:stretch; flex-wrap:wrap">
+          <input id="vv-cliente" list="dl-vv-cli" placeholder="digite o nome ou o CPF/CNPJ"
+            style="flex:1; min-width:160px" oninput="consultarClienteVenda()">
+          <button type="button" class="b sec sm" onclick="abrirCadastroClienteNaVenda()"
+            title="Cadastrar um cliente sem sair da venda">＋ Novo cliente</button>
+        </div>
         <datalist id="dl-vv-cli">${(typeof nomesClientes==='function'?nomesClientes():DB.clientes.map(c=>c.nome)).map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
-        ${typeof botaoCadastroRapido==='function'?botaoCadastroRapido('cliente','vv-cliente'):''}</div>
+        <div id="vv-cli-linha" class="hint" style="margin-top:5px"></div></div>
       <div class="fld"><label>CPF/CNPJ</label><input id="vv-doc" data-mask="doc"></div>
       <div class="fld"><label>Vendedor</label><input id="vv-vendedor" list="dl-vv-vend">
         <datalist id="dl-vv-vend">${DB.vendedores.map(x=>`<option value="${esc(x.nome)}">`).join('')}</datalist></div>
@@ -7213,6 +7407,80 @@ function planoAjustarAoTotal(){
 }
 
 /* ---------- gravar ---------- */
+/* ============================================================
+   CLIENTE NA VENDA
+   1) consulta: ao digitar o nome (ou o CPF/CNPJ) aparece uma linha
+      com o cadastro do cliente, para o vendedor conferir antes;
+   2) cadastro: o "＋ Novo cliente" abre o cadastro SEM fechar a venda —
+      ao salvar, nome, documento e telefone entram na hora na venda.
+   O vendedor não fica bloqueado no campo: se ele for da loja e não
+   puder cadastrar cliente, ainda segue a venda (o cadastro é opcional).
+   ============================================================ */
+function clientePorNomeOuDoc(txt){
+  const t = String(txt||'').trim();
+  if(!t) return null;
+  const lista = DB.clientes || [];
+  const so = t.replace(/\D/g,'');
+  if(so.length >= 11){
+    const porDoc = lista.find(c=> String(c.doc||'').replace(/\D/g,'') === so);
+    if(porDoc) return porDoc;
+  }
+  const baixo = t.toLowerCase();
+  return lista.find(c=> String(c.nome||'').trim().toLowerCase() === baixo) || null;
+}
+
+/* linha de conferência abaixo do campo do cliente */
+function consultarClienteVenda(){
+  const campo = document.getElementById('vv-cliente');
+  const linha = document.getElementById('vv-cli-linha');
+  if(!campo || !linha) return;
+  const c = clientePorNomeOuDoc(campo.value);
+  if(!c){
+    const t = String(campo.value||'').trim();
+    linha.innerHTML = t
+      ? `<span style="color:var(--amb)">Não está no cadastro.</span>
+         <button type="button" class="linkbtn" style="display:inline;width:auto;padding:0 0 0 6px"
+           onclick="abrirCadastroClienteNaVenda()">Cadastrar agora</button>
+         <span style="opacity:.6">· a venda pode seguir sem cadastrar</span>`
+      : '';
+    return;
+  }
+  const doc = c.doc ? `<b>${esc(c.doc)}</b>` : '<span style="opacity:.6">sem CPF/CNPJ</span>';
+  const tel = c.tel ? ` · ${esc(c.tel)}` : '';
+  linha.innerHTML = `<span class="tag t-quitado">cadastrado</span> ${doc}${tel}`;
+  /* aproveita para preencher o documento da venda quando ainda está vazio */
+  const campDoc = document.getElementById('vv-doc');
+  if(campDoc && !String(campDoc.value||'').trim() && c.doc) campDoc.value = c.doc;
+}
+
+/* escolhe o cliente pelo nome (usado no cadastro, na venda e no pedido) */
+function aplicarClienteNaVenda(c){
+  if(!c) return;
+  const campo = document.getElementById('vv-cliente');
+  if(campo) campo.value = c.nome || '';
+  const campoId = window.__clienteCampoAlvo;
+  if(campoId){
+    const el = document.getElementById(campoId);
+    if(el) el.value = c.nome || '';
+    if(campoId === 'vv-cliente'){
+      const d = document.getElementById('vv-doc');
+      if(d && !String(d.value||'').trim() && c.doc) d.value = c.doc;
+    }
+  }
+  if(typeof consultarClienteVenda === 'function') consultarClienteVenda();
+}
+
+/* cadastro de cliente sem sair da venda */
+function abrirCadastroClienteNaVenda(){
+  window.__clienteCampoAlvo = 'vv-cliente';
+  if(typeof cadastroRapido === 'function'){
+    cadastroRapido('cliente','vv-cliente', c=>{
+      aplicarClienteNaVenda(c);
+      if(typeof consultarClienteVenda === 'function') consultarClienteVenda();
+    });
+  }
+}
+
 function salvarVendaVeiculo(){
   const v = DB.veiculos.find(x=>x.chassi===VENDA_TMP.chassi); if(!v) return;
   const cliente = (val('vv-cliente')||'').trim();
@@ -8821,7 +9089,7 @@ function bonusPreview(){
   const custo = custoFabrica(v);
   const bonus = +v.bonusFabrica || 0;
   el.innerHTML = `Veículo <b>${esc(veicRotulo(v)||'')}</b> · pé da NF <b>${brl(v.peNF)}</b>` +
-    ((+v.descontoNF||0) ? ` + desc. ${brl(v.descontoNF)}` : '') +
+    ((+v.descontoNF||0) ? ` − desc. ${brl(Math.abs(+v.descontoNF||0))}` : '') +
     ` = custo à fábrica <b>${brl(custo)}</b>.
     ${bonus > 0.005 ? `<br><span class="amb">Bônus do veículo: ${brl(bonus)} — cobrado à parte, NÃO abate este custo.</span>` : ''}
     <br>Cobrando de <b>${esc(o.l)}</b> como <b>${esc(o.cat)}</b>.`;
@@ -9678,29 +9946,79 @@ function botaoCadastroRapido(tipo, campoId){
   return `<button type="button" class="b sec sm" style="margin-top:6px;padding:3px 9px;font-size:11.5px"
     onclick="cadastroRapido('${tipo}','${campoId}')" title="Cadastrar ${tipo}">${rot}</button>`;
 }
-function cadastroRapido(tipo, campoId){
-  const preencher = nome => {
+
+/* ============================================================
+   CADASTRO RÁPIDO — A TELA DE ORIGEM NÃO PODE SER FECHADA
+   Antes: abria o cadastro por cima da venda; ao salvar, o modal era
+   recriado e a venda (com o plano de recebimento já digitado) se perdia.
+   Agora o cadastro abre numa CAMADA ACIMA e, ao salvar, só ela fecha:
+   os dados voltam para a tela de trás, que continua intacta.
+   ============================================================ */
+function camadaAcima(html){
+  fecharCamadaAcima();
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg on';
+  bg.id = 'mbox2';
+  bg.style.zIndex = '60';
+  bg.innerHTML = `<div class="modal" style="max-width:560px">${html}</div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener('click', e => { if(e.target.id === 'mbox2') fecharCamadaAcima(); });
+  try{ if(typeof aplicarMascaras==='function') aplicarMascaras(bg); }catch(e){}
+  return bg;
+}
+function fecharCamadaAcima(){
+  const el = document.getElementById('mbox2');
+  if(el) el.remove();
+}
+
+function cadastroRapido(tipo, campoId, aoSalvar){
+  const devolver = c => {
+    if(typeof aoSalvar === 'function'){ try{ aoSalvar(c); }catch(e){} }
     const el = document.getElementById(campoId);
-    if(el){ el.value = nome; }
+    if(el && c){ el.value = c.nome || ''; }
   };
   if(tipo === 'fornecedor'){
-    if(typeof formFornecedor === 'function') return formFornecedor(null, preencher);
+    if(typeof formFornecedor === 'function') return formFornecedor(null, nome => devolver({nome}));
   }
   /* cliente */
   DB.clientes = DB.clientes || [];
-  const voltar = (nome)=>{ const el=document.getElementById(campoId); if(el) el.value=nome; };
-  modal('Novo cliente', `<div class="grid">
-    <div class="fld full"><label>Nome *</label><input id="m-nome" placeholder="nome completo"></div>
-    <div class="fld"><label>CPF/CNPJ</label><input id="m-doc" data-mask="doc"></div>
-    <div class="fld"><label>Telefone</label><input id="m-tel" data-mask="telefone"></div>
-  </div>`, ()=>{
+  camadaAcima(`
+    <h2>Novo cliente</h2>
+    <div class="grid">
+      <div class="fld full"><label>Nome *</label><input id="m-nome" placeholder="nome completo"></div>
+      <div class="fld"><label>CPF/CNPJ</label><input id="m-doc" data-mask="doc"></div>
+      <div class="fld"><label>Telefone</label><input id="m-tel" data-mask="telefone"></div>
+      <div class="fld full"><label>Observação</label><input id="m-obs" placeholder="opcional"></div>
+    </div>
+    <div class="mfoot">
+      <button class="b sec" onclick="fecharCamadaAcima()">Cancelar</button>
+      <button class="b" id="m-ok-cli">Salvar cliente</button>
+    </div>`);
+  document.getElementById('m-ok-cli').onclick = ()=>{
     const nome = (val('m-nome')||'').trim();
     if(!nome) return alert('Informe o nome do cliente.');
-    if(DB.clientes.some(c=>String(c.nome).toLowerCase()===nome.toLowerCase())) return alert('Já existe um cliente com esse nome.');
-    DB.clientes.push({id:uid(), nome, doc:(val('m-doc')||'').trim(), tel:(val('m-tel')||'').trim(), obs:''});
-    save(); fechar(); renderAll(); renderAbaCadastroAtiva(); renderAbaCadastroAtiva(); voltar(nome);
+    const doc = (val('m-doc')||'').trim();
+    const mesmoNome = DB.clientes.find(c=>String(c.nome||'').trim().toLowerCase() === nome.toLowerCase());
+    const mesmoDoc = doc && DB.clientes.find(c=>String(c.doc||'').replace(/\D/g,'') === doc.replace(/\D/g,''));
+    if(mesmoNome || mesmoDoc){
+      if(!confirm('Já existe cliente com este ' + (mesmoNome?'nome':'CPF/CNPJ') + ': ' +
+        (mesmoNome||mesmoDoc).nome + '.\n\nUsar o cadastro existente?')) return;
+      const c = mesmoNome || mesmoDoc;
+      fecharCamadaAcima();
+      devolver(c);
+      return;
+    }
+    const novo = {id:uid(), nome, doc, tel:(val('m-tel')||'').trim(), obs:(val('m-obs')||'').trim()};
+    DB.clientes.push(novo);
+    save();
     logAcao('Criou cliente','cadastros', nome);
-  });
+    fecharCamadaAcima();
+    /* atualiza as listas de trás (a tela de venda NÃO é recriada) */
+    try{ if(typeof renderAbaCadastroAtiva === 'function') renderAbaCadastroAtiva(); }catch(e){}
+    try{ if(typeof nomesClientes === 'function' && typeof somarClientes === 'function') somarClientes(); }catch(e){}
+    devolver(novo);
+    alert('Cliente cadastrado: ' + nome);
+  };
 }
 
 /* ============================================================
