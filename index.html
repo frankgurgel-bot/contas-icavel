@@ -521,7 +521,7 @@
 
   <section class="view" id="v-pagar">
     <h1>Pagamento à fábrica</h1>
-    <p class="sub">Situação de pagamento de cada veículo ao fornecedor: custo (pé da NF + desconto) + juros pela condição (FDIC 1 dia · Floor Plan 30 dias · À vista sem juros), menos os pagamentos feitos.</p>
+    <p class="sub">Situação de pagamento de cada veículo ao fornecedor: custo (pé da NF − desconto) + juros pela taxa cadastrada (FDIC 1 dia · Floor Plan 30 dias · À vista sem juros), contando do início dos juros, menos os pagamentos feitos.</p>
     <div class="bar">
       <button class="b" data-perm="pagamentos:edit" onclick="formCusto()">＋ Custo / condição do veículo</button>
       <button class="b ok" data-perm="pagamentos:edit" onclick="formPagamento()">💸 Registrar pagamento</button>
@@ -745,7 +745,7 @@
 
   <section class="view" id="v-dados">
     <h1>Dados</h1>
-    <p class="sub">Backup e restauração da base. “Zerar a base” apaga veículos, vendas, títulos, recebimentos, boletos e histórico — e mantém os usuários.</p>
+    <p class="sub">Backup e restauração da base.</p>
     <div class="bar">
       <button class="b" data-perm="dados:ver" onclick="backup()">⬇️ Baixar backup JSON</button>
       <button class="b sec" data-perm="dados:edit" onclick="document.getElementById('f-backup').click()">⬆️ Restaurar backup</button>
@@ -756,7 +756,7 @@
     <div class="card" id="dados-resumo"></div>
     <div class="bar" style="margin-top:18px">
       <button class="b sec" data-perm="dados:del" onclick="abrirLimpezaDocumentos()">🧹 Limpeza de documentos dos pedidos</button>
-      <button class="b dang" data-perm="dados:del" onclick="zerar()">🗑️ Zerar a base (mantém os usuários)</button>
+
     </div>
   </section>
 
@@ -2028,7 +2028,7 @@ function formUsuario(id){
 
 /* ============================================================
    PAGAMENTO À FÁBRICA (contas a pagar do veículo)
-   Custo = pé da NF + desconto em NF + juros
+   Custo = pé da NF − desconto em NF + juros (só a taxa cadastrada)
    Juros = taxa (FDIC/Floor Plan) sobre o pé da NF, do início dos
    juros até o pagamento (ou até hoje, se ainda não pagou).
    ============================================================ */
@@ -2074,7 +2074,7 @@ function inicioJurosCond(cond, faturamento){
    JUROS FDIC / FLOOR PLAN — CONTROLADOS À PARTE
    O juro NÃO é mais somado ao custo do veículo. Ele tem conta própria,
    separada da conta do carro:
-     · custoFabrica(v)   = pé da NF + desconto em NF − bônus   (só o carro)
+     · custoFabrica(v)   = pé da NF − desconto em NF   (só o carro)
      · jurosFabrica(v)   = juro acumulado, do início até o pagamento (ou hoje)
      O pagamento à fábrica quita PRIMEIRO o carro e, o que passar disso,
      abate os juros. Assim o valor pago pode ser maior que o custo do
@@ -2083,7 +2083,7 @@ function inicioJurosCond(cond, faturamento){
    quitação é conferida pelo TOTAL (custo + juros).
    ------------------------------------------------------------------ */
 
-/* O QUE A FÁBRICA COBRA PELO VEÍCULO = pé da NF + desconto em NF.
+/* O QUE A FÁBRICA COBRA PELO VEÍCULO = pé da NF − desconto em NF.
    O BÔNUS NÃO ENTRA AQUI (regra de 01/12/2026): a bonificação não está
    incluída no valor da NF e é cobrada À PARTE, num título próprio a
    receber da fábrica. Subtraí-lo do custo fazia o veículo parecer quitado
@@ -2114,13 +2114,11 @@ function juroApurado(v){
   const c = COND_PAG[cond];
   if(!c || c.dias == null) return 0;                 // à vista: sem juros
 
-  /* valor fechado à mão pelo banco/fábrica prevalece */
-  if(+v.jurosCusto > 0) return +v.jurosCusto;
-
-  /* já apurado na quitação: não muda mais */
-  if(v.jurosCongelado !== undefined && v.jurosCongelado !== null && v.jurosCongelado !== '')
-    return +v.jurosCongelado || 0;
-
+  /* REGRA (18/12/2026, ordem do Dr. Frank): SÓ a taxa cadastrada em
+     Cadastros → Taxas de juros (FDIC e Floor Plan) produz juro, contando
+     do início dos juros até o pagamento (ou até hoje, se não pagou).
+     Valores antigos congelados na quitação e valores digitados à mão
+     NÃO são mais considerados — zerar a taxa zera o juro. */
   const ini = v.inicioJuros || inicioJurosCond(cond, v.dataFaturamento||v.dataCompra);
   if(!ini) return 0;
   const cfg = cfgJuros();
@@ -2142,18 +2140,13 @@ function origemJuro(v){
   const c = COND_PAG[cond];
   if(!c || c.dias == null) return {origem:'à vista · sem juros', valor:0, taxa:''};
 
-  if(+v.jurosCusto > 0)
-    return {origem:'valor digitado à mão', valor:+v.jurosCusto, taxa:c.rotulo};
-
-  if(v.jurosCongelado !== undefined && v.jurosCongelado !== null && v.jurosCongelado !== '')
-    return {origem:'congelado na quitação', valor:+v.jurosCongelado||0, taxa:c.rotulo};
-
   const ini = v.inicioJuros || inicioJurosCond(cond, v.dataFaturamento||v.dataCompra);
   if(!ini) return {origem:'sem data de início dos juros', valor:0, taxa:c.rotulo};
   const cfg = cfgJuros();
   const taxa = c.tipo ? cfg[c.tipo] : null;
   if(!taxa || !+taxa.pct)
     return {origem:'taxa zerada em Cadastros', valor:0, taxa:c.rotulo};
+  void 0;
   const fim = v.dataPagamentoFabrica || hoje();
   const d = diasCorridos(ini, fim);
   const f = taxa.periodo === 'dia' ? d : d/30;
@@ -2345,9 +2338,9 @@ function renderPagar(){
   const totSaldoJuros = lista.reduce((s,v)=>s+saldoJurosFabrica(v),0);
   const totVenc  = lista.filter(v=>atrasoFabrica(v)>0).reduce((s,v)=>s+saldoFabrica(v),0);
 
-  el.innerHTML = `
+  el.innerHTML = avisoJurosAntigos() + `
     <div class="cards">
-      <div class="kpi"><div class="l">Valor dos veículos</div><div class="v inf">${brl0(totCarro)}</div><div class="s">pé da NF + desconto − bônus</div></div>
+      <div class="kpi"><div class="l">Valor dos veículos</div><div class="v inf">${brl0(totCarro)}</div><div class="s">pé da NF − desconto</div></div>
       <div class="kpi"><div class="l">Juros FDIC / Floor Plan</div><div class="v amb">${brl0(totJuros)}</div>
         <div class="s">conta separada · ${brl0(totSaldoJuros)} em aberto<br>${(()=>{
           const cf = cfgJuros();
@@ -2444,7 +2437,6 @@ function formCusto(chassi){
       <div class="hint">Sem esta data o veículo não é marcado como atrasado.</div></div>
     <div class="fld"><label>Data em que foi pago</label><input id="m-dtpag" type="date" value="${v.dataPagamentoFabrica||''}" onchange="calcCustoPreview()">
       <div class="hint">Preenchida = veículo quitado com a fábrica</div></div>
-    <div class="fld"><label>Juros manual (R$)</label><input id="m-juros" type="number" step="0.01" value="${v.jurosCusto||''}" placeholder="vazio = calcula pela taxa" oninput="calcCustoPreview()"></div>
     <div class="fld full"><div id="m-preview-custo" class="hint"></div></div>
   </div>`, ()=>{
     const alvo = chassi ? DB.veiculos.find(x=>x.chassi===chassi) : DB.veiculos.find(x=>x.chassi===val('m-vchassi'));
@@ -2459,7 +2451,7 @@ function formCusto(chassi){
     alvo.inicioJuros = val('m-ini') || (c && c.dias!=null ? inicioJurosCond(cond, alvo.dataFaturamento) : '');
     alvo.vencPagamento = val('m-venc');
     alvo.dataPagamentoFabrica = val('m-dtpag');
-    alvo.jurosCusto = +val('m-juros')||0;
+    alvo.jurosCusto = 0;   /* juro vem só da taxa cadastrada */
     save(); fechar(); renderAll();
   });
   calcCustoPreview();
@@ -2481,7 +2473,7 @@ function calcCustoPreview(){
     descontoNF: +((document.getElementById('m-desc')||{}).value)||0,
     inicioJuros: (document.getElementById('m-ini')||{}).value || '',
     dataPagamentoFabrica: (document.getElementById('m-dtpag')||{}).value || '',
-    jurosCusto: +((document.getElementById('m-juros')||{}).value)||0
+    jurosCusto: 0
   };
   const j = jurosFabrica(temp);
   const custo = (+temp.peNF) - descontoNFde(temp) + j;
@@ -2553,9 +2545,9 @@ function formPagamento(chassi){
       criadoEm: new Date().toISOString(),
       usuario: (usuarioAtual()||{}).nome || '', criadoPor: (usuarioAtual()||{}).nome || ''};
 
-    /* o ajuste passa a valer como juro do veículo, dali em diante */
+    /* o ajuste fica registrado no pagamento (histórico), mas NÃO vira
+       juro do veículo: o juro vem só da taxa cadastrada. */
     if(Math.abs(ajusteJ) > 0.005){
-      v.jurosCusto = Math.round(jInformado*100)/100;
       v.jurosAjuste = ajusteJ;
       v.jurosAjusteEm = novoPag.data || hoje();
       v.jurosAjustePor = novoPag.criadoPor;
@@ -2593,8 +2585,8 @@ function formPagamento(chassi){
          - o veículo fica quitado com a fábrica            */
       const jq = Math.round(jInformado*100)/100;
       const dataQ = novoPag.data || hoje();
-      v.jurosCusto   = jq;
-      v.jurosCongelado = jq;
+      /* o juro para de correr na data do pagamento (dataPagamentoFabrica).
+         NÃO congelamos mais o valor: quem manda é a taxa cadastrada. */
       v.dataPagamentoFabrica = dataQ;
       v.quitacaoFabrica = {
         data: dataQ,
@@ -2844,9 +2836,8 @@ function editarPagFab(id, chassi){
       jurosMotivo: (val('m-pjmotivo')||'').trim(),
       comprovantes: (typeof comprovantesDoForm==='function' ? comprovantesDoForm() : (p.comprovantes||[]))});
 
-    /* o ajuste passa a valer como juro do veículo */
+    /* o ajuste fica no histórico do pagamento; o juro vem só da taxa */
     if(Math.abs(ajusteJ) > 0.005){
-      v.jurosCusto = Math.round(jInformado*100)/100;
       v.jurosAjuste = ajusteJ;
       v.jurosAjusteEm = p.data || hoje();
       v.jurosAjustePor = (usuarioAtual()||{}).nome || '';
@@ -2922,24 +2913,8 @@ function recalcPagFab(chassi){
       v.dataPagamentoFabrica = (pagos[0]||{}).data || hoje();
     }
     /* congela o juro apurado na data do pagamento — ele não corre mais */
-    if(v.jurosCongelado === undefined || v.jurosCongelado === null || v.jurosCongelado === ''){
-      const cond = v.condicao || '';
-      const c = COND_PAG[cond];
-      if(c && c.dias != null){
-        const ini = v.inicioJuros || inicioJurosCond(cond, v.dataFaturamento||v.dataCompra);
-        const cfg = cfgJuros();
-        const taxa = c.tipo ? cfg[c.tipo] : null;
-        if(+v.jurosCusto > 0){
-          v.jurosCongelado = +v.jurosCusto;
-        } else if(ini && taxa && +taxa.pct){
-          const d = diasCorridos(ini, v.dataPagamentoFabrica);
-          const fator = taxa.periodo === 'dia' ? d : d/30;
-          v.jurosCongelado = (+v.peNF||0) * (+taxa.pct)/100 * fator;
-        } else {
-          v.jurosCongelado = 0;
-        }
-      }
-    }
+    /* não congelamos mais nada: o juro para em dataPagamentoFabrica e
+       é sempre recalculado pela taxa cadastrada. */
   } else {
     if(v.dataPagamentoFabrica) v.dataPagamentoFabrica = '';
     /* voltou a ficar em aberto: o juro volta a correr */
@@ -3025,6 +3000,79 @@ function formJuros(qual){
     j[k].periodo = val('m-per');
     save(); fechar(); renderAll();
   });
+}
+
+/* ============================================================
+   LIMPEZA ÚNICA DOS JUROS ANTIGOS (18/12/2026)
+   Zera jurosCusto, jurosCongelado e os ajustes de juros gravados nos
+   veículos. Roda UMA vez por base (marca em DB.jurosLimpeza), guarda
+   o que apagou dentro do próprio veículo (jurosHistorico) para poder
+   conferir depois, e baixa o backup JSON antes de tocar em qualquer
+   coisa. Não apaga veículo, venda nem pagamento.
+   ============================================================ */
+function jurosAntigosNoEstoque(){
+  return (DB.veiculos||[]).map(function(v){
+    const custo = +v.jurosCusto||0;
+    const cong  = (v.jurosCongelado===undefined||v.jurosCongelado===null||v.jurosCongelado==='') ? 0 : (+v.jurosCongelado||0);
+    const aj    = +v.jurosAjuste||0;
+    if(!(Math.abs(custo)>0.005 || Math.abs(cong)>0.005)) return null;
+    return {chassi:v.chassi||'', modelo:veicRotulo(v)||'', jurosCusto:custo, jurosCongelado:cong, jurosAjuste:aj};
+  }).filter(Boolean);
+}
+
+function limparJurosAntigos(){
+  const achados = jurosAntigosNoEstoque();
+  if(!achados.length){
+    DB.jurosLimpeza = Object.assign({}, DB.jurosLimpeza||{}, {feito:true, quando:hoje(), afetados:0});
+    save(); renderAll();
+    return alert('Não há juros antigos para zerar.\n\nOs juros agora vêm só da taxa cadastrada em Cadastros → Taxas de juros.');
+  }
+  const total = achados.reduce((s,x)=>s+Math.max(0,x.jurosCusto)+Math.max(0,x.jurosCongelado),0);
+  const lista = achados.slice(0,12).map(x=>'  · '+x.chassi+' — '+brl(Math.max(x.jurosCusto,x.jurosCongelado))).join('\n');
+  if(!confirm('ZERAR os juros antigos de '+achados.length+' veículo(s)?\n\n'+
+      'Soma hoje: '+brl(total)+'\n'+(achados.length>12? '(mostrando os 12 primeiros)\n'+lista : lista)+
+      '\n\nO valor de CADA UM fica guardado no dossiê do veículo (histórico), para conferência.\n'+
+      'O backup JSON será baixado antes, automaticamente.')) return;
+  try{ backup(); }catch(e){ /* se não der para baixar, segue com o registro no veículo */ }
+
+  const agora = new Date().toISOString();
+  const quem = (usuarioAtual()||{}).nome || '';
+  DB.veiculos.forEach(function(v){
+    const custo = +v.jurosCusto||0;
+    const cong  = (v.jurosCongelado===undefined||v.jurosCongelado===null||v.jurosCongelado==='') ? 0 : (+v.jurosCongelado||0);
+    if(!(Math.abs(custo)>0.005 || Math.abs(cong)>0.005)) return;
+    v.jurosHistorico = (v.jurosHistorico||[]).concat([{
+      quando:agora, por:quem, motivo:'limpeza única de juros antigos (18/12/2026)',
+      jurosCusto:custo, jurosCongelado:cong, jurosAjuste:+v.jurosAjuste||0
+    }]);
+    v.jurosCusto = 0;
+    v.jurosCongelado = null;
+    v.jurosAjuste = 0;
+    v.jurosAjusteEm = '';
+    v.jurosAjusteMotivo = '';
+  });
+  DB.jurosLimpeza = {feito:true, quando:agora, por:quem, afetados:achados.length, valorZerado:Math.round(total*100)/100};
+  save();
+  if(typeof logAcao==='function') logAcao('Zerou juros antigos','veiculos', achados.length+' veículo(s) · '+brl(total));
+  renderAll();
+  alert('Juros zerados em '+achados.length+' veículo(s).\n\nSoma zerada: '+brl(total)+
+    '\n\nO histórico de cada um está no dossiê do veículo.\n'+
+    'Agora o juro vem só da taxa cadastrada (FDIC / Floor Plan).');
+}
+
+/* aviso na tela, enquanto houver juro antigo na base */
+function avisoJurosAntigos(){
+  const achados = jurosAntigosNoEstoque();
+  if(!achados.length) return '';
+  const total = achados.reduce((s,x)=>s+Math.max(0,x.jurosCusto)+Math.max(0,x.jurosCongelado),0);
+  return `<div class="card" style="border-color:#7c5c12;background:rgba(234,179,8,.10);margin-bottom:14px">
+    <b class="amb">Juros antigos ainda gravados nos veículos</b>
+    <p class="hint" style="margin:6px 0 10px;font-size:12.5px;line-height:1.55">
+      ${achados.length} veículo(s) carregam ${brl(total)} de juro de antes desta versão.
+      Esse valor <b>não é mais usado no cálculo</b>, mas continua gravado no veículo.
+      Zere uma vez para a base ficar limpa — o valor de cada um vai para o histórico do dossiê.</p>
+    <button class="b dang sm" onclick="limparJurosAntigos()">Zerar os juros antigos agora</button>
+  </div>`;
 }
 
 /* ---------------- exportações ---------------- */
@@ -3838,7 +3886,7 @@ function seloQuitacao(v){
    cada baixa.
    Receita  = o que o cliente pagou (títulos) + bonificações e F&I
               efetivamente recebidos da fábrica/banco/consórcio/seguradora
-   Custo    = pé da NF + desconto em NF + juros pagos à fábrica
+   Custo    = pé da NF − desconto em NF + juros pagos à fábrica
               (o bônus NÃO abate o custo: ele é receita à parte)
    ============================================================ */
 function chassiIgualSimples(a, b){
@@ -5262,6 +5310,11 @@ function renderDados(){
    Os tipos de recebimento e os pagadores voltam ao padrão de fábrica
    (o próprio normalize() os recria), então o sistema já nasce utilizável. */
 function zerar(){
+  /* REMOVIDO em 18/12/2026 por ordem do Dr. Frank: a partir desta versão
+     não existe mais "zerar a base". O botão saiu da tela de Dados e esta
+     função fica bloqueada para não ser chamada por engano ou por um
+     atalho antigo do navegador. */
+  return alert('Esta opção foi removida do sistema.\n\nPara apagar dados, use as exclusões normais de cada tela.\nAntes de qualquer limpeza, baixe o backup JSON.');
   if(!precisaPermissao('dados','del')) return;
   const usuarios = (DB.usuarios||[]).slice();
   const resumo = [
@@ -5449,7 +5502,7 @@ function boletosVencidos(chassi){
   return boletosDoVeic(chassi).filter(r=>!boletoPago(r) && r.vencimento && diasAte(r.vencimento) < 0);
 }
 
-/* custo = pé da NF + desconto. O juro NÃO entra no custo do veículo e
+/* custo = pé da NF − desconto. O juro NÃO entra no custo do veículo e
    o BÔNUS também não (regra de 01/12/2026): o bônus não está na NF e é
    cobrado à parte, num título a receber da fábrica. */
 /* ============================================================
