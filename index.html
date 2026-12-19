@@ -322,7 +322,7 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.1.0</div>
+  <div class="logo-sub">Contas a Receber · v0.2.0</div>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -368,7 +368,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip">v0.1.0</span>
+      <span class="verchip">v0.2.0</span>
       <span id="topo-user"></span>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
       <button class="b sec sm" onclick="sair()" title="Sair">↩ <span class="lbl-txt">Sair</span></button>
@@ -2176,6 +2176,11 @@ function jurosPagoFabrica(chassi){
 }
 
 /* --- juro em aberto --- */
+/* saldo do CARRO com a fábrica (sem juros) — usado nos totais */
+function saldoCarrosFabrica(v){
+  if(!v) return 0;
+  return Math.max(0, custoFabrica(v) - pagoFabrica(v.chassi));
+}
 function saldoJurosFabrica(v){
   if(!v) return 0;
   const carroEmAberto = custoFabrica(v) - pagoFabrica(v.chassi);
@@ -2337,10 +2342,13 @@ function renderPagar(){
   const totSaldo = lista.reduce((s,v)=>s+saldoFabrica(v),0);
   const totSaldoJuros = lista.reduce((s,v)=>s+saldoJurosFabrica(v),0);
   const totVenc  = lista.filter(v=>atrasoFabrica(v)>0).reduce((s,v)=>s+saldoFabrica(v),0);
+  /* a MESMA conta da tela de Estoque, para os números nunca divergirem */
+  const T = (typeof totaisFabrica==='function') ? totaisFabrica() : null;
 
   el.innerHTML = avisoJurosAntigos() + `
     <div class="cards">
-      <div class="kpi"><div class="l">Valor dos veículos</div><div class="v inf">${brl0(totCarro)}</div><div class="s">pé da NF − desconto</div></div>
+      <div class="kpi"><div class="l">Valor dos veículos (todos)</div><div class="v inf">${brl0(totCarro)}</div>
+        <div class="s">pé da NF − desconto · ${lista.length} carro(s) listado(s)${T?`<br>em estoque: ${brl0(T.disponiveis.custo)} (${T.disponiveis.carros}) · vendidos: ${brl0(T.vendidos.custo)} (${T.vendidos.carros})`:''}</div></div>
       <div class="kpi"><div class="l">Juros FDIC / Floor Plan</div><div class="v amb">${brl0(totJuros)}</div>
         <div class="s">conta separada · ${brl0(totSaldoJuros)} em aberto<br>${(()=>{
           const cf = cfgJuros();
@@ -2355,7 +2363,10 @@ function renderPagar(){
           return `taxa FDIC ${f.pct||0}% a.${f.periodo==='dia'?'dia':'mês'} · Floor Plan ${fp.pct||0}% a.${fp.periodo==='dia'?'dia':'mês'}`;
         })()}</div></div>
       <div class="kpi"><div class="l">Pago à fábrica</div><div class="v pos">${brl0(totPago)}</div><div class="s">${pct(totPago,totCusto).toFixed(0)}% do total</div></div>
-      <div class="kpi"><div class="l">Saldo a pagar</div><div class="v amb">${brl0(totSaldo)}</div><div class="s">${lista.filter(v=>saldoFabrica(v)>0.005).length} veículo(s)</div></div>
+      <div class="kpi"><div class="l">Saldo do carro</div><div class="v amb">${brl0(totSaldo - totSaldoJuros)}</div>
+        <div class="s">${lista.filter(v=>saldoCarrosFabrica(v)>0.005).length} veículo(s) com saldo</div></div>
+      <div class="kpi"><div class="l">Saldo de juros</div><div class="v amb">${brl0(totSaldoJuros)}</div>
+        <div class="s">total a pagar (carro + juros): <b>${brl0(totSaldo)}</b></div></div>
       <div class="kpi"><div class="l">Juros ajustados</div><div class="v ${lista.some(v=>Math.abs(+v.jurosAjuste||0)>0.005)?'amb':''}">${lista.filter(v=>Math.abs(+v.jurosAjuste||0)>0.005).length}</div>
         <div class="s">${brl0(lista.reduce((s,v)=>s+(+v.jurosAjuste||0),0))} de diferença</div></div>
       <div class="kpi"><div class="l">Vencido</div><div class="v neg">${brl0(totVenc)}</div><div class="s">${lista.filter(v=>atrasoFabrica(v)>0).length} veículo(s) em atraso</div></div>
@@ -5402,6 +5413,39 @@ const veicDisponivel = v => !veicVendido(v) &&
   !(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v));
 
 /* ============================================================
+   TOTAIS À FÁBRICA — UMA SÓ CONTA PARA TODAS AS TELAS
+   Antes o Estoque somava só os veículos DISPONÍVEIS e usava o pé da NF
+   cru, enquanto Pagar à fábrica somava TODOS os veículos pelo custo
+   (pé da NF − desconto). Dava dois números diferentes para a mesma
+   pergunta. Agora as duas telas chamam esta função e mostram o mesmo
+   número com o mesmo nome.
+   ============================================================ */
+function totaisFabrica(){
+  const todos = DB.veiculos || [];
+  const isDisp = (typeof veicDisponivel === 'function') ? veicDisponivel : (()=>true);
+  const isVend = (typeof veicVendido === 'function') ? veicVendido : (()=>false);
+  const disp = todos.filter(v=>isDisp(v));
+  const vend = todos.filter(v=>isVend(v));
+
+  const soma = arr => {
+    const o = {
+      carros: arr.length,
+      peNF: arr.reduce((s,v)=>s+(+v.peNF||0),0),
+      desconto: arr.reduce((s,v)=>s+((typeof descontoNFde==='function')?descontoNFde(v):Math.abs(+v.descontoNF||0)),0),
+      custo: arr.reduce((s,v)=>s+custoFabrica(v),0),
+      juros: arr.reduce((s,v)=>s+((typeof jurosFabrica==='function')?jurosFabrica(v):0),0),
+      pago: arr.reduce((s,v)=>s+((typeof pagoFabrica==='function')?pagoFabrica(v.chassi):0),0)
+    };
+    const saldoCarros = arr.reduce((s,v)=>s+((typeof saldoCarrosFabrica==='function')?saldoCarrosFabrica(v):Math.max(0,custoFabrica(v)-o.pago)),0);
+    o.saldoJuros = arr.reduce((s,v)=>s+((typeof saldoJurosFabrica==='function')?saldoJurosFabrica(v):0),0);
+    o.total = o.custo + o.juros;
+    o.saldo = saldoCarros + o.saldoJuros;
+    return o;
+  };
+  return {disponiveis: soma(disp), vendidos: soma(vend), todos: soma(todos)};
+}
+
+/* ============================================================
    FOTOS — compressão no navegador, guardadas no próprio registro
    ============================================================ */
 const FOTO_MAX_PX = 1000, FOTO_Q = 0.65, FOTO_MAX_KB = 140, FOTO_LIMITE = 6;
@@ -5690,10 +5734,13 @@ function renderEstoque(){
   const disp = DB.veiculos.filter(veicDisponivel);
   const k = document.getElementById('est-kpis');
   if(k){
-    const valorDisp = disp.reduce((s,v)=>s+(+v.peNF||0),0);
+    const T = totaisFabrica();
     k.innerHTML = `
       <div class="kpi"><div class="l">Veículos no estoque</div><div class="v">${disp.length}</div><div class="s">disponíveis para venda</div></div>
-      <div class="kpi"><div class="l">Valor do estoque (pé da NF)</div><div class="v inf">${brl0(valorDisp)}</div><div class="s">${brl0(disp.reduce((s,v)=>s+custoFabrica(v),0))} no veículo + ${brl0(disp.reduce((s,v)=>s+(typeof jurosFabrica==='function'?jurosFabrica(v):0),0))} de juros</div></div>
+      <div class="kpi"><div class="l">Valor dos veículos (pé da NF − desconto)</div><div class="v inf">${brl0(T.disponiveis.custo)}</div>
+        <div class="s">pé da NF ${brl0(T.disponiveis.peNF)}${T.disponiveis.desconto>0.005?' − desc. '+brl0(T.disponiveis.desconto):''} · ${T.disponiveis.carros} carro(s)</div></div>
+      <div class="kpi"><div class="l">Juros na fábrica</div><div class="v amb">${brl0(T.disponiveis.juros)}</div>
+        <div class="s">só a taxa cadastrada (FDIC / Floor Plan)</div></div>
       <div class="kpi"><div class="l">Estoque</div><div class="v">${disp.filter(v=>natDe(v)==='estoque').length}</div><div class="s">Rede</div></div>
       <div class="kpi"><div class="l">Venda direta</div><div class="v" style="color:#a78bfa">${DB.veiculos.filter(v=>natDe(v)==='vendaDireta'&&veicDisponivel(v)).length}</div><div class="s">aguardando venda</div></div>
       <div class="kpi"><div class="l">Test-drive</div><div class="v pos">${disp.filter(v=>natDe(v)==='testDrive').length}</div><div class="s">frota da loja</div></div>
