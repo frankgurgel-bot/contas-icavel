@@ -2132,6 +2132,39 @@ function juroApurado(v){
   return (+v.peNF||0) * (+taxa.pct)/100 * fator;
 }
 
+/* --- DE ONDE VEM O JURO DE CADA VEÍCULO ---
+   Serve para conferir contra a fábrica: quando o total de juros não bate,
+   mostra QUAL taxa foi usada e se o valor foi calculado agora, congelado
+   na quitação ou digitado à mão. Sem isso o total é um número sem origem. */
+function origemJuro(v){
+  if(!v) return {origem:'sem veículo', valor:0, taxa:''};
+  const cond = v.condicao || (v.tipoJuros === 'floorPlan' ? 'floorPlan' : v.tipoJuros === 'fdic' ? 'fdic' : '');
+  const c = COND_PAG[cond];
+  if(!c || c.dias == null) return {origem:'à vista · sem juros', valor:0, taxa:''};
+
+  if(+v.jurosCusto > 0)
+    return {origem:'valor digitado à mão', valor:+v.jurosCusto, taxa:c.rotulo};
+
+  if(v.jurosCongelado !== undefined && v.jurosCongelado !== null && v.jurosCongelado !== '')
+    return {origem:'congelado na quitação', valor:+v.jurosCongelado||0, taxa:c.rotulo};
+
+  const ini = v.inicioJuros || inicioJurosCond(cond, v.dataFaturamento||v.dataCompra);
+  if(!ini) return {origem:'sem data de início dos juros', valor:0, taxa:c.rotulo};
+  const cfg = cfgJuros();
+  const taxa = c.tipo ? cfg[c.tipo] : null;
+  if(!taxa || !+taxa.pct)
+    return {origem:'taxa zerada em Cadastros', valor:0, taxa:c.rotulo};
+  const fim = v.dataPagamentoFabrica || hoje();
+  const d = diasCorridos(ini, fim);
+  const f = taxa.periodo === 'dia' ? d : d/30;
+  return {
+    origem:'correndo desde '+fmt(ini)+' ('+d+' dia(s))',
+    valor:(+v.peNF||0)*(+taxa.pct)/100*f,
+    taxa:c.rotulo+' '+taxa.pct+'% a.'+(taxa.periodo==='dia'?'dia':'mês'),
+    ini, fim, dias:d, pct:+taxa.pct, periodo:taxa.periodo
+  };
+}
+
 /* --- juro da conta: o apurado pela fábrica (nunca inflado pelo excedente) --- */
 function jurosFabrica(v){
   return juroApurado(v);
@@ -2315,7 +2348,19 @@ function renderPagar(){
   el.innerHTML = `
     <div class="cards">
       <div class="kpi"><div class="l">Valor dos veículos</div><div class="v inf">${brl0(totCarro)}</div><div class="s">pé da NF + desconto − bônus</div></div>
-      <div class="kpi"><div class="l">Juros FDIC / Floor Plan</div><div class="v amb">${brl0(totJuros)}</div><div class="s">conta separada · ${brl0(totSaldoJuros)} ainda em aberto</div></div>
+      <div class="kpi"><div class="l">Juros FDIC / Floor Plan</div><div class="v amb">${brl0(totJuros)}</div>
+        <div class="s">conta separada · ${brl0(totSaldoJuros)} em aberto<br>${(()=>{
+          const cf = cfgJuros();
+          const f = cf.fdic||{}, fp = cf.floorPlan||{};
+          const zeradas = !(+f.pct) && !(+fp.pct);
+          if(zeradas){
+            const congelados = lista.filter(v=>+origemJuro(v).valor>0 && /congelado|à mão/.test(origemJuro(v).origem));
+            return congelados.length
+              ? `<span class="neg">taxas zeradas · ${congelados.length} veículo(s) com juro congelado/à mão = ${brl0(congelados.reduce((s,v)=>s+origemJuro(v).valor,0))}</span>`
+              : '<span class="pos">taxas zeradas · não há juro a cobrar</span>';
+          }
+          return `taxa FDIC ${f.pct||0}% a.${f.periodo==='dia'?'dia':'mês'} · Floor Plan ${fp.pct||0}% a.${fp.periodo==='dia'?'dia':'mês'}`;
+        })()}</div></div>
       <div class="kpi"><div class="l">Pago à fábrica</div><div class="v pos">${brl0(totPago)}</div><div class="s">${pct(totPago,totCusto).toFixed(0)}% do total</div></div>
       <div class="kpi"><div class="l">Saldo a pagar</div><div class="v amb">${brl0(totSaldo)}</div><div class="s">${lista.filter(v=>saldoFabrica(v)>0.005).length} veículo(s)</div></div>
       <div class="kpi"><div class="l">Juros ajustados</div><div class="v ${lista.some(v=>Math.abs(+v.jurosAjuste||0)>0.005)?'amb':''}">${lista.filter(v=>Math.abs(+v.jurosAjuste||0)>0.005).length}</div>
@@ -2325,7 +2370,7 @@ function renderPagar(){
     <div class="tblwrap">
     <table class="tbl"><thead><tr>
       <th>Chassi</th><th>Veículo</th><th>Cond.</th><th>Fatur.</th>
-      <th class="num">Pé da NF</th><th class="num">Juros</th><th class="num">Custo</th>
+      <th class="num">Pé da NF</th><th class="num">Juros</th><th>Origem do juro</th><th class="num">Custo</th>
       <th class="num">Pago</th><th class="num">Saldo</th><th>Venda / prazo fábrica</th><th>Situação</th><th></th>
     </tr></thead><tbody>
     ${lista.map(v=>{
@@ -2339,6 +2384,11 @@ function renderPagar(){
         <td>${fmt(v.dataFaturamento||v.dataCompra)}${ini?`<div class="hint" style="margin:0">juros ${fmt(ini)}</div>`:''}</td>
         <td class="num">${brl(v.peNF)}${(+v.descontoNF)?`<div class="hint" style="margin:0">− ${brl(descontoNFde(v))} desc.</div>`:''}${(+v.bonusFabrica)?`<div class="hint" style="margin:0">bônus ${brl(v.bonusFabrica)} à parte</div>`:''}</td>
         <td class="num">${brl(jurosFabrica(v))}${saldoJurosFabrica(v)>0.005&&pagoFabrica(v.chassi)>0.005?`<div class="hint amb" style="margin:0">falta ${brl(saldoJurosFabrica(v))}</div>`:''}</td>
+        <td><div class="hint" style="margin:0;line-height:1.35">${(()=>{
+          const o = origemJuro(v);
+          const cor = /zerada|sem data|sem juros/.test(o.origem) ? 'pos' : (/à mão/.test(o.origem)?'amb':'');
+          return `<span class="${cor}">${esc(o.origem)}</span>${o.taxa?`<br>${esc(o.taxa)}`:''}`;
+        })()}</div></td>
         <td class="num"><b>${brl(custoFabrica(v))}</b><div class="hint" style="margin:0">total ${brl(totalFabrica(v))}</div></td>
         <td class="num pos">${brl(pagoFabrica(v.chassi))}${
           (DB.pagamentosFabrica||[]).some(p=>p.chassi===v.chassi && estaPendente(p))
