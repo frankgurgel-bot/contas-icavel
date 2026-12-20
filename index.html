@@ -3719,6 +3719,17 @@ function normalize(){
   });
   DB.recebimentos.forEach(r=>{ r.valor = +r.valor || 0; });
   DB.veiculos = DB.veiculos || [];
+  /* NOME DO VEÍCULO — corrige registros antigos:
+     a tela mostra e a busca lê v.modelo, mas a importação da fábrica
+     gravava o nome em v.veiculo. Carro importado assim ficava sem nome
+     na lista e não era achado ao digitar "pulse", só pelo chassi.
+     Aqui o nome é copiado para v.modelo uma vez, sem tocar em quem já tem. */
+  DB.veiculos.forEach(v=>{
+    const nome = String(v.modelo || v.veiculo || v.carro || '').trim();
+    if(!String(v.modelo||'').trim() && nome) v.modelo = nome;
+    if(!String(v.veiculo||'').trim() && v.modelo) v.veiculo = v.modelo;
+    v.semNome = !String(v.modelo||'').trim();
+  });
   DB.pagamentosFabrica.forEach(p=>{ p.valor = +p.valor || 0; });
   DB.vendas.forEach(v=>{ v.valorVenda = +v.valorVenda || 0; });
 }
@@ -5787,7 +5798,9 @@ function estoqueFiltrado(){
     if(sit === 'pago' && saldoFabrica(v) > 0.005) return false;
     if(sit === 'naopago' && saldoFabrica(v) <= 0.005) return false;
     if(q){
-      const alvo = [v.chassi,v.modelo,v.cor,v.nf,v.anoModelo,v.opcionais,v.placa,v.cliente,v.observacao,v.obs]
+      const alvo = [v.chassi, (v.modelo||v.veiculo||v.carro||''), v.veiculo, v.carro,
+                    v.cor, v.nf, v.notaFiscal, v.anoModelo, v.opcionais,
+                    v.placa, v.cliente, v.observacao, v.obs]
         .filter(Boolean).join(' ').toLowerCase();
       if(!alvo.includes(q) && !chassiContem(v.chassi, q)) return false;
     }
@@ -5824,7 +5837,14 @@ function renderEstoque(){
       const vend = veicVendido(v);
       return `<tr>
         <td><b>${esc(v.chassi)}</b><div class="hint" style="margin:0">${esc(v.anoModelo||'')}</div></td>
-        <td>${esc(v.modelo||'—')}<div class="hint" style="margin:0">${esc(v.cor||'')}${v.diasEstoque!=null?'':' '}</div></td>
+        <td>${(()=>{
+          const nome = veicRotulo(v);
+          if(nome) return esc(nome) + `<div class="hint" style="margin:0">${esc(v.cor||'')}</div>`;
+          /* carro sem nome não pode ficar invisível na busca */
+          return `<span class="amb">— sem nome —</span>
+            <div class="hint" style="margin:0">${esc(v.cor||'')}</div>
+            ${pode('estoque','edit')?`<button class="b sm sec" style="margin-top:3px;padding:2px 7px;font-size:11px" onclick="formVeiculo('${v.chassi}')">✏️ pôr o nome</button>`:''}`;
+        })()}</td>
         <td>${badgeNat(v)}</td>
         <td>${(()=>{
           const quitadoFab = saldoFabrica(v) <= 0.005 && custoFabrica(v) > 0.005;
@@ -6374,7 +6394,7 @@ function renderDashDef(){
         <th class="num">Custo fábrica</th><th class="num">Pago</th><th class="num">Saldo</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>
       ${lista.map(v=>{
         const vd = DB.vendas.find(x=>x.chassi===v.chassi) || {};
-        return `<tr><td><b>${esc(v.chassi)}</b></td><td>${esc(v.modelo||'—')}</td>
+        return `<tr><td><b>${esc(v.chassi)}</b></td><td>${esc(veicRotulo(v)||'—')}</td>
           <td>${fmt(vd.data)}${vd.cliente?'<div class="hint" style="margin:0">'+esc(vd.cliente)+'</div>':''}</td>
           <td class="num">${brl(custoFabrica(v))}</td><td class="num">${brl(pagoFabrica(v.chassi))}</td>
           <td class="num"><b>${brl(saldoFabrica(v))}</b></td>
