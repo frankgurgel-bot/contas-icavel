@@ -184,6 +184,14 @@
      na tela sem empurrar a tabela para fora */
   /* botões de ação das linhas do estoque: quebram em duas linhas em vez
      de esticar a coluna e espremer chassi/veículo */
+  /* tabela de Pagamento à fábrica: 13 colunas — padding e fonte menores
+     para chassi/veículo/data não ficarem com uma letra por linha */
+  .tbl-pagar th, .tbl-pagar td{padding:8px 6px}
+  .tbl-pagar .hint{font-size:10px; line-height:1.25}
+  .tbl-pagar{font-size:12px}
+  .tbl-pagar .hint{font-size:9.5px}
+  @media(max-width:1080px){ .tbl-pagar{font-size:11px} .tbl-pagar th, .tbl-pagar td{padding:6px 4px} }
+  @media(max-width:1280px){ .tbl-pagar{font-size:11.2px} .tbl-pagar th, .tbl-pagar td{padding:6px 4px} }
   .acts{display:flex; flex-wrap:wrap; gap:4px; max-width:160px}
   .acts .b{padding:3px 6px; font-size:11px}
   .tbl-vendas th, .tbl-vendas td{padding:8px 6px}
@@ -2395,15 +2403,16 @@ function renderPagar(){
         <div class="s">${lista.filter(v=>saldoCarrosFabrica(v)>0.005).length} veículo(s) com saldo</div></div>
       <div class="kpi"><div class="l">Saldo de juros</div><div class="v amb">${brl0(totSaldoJuros)}</div>
         <div class="s">total a pagar (carro + juros): <b>${brl0(totSaldo)}</b></div></div>
-      <div class="kpi"><div class="l">Juros ajustados</div><div class="v ${lista.some(v=>Math.abs(+v.jurosAjuste||0)>0.005)?'amb':''}">${lista.filter(v=>Math.abs(+v.jurosAjuste||0)>0.005).length}</div>
-        <div class="s">${brl0(lista.reduce((s,v)=>s+(+v.jurosAjuste||0),0))} de diferença</div></div>
+      ${''/* KPI "Juros ajustados" REMOVIDO (19/12/2026): ele contava ajuste de
+           juro da versão antiga, que não entra mais em conta nenhuma, e só
+           confundia — aparecia "1 · R$ 647 de diferença" num carro com juro 0. */}
       <div class="kpi"><div class="l">Vencido</div><div class="v neg">${brl0(totVenc)}</div><div class="s">${lista.filter(v=>atrasoFabrica(v)>0).length} veículo(s) em atraso</div></div>
     </div>
     <div class="tblwrap">
-    <table class="tbl"><thead><tr>
-      <th>Chassi</th><th>Veículo</th><th>Cond.</th><th>Fatur.</th>
-      <th class="num">Pé da NF</th><th class="num">Juros</th><th>Origem do juro</th><th class="num">Custo</th>
-      <th class="num">Pago</th><th class="num">Saldo</th><th>Venda / prazo fábrica</th><th>Situação</th><th></th>
+    <table class="tbl tbl-pagar"><thead><tr>
+      <th style="min-width:82px">Chassi</th><th style="min-width:110px">Veículo</th><th style="min-width:46px">Cond.</th><th style="min-width:64px">Fatur.</th>
+      <th class="num" style="min-width:82px">Pé da NF</th><th class="num" style="min-width:54px">Juros</th><th style="min-width:80px">Origem</th><th class="num" style="min-width:82px">Custo</th>
+      <th class="num" style="min-width:90px">Pago / saldo</th><th style="min-width:88px">Venda / prazo</th><th style="min-width:76px">Situação</th><th style="min-width:54px"></th>
     </tr></thead><tbody>
     ${lista.map(v=>{
       const c = COND_PAG[v.condicao||''] || null;
@@ -2422,10 +2431,11 @@ function renderPagar(){
           return `<span class="${cor}">${esc(o.origem)}</span>${o.taxa?`<br>${esc(o.taxa)}`:''}`;
         })()}</div></td>
         <td class="num"><b>${brl(custoFabrica(v))}</b><div class="hint" style="margin:0">total ${brl(totalFabrica(v))}</div></td>
-        <td class="num pos">${brl(pagoFabrica(v.chassi))}${
+        <td class="num">
+          <span class="pos">${brl(pagoFabrica(v.chassi))}</span>
+          <div class="${saldoFabrica(v)>0.005?'amb':'pos'}" style="margin:0"><b>${brl(saldoFabrica(v))}</b> em aberto</div>${
           (DB.pagamentosFabrica||[]).some(p=>p.chassi===v.chassi && estaPendente(p))
             ? '<div class="hint amb" style="margin:0">+'+brl(pagoFabricaBruto(v.chassi)-pagoFabrica(v.chassi))+' aguard. conciliação</div>' : ''}</td>
-        <td class="num ${saldoFabrica(v)>0.005?'amb':'pos'}"><b>${brl(saldoFabrica(v))}</b></td>
         <td style="min-width:132px">${(()=>{ const pz = prazoVeiculo(v);
           if(!pz) return '<span class="hint">no estoque</span>';
           const ddmm = d => d ? d.slice(8,10)+'/'+d.slice(5,7) : '';
@@ -2446,7 +2456,11 @@ function renderPagar(){
         <td>
           ${pode('pagamentos','edit')?`<button class="b sm ok" onclick="formPagamento('${esc(v.chassi)}')" title="Registrar pagamento">💸</button>`:''}
           ${pode('pagamentos','edit')?`<button class="b sm sec" onclick="formCusto('${esc(v.chassi)}')" title="Custo e condição">✏️</button>`:''}
-          <button class="b sm sec" onclick="gerirPagamentosFab('${esc(v.chassi)}')" title="Ver e alterar os pagamentos">📄 ${(DB.pagamentosFabrica||[]).filter(p=>p.chassi===v.chassi).length||'alterar'}</button>
+          ${(()=>{
+            const nPag = (DB.pagamentosFabrica||[]).filter(p=>p.chassi===v.chassi).length;
+            return `<button class="b sm sec" onclick="gerirPagamentosFab('${esc(v.chassi)}')"
+              title="${nPag? 'Ver, alterar ou excluir os '+nPag+' pagamento(s) deste carro' : 'Nenhum pagamento lançado — abrir a janela de pagamentos'}">📄 ${nPag?nPag:0}</button>`;
+          })()}
         </td></tr>`;
     }).join('')}
     </tbody></table></div>
