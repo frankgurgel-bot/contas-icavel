@@ -6181,15 +6181,27 @@ function estoqueFiltrado(){
        que tinha desaparecido do sistema.
        Com busca: só a natureza e os filtros PAGO/NÃO PAGO continuam valendo. */
     const procurando = !!q;
+    /* CARRO VENDIDO NÃO É ESTOQUE (regra do Dr. Frank, 20/12/2026).
+       Ele saiu da loja: a venda mora em "Carros vendidos". Antes ele
+       continuava aparecendo em dois lugares desta tela — nos filtros
+       PAGO / NÃO PAGO (que não olhavam a venda) e na busca pelo chassi.
+       Agora só aparece aqui em "Vendidos" e "Todos (inclui baixados)",
+       que são as duas opções em que ele é pedido DE PROPÓSITO. */
+    const vendido = (typeof veicVendido==='function') && veicVendido(v);
+    const verVendido = (sit === 'vendido' || sit === 'todos');
+    if(vendido && !verVendido) return false;
+
     if(!procurando){
       /* carro devolvido à fábrica ou já com NF do cliente não é estoque */
-      if(v.baixadoEstoque && sit !== 'todos' && sit !== 'pago' && sit !== 'naopago' && sit !== 'vendido') return false;
+      if(v.baixadoEstoque && !verVendido) return false;
       if(sit === 'disponivel' && v.devolvidoFabrica) return false;
-      if(sit === 'disponivel' && (typeof veicVendido==='function' && veicVendido(v))) return false;
       if(sit === 'reservado' && !(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))) return false;
-      if(sit === 'vendido' && !veicVendido(v)) return false;
+      if(sit === 'vendido' && !vendido) return false;
       if(sit === 'aguardando' && !v.aguardandoNfCliente) return false;
       if(sit === 'devolvido' && !v.devolvidoFabrica) return false;
+    } else {
+      /* mesmo procurando: carro vendido só aparece se foi pedido */
+      if(vendido && !verVendido) return false;
     }
     /* PAGOS: carro sem nada a pagar à fábrica (carro + juros)
        NÃO PAGOS: ainda tem saldo (carro ou juros) */
@@ -8058,14 +8070,18 @@ function pintarPlanoVenda(){
 }
 function pintarTotalPlano(){
   const el = document.getElementById('vv-total'); if(!el) return;
-  const plano = somaPlanoTmp();
+  const plano = Math.round(somaPlanoTmp()*100)/100;
   const valor = valorMoeda('vv-valor');
-  const dif = valor - plano;
+  const dif = Math.round((valor - plano)*100)/100;
   let txt = `Plano: <b>${brl(plano)}</b> em ${VENDA_TMP.itens.length} parcela(s)`;
   if(valor > 0.005){
-    if(Math.abs(dif) <= 0.02) txt += ' · <b class="pos">igual ao valor da venda</b>';
-    else if(dif > 0) txt += ` · <b class="amb">faltam ${brl(dif)} para fechar o valor da venda</b>`;
-    else txt += ` · <b class="neg">${brl(-dif)} acima do valor da venda</b>`;
+    if(Math.abs(dif) <= 0.005){
+      txt += ' · <b class="pos">✔ fecha com o valor da venda — pode salvar</b>';
+    } else if(dif > 0){
+      txt += ` · <b class="neg">faltam ${brl(dif)}</b> — <b class="neg">não dá para salvar</b> até os títulos (inclusive a parte à vista) somarem ${brl(valor)}`;
+    } else {
+      txt += ` · <b class="neg">${brl(-dif)} acima</b> — <b class="neg">não dá para salvar</b> até os títulos somarem ${brl(valor)}`;
+    }
   }
   el.innerHTML = txt;
 }
@@ -8205,9 +8221,37 @@ function salvarVendaVeiculo(){
 
   const itens = VENDA_TMP.itens.filter(i=>+i.valor > 0.005);
   if(!itens.length) return alert('O plano de recebimento precisa de pelo menos uma parcela com valor.');
-  const planoTotal = itens.reduce((s,i)=>s+(+i.valor||0), 0);
-  if(Math.abs(planoTotal - valor) > 0.02){
-    if(!confirm('O plano soma ' + brl(planoTotal) + ' e a venda é ' + brl(valor) + '.\n\nDiferença de ' + brl(Math.abs(valor-planoTotal)) + '. Salvar assim mesmo?')) return;
+
+  /* ---- O PLANO TEM DE FECHAR COM O VALOR DA VENDA (regra 20/12/2026) ----
+     Antes dava para salvar uma venda de R$ 150.000 com títulos somando
+     R$ 120.000: a diferença virava saldo em aberto "fantasma" e o resultado
+     da venda saía errado. Agora NÃO salva enquanto os títulos (a vista,
+     a prazo, financiamento, consórcio, cartão — todos) não somarem
+     exatamente o valor do bem. A tela mostra a diferença e o que fazer. */
+  const planoTotal = Math.round(itens.reduce((s,i)=>s+(+i.valor||0), 0) * 100) / 100;
+  const alvo = Math.round(valor * 100) / 100;
+  const diferenca = Math.round((alvo - planoTotal) * 100) / 100;
+  if(Math.abs(diferenca) > 0.005){
+    const faltando = diferenca > 0;
+    const linha = document.getElementById('vv-total');
+    if(linha){
+      linha.innerHTML = faltando
+        ? `<b class="neg">Não dá para salvar:</b> os títulos somam <b>${brl(planoTotal)}</b> e a venda é
+           <b>${brl(alvo)}</b>. Faltam <b>${brl(diferenca)}</b> — ajuste as parcelas (ou o valor da venda).`
+        : `<b class="neg">Não dá para salvar:</b> os títulos somam <b>${brl(planoTotal)}</b> e a venda é
+           <b>${brl(alvo)}</b>. Passam <b>${brl(-diferenca)}</b> — ajuste as parcelas (ou o valor da venda).`;
+    }
+    return alert(
+      'A venda NÃO foi salva.\n\n' +
+      'Valor do bem: ' + brl(alvo) + '\n' +
+      'Títulos lançados: ' + brl(planoTotal) + '\n\n' +
+      (faltando
+        ? 'Faltam ' + brl(diferenca) + ' para fechar o valor da venda.\n'
+        : 'Os títulos passam ' + brl(-diferenca) + ' do valor da venda.\n') +
+      '\nAjuste as parcelas do plano (inclusive a parte à vista) até somarem ' +
+      brl(alvo) + '.\n\n' +
+      'É o que garante que o saldo a receber e o resultado da venda fiquem certos.'
+    );
   }
   if(DB.vendas.some(x=>x.chassi===v.chassi)) return alert('Já existe uma venda com este chassi.');
 
