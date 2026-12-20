@@ -2142,6 +2142,30 @@ function custoFabrica(v){
   return (+v.peNF||0) - descontoNFde(v);
 }
 
+/* --- JURO QUE A FÁBRICA COBROU E ESTÁ REGISTRADO NO PAGAMENTO ---
+   Quando a taxa está zerada em Cadastros o juro calculado é R$ 0, mas o
+   valor que a fábrica cobrou foi digitado no pagamento. Ele PRECISA entrar
+   no total pago e no saldo — senão o carro parece em aberto e a conta não
+   fecha com o que saiu do banco. Vale o MAIOR valor registrado no carro:
+   cada pagamento repete o juro cobrado, não acumula. */
+function juroRegistradoNaFabrica(chassi){
+  return (DB.pagamentosFabrica||[])
+    .filter(p=>p.chassi===chassi && concOk(p) && p.jurosInformado!==undefined)
+    .reduce((m,p)=>Math.max(m, +p.jurosInformado||0), 0);
+}
+/* juro que entra na conta do carro: o apurado pela taxa, ou o registrado
+   no pagamento quando a taxa não produz juro nenhum */
+function juroEfetivoFabrica(v){
+  if(!v) return 0;
+  const apurado = juroApurado(v);
+  if(apurado > 0.005) return apurado;
+  const reg = juroRegistradoNaFabrica(v.chassi);
+  /* carro quitado: vale o que foi declarado na quitação */
+  if(reg > 0.005) return reg;
+  const q = v.quitacaoFabrica && +v.quitacaoFabrica.juros;
+  return q > 0.005 ? q : 0;
+}
+
 /* bônus de fábrica do veículo: valor que a fábrica paga à parte.
    NÃO reduz o custo — é receita a receber.
    (nome diferente de bonusDoVeiculo() do cre-dve, que casa o MVS com a carta) */
@@ -2204,7 +2228,9 @@ function origemJuro(v){
 
 /* --- juro da conta: o apurado pela fábrica (nunca inflado pelo excedente) --- */
 function jurosFabrica(v){
-  return juroApurado(v);
+  /* juro que ENTRA na conta do carro: o da taxa, ou o registrado no
+     pagamento quando a taxa está zerada */
+  return (typeof juroEfetivoFabrica==='function') ? juroEfetivoFabrica(v) : juroApurado(v);
 }
 
 /* --- juro já pago: o que passou do valor do carro abate o juro,
@@ -2212,7 +2238,7 @@ function jurosFabrica(v){
 function jurosPagoFabrica(chassi){
   const v = DB.veiculos.find(x=>x.chassi===chassi);
   if(!v) return 0;
-  const sobra = pagoFabrica(chassi) - custoFabrica(v);
+  const sobra = pagoFabricaFabricaConta(chassi) - custoFabrica(v);
   if(sobra <= 0.005) return 0;
   const apurado = juroApurado(v);
   if(apurado <= 0.005) return 0;
@@ -2238,18 +2264,18 @@ function noEstoque(v){
 function saldoCarrosFabrica(v){
   if(!v) return 0;
   if(!noEstoque(v)) return 0;
-  return Math.max(0, custoFabrica(v) - pagoFabrica(v.chassi));
+  return Math.max(0, custoFabrica(v) - pagoFabricaFabricaConta(v.chassi));
 }
 /* saldo de carro de carro VENDIDO (conta separada, para conferência) */
 function saldoCarroVendidoFabrica(v){
   if(!v) return 0;
   if(noEstoque(v)) return 0;
-  return Math.max(0, custoFabrica(v) - pagoFabrica(v.chassi));
+  return Math.max(0, custoFabrica(v) - pagoFabricaFabricaConta(v.chassi));
 }
 function saldoJurosFabrica(v){
   if(!v) return 0;
   if(!noEstoque(v)) return 0;
-  const carroEmAberto = custoFabrica(v) - pagoFabrica(v.chassi);
+  const carroEmAberto = custoFabrica(v) - pagoFabricaFabricaConta(v.chassi);
   if(carroEmAberto > 0.005) return Math.max(0, juroApurado(v));   // carro em aberto: juro todo em aberto
   return Math.max(0, juroApurado(v) - jurosPagoFabrica(v.chassi));
 }
@@ -2258,17 +2284,31 @@ function saldoJurosFabrica(v){
 function excedenteFabrica(v){
   if(!v) return 0;
   if(v.quitacaoFabrica && v.quitacaoFabrica.data){
-    return Math.max(0, pagoFabrica(v.chassi) - custoFabrica(v) - (+v.quitacaoFabrica.juros||0));
+    return Math.max(0, pagoFabricaFabricaConta(v.chassi) - custoFabrica(v) - (+v.quitacaoFabrica.juros||0));
   }
-  return Math.max(0, pagoFabrica(v.chassi) - custoFabrica(v) - juroApurado(v));
+  return Math.max(0, pagoFabricaFabricaConta(v.chassi) - custoFabrica(v) - juroApurado(v));
 }
 
 /* custo + juros: o total que sai do caixa da empresa */
 function totalFabrica(v){
-  return custoFabrica(v) + jurosFabrica(v);
+  return custoFabrica(v) + juroEfetivoFabrica(v);
 }
-function pagoFabrica(chassi){
-  return (DB.pagamentosFabrica||[]).filter(p=>p.chassi===chassi && concOk(p)).reduce((s,p)=>s+ +p.valor, 0);
+function pagoFabricaFabricaConta(chassi){
+  const ps = (DB.pagamentosFabrica||[]).filter(p=>p.chassi===chassi && concOk(p));
+  const dinheiro = ps.reduce((s,p)=>s+ +p.valor, 0);
+  const v = DB.veiculos.find(x=>x.chassi===chassi);
+  /* Se a TAXA produz juro, o dinheiro é a verdade: o que saiu do banco
+     já inclui o juro que a fábrica cobrou. Somar por cima contaria duas
+     vezes (e contaria como pago um juro que talvez não tenha sido). */
+  if(v && juroApurado(v) > 0.005) return dinheiro;
+
+  /* Taxa zerada: o juro só existe porque foi REGISTRADO no pagamento.
+     Ele costuma vir embutido no valor pago — completa apenas a parte que
+     o dinheiro não cobriu, para não somar duas vezes. */
+  const juroReg = juroRegistradoNaFabrica(chassi);
+  if(juroReg <= 0.005) return dinheiro;
+  const noValor = v ? Math.min(juroReg, Math.max(0, dinheiro - custoFabrica(v))) : 0;
+  return dinheiro + Math.max(0, juroReg - noValor);
 }
 /* total pago incluindo o que ainda aguarda conciliação (para conferência) */
 function pagoFabricaBruto(chassi){
@@ -2279,7 +2319,7 @@ function pagoFabricaBruto(chassi){
 function saldoFabrica(v){
   if(!v) return 0;
   if(v.quitacaoFabrica && v.quitacaoFabrica.data) return 0;
-  return Math.max(0, totalFabrica(v) - pagoFabrica(v.chassi));
+  return Math.max(0, totalFabrica(v) - pagoFabricaFabricaConta(v.chassi));
 }
 /* Vencimento real do pagamento à fábrica.
    Só existe se informado pelo usuário — não presumimos, para não acusar
@@ -2301,7 +2341,7 @@ function atrasoFabrica(v){
   return d > 0 ? d : 0;
 }
 function statusPagamento(v){
-  const custo = totalFabrica(v), pago = pagoFabrica(v.chassi), saldo = saldoFabrica(v);
+  const custo = totalFabrica(v), pago = pagoFabricaFabricaConta(v.chassi), saldo = saldoFabrica(v);
   if(custo <= 0.005) return {k:'div', l:'Sem custo'};
   if(saldo <= 0.005) return {k:'quitado', l:'Pago'};
   if(atrasoFabrica(v) > 0) return {k:'vencido', l:'Vencido há '+atrasoFabrica(v)+'d'};
@@ -2404,7 +2444,7 @@ function renderPagar(){
   const totCarro = lista.reduce((s,v)=>s+custoFabrica(v),0);
   const totJuros = lista.reduce((s,v)=>s+jurosFabrica(v),0);
   const totCusto = totCarro + totJuros;
-  const totPago  = lista.reduce((s,v)=>s+pagoFabrica(v.chassi),0);
+  const totPago  = lista.reduce((s,v)=>s+pagoFabricaFabricaConta(v.chassi),0);
   const totSaldo = lista.reduce((s,v)=>s+saldoFabrica(v),0);
   const totSaldoJuros = lista.reduce((s,v)=>s+saldoJurosFabrica(v),0);
   const totVenc  = lista.filter(v=>atrasoFabrica(v)>0).reduce((s,v)=>s+saldoFabrica(v),0);
@@ -2455,7 +2495,7 @@ function renderPagar(){
         <td>${fmt(v.dataFaturamento||v.dataCompra)}${ini?`<div class="hint" style="margin:0">juros ${fmt(ini)}</div>`:''}</td>
         <td class="num">${brl(v.peNF)}${(+v.descontoNF)?`<div class="hint" style="margin:0">− ${brl(descontoNFde(v))} desc.</div>`:''}${(+v.bonusFabrica)?`<div class="hint" style="margin:0">bônus ${brl(v.bonusFabrica)} à parte</div>`:''}</td>
         <td class="num">${(()=>{
-          const apurado = jurosFabrica(v);
+          const apurado = juroApurado(v);   /* o que a TAXA calcula */
           const o = origemJuro(v);
           /* quando a taxa está zerada em Cadastros o cálculo é R$ 0, mas o
              juro que a fábrica COBROU e foi lançado no pagamento continua
@@ -2465,10 +2505,10 @@ function renderPagar(){
             .filter(p=>p.chassi===v.chassi && +p.jurosInformado > 0.005)
             .reduce((m,p)=>Math.max(m, +p.jurosInformado||0), 0);
           const soHistorico = apurado <= 0.005 && registraram > 0.005;
-          const mostrado = soHistorico ? registraram : apurado;
+          const mostrado = soHistorico ? registraram : apurado;   // = jurosFabrica(v)
           return `${brl(mostrado)}${soHistorico
               ? '<div class="hint" style="margin:0">cobrado e pago<br>(taxa zerada hoje)</div>'
-              : (saldoJurosFabrica(v)>0.005&&pagoFabrica(v.chassi)>0.005?`<div class="hint amb" style="margin:0">falta ${brl(saldoJurosFabrica(v))}</div>`:'')}`;
+              : (saldoJurosFabrica(v)>0.005&&pagoFabricaFabricaConta(v.chassi)>0.005?`<div class="hint amb" style="margin:0">falta ${brl(saldoJurosFabrica(v))}</div>`:'')}`;
         })()}</td>
         <td><div class="hint" style="margin:0;line-height:1.35">${(()=>{
           const o = origemJuro(v);
@@ -2483,13 +2523,13 @@ function renderPagar(){
         })()}</div></td>
         <td class="num"><b>${brl(custoFabrica(v))}</b><div class="hint" style="margin:0">total ${brl(totalFabrica(v))}</div></td>
         <td class="num">
-          <span class="pos">${brl(pagoFabrica(v.chassi))}</span>
+          <span class="pos">${brl(pagoFabricaFabricaConta(v.chassi))}</span>
           <div class="${saldoFabrica(v)>0.005?'amb':'pos'}" style="margin:0">${
             saldoFabrica(v)>0.005
               ? '<b>'+brl(saldoFabrica(v))+'</b> em aberto'
               : '✔ quitado'}</div>${
           (DB.pagamentosFabrica||[]).some(p=>p.chassi===v.chassi && estaPendente(p))
-            ? '<div class="hint amb" style="margin:0">+'+brl(pagoFabricaBruto(v.chassi)-pagoFabrica(v.chassi))+' aguard. conciliação</div>' : ''}</td>
+            ? '<div class="hint amb" style="margin:0">+'+brl(pagoFabricaBruto(v.chassi)-pagoFabricaFabricaConta(v.chassi))+' aguard. conciliação</div>' : ''}</td>
         <td style="min-width:132px">${(()=>{ const pz = prazoVeiculo(v);
           if(!pz) return '<span class="hint">no estoque</span>';
           const ddmm = d => d ? d.slice(8,10)+'/'+d.slice(5,7) : '';
@@ -2679,7 +2719,7 @@ function formPagamento(chassi){
     const caixaQuita = document.getElementById('m-pquita');
     let ehQuitacao = !!(caixaQuita && caixaQuita.checked);
     if(ehQuitacao){
-      const acum = pagoFabrica(ch) + valor;
+      const acum = pagoFabricaFabricaConta(ch) + valor;
       const cobreCarro = acum >= custoFabrica(v) - 0.005;
       if(!cobreCarro){
         if(!confirm('O total pago (' + brl(acum) + ') ainda não alcança o pé da NF (' +
@@ -2708,7 +2748,7 @@ function formPagamento(chassi){
         data: dataQ,
         juros: jq,
         jurosCalculado: Math.round(calcJ*100)/100,
-        desconto: Math.max(0, +( (custoFabrica(v) + calcJ) - (pagoFabrica(ch) + valor) ).toFixed(2)),
+        desconto: Math.max(0, +( (custoFabrica(v) + calcJ) - (pagoFabricaFabricaConta(ch) + valor) ).toFixed(2)),
         pagamentoId: novoPag.id,
         valorPago: valor,
         totalDevido: +(custoFabrica(v) + jq).toFixed(2),
@@ -2775,7 +2815,7 @@ function pagPreview(){
   const carro = custoFabrica(v);
   const juros = informado;
   const total = carro + juros;
-  const pago  = pagoFabrica(v.chassi);
+  const pago  = pagoFabricaFabricaConta(v.chassi);
   const pagoJuros = Math.min(pago, juros);
 
   const faltaCarro = Math.max(0, carro - pago);
@@ -2866,7 +2906,7 @@ function pagPreview(){
 function gerirPagamentosFab(chassi){
   const v = DB.veiculos.find(x=>x.chassi===chassi); if(!v) return;
   const ps = (DB.pagamentosFabrica||[]).filter(p=>p.chassi===chassi).sort((a,b)=>(a.data||'').localeCompare(b.data||''));
-  const carro = custoFabrica(v), juros = jurosFabrica(v), pago = pagoFabrica(chassi);
+  const carro = custoFabrica(v), juros = jurosFabrica(v), pago = pagoFabricaFabricaConta(chassi);
   const pc_status = saldoFabrica(v)<=0.005 ? 'quitado' : 'em aberto';
   const pagoCarro = Math.min(pago, carro), pagoJuros = Math.max(0, pago - carro);
   const condRot = (COND_PAG[v.condicao||'']||{}).rotulo || 'sem juros';
@@ -3054,7 +3094,7 @@ function excluirTodosPagFab(chassi){
 function recalcPagFab(chassi){
   const v = DB.veiculos.find(x=>x.chassi===chassi);
   if(!v) return;
-  const pago = pagoFabrica(chassi);
+  const pago = pagoFabricaFabricaConta(chassi);
   const carro = custoFabrica(v);
 
   /* --- QUITAÇÃO declarada com valor menor que NF + juros ---
@@ -3102,7 +3142,7 @@ function recalcPagFab(chassi){
 /* quanto ainda falta pagar (carro + juros), dado um juro */
 function faltaPagarCom(v, juros){
   if(!v) return 0;
-  return Math.max(0, custoFabrica(v) + (+juros||0) - pagoFabrica(v.chassi));
+  return Math.max(0, custoFabrica(v) + (+juros||0) - pagoFabricaFabricaConta(v.chassi));
 }
 
 /* o veículo está quitado com a fábrica?
@@ -3118,7 +3158,7 @@ function quitadoFabrica(v){
 function avaliarPagamento(v, valor, juros, parciais){
   const carro = custoFabrica(v);
   const total = carro + (+juros||0);
-  const ja = pagoFabrica(v.chassi) + (+parciais||0);
+  const ja = pagoFabricaFabricaConta(v.chassi) + (+parciais||0);
   const depois = ja + (+valor||0);
   const falta = Math.max(0, total - depois);
   return {
@@ -3239,7 +3279,7 @@ function exportarPagamentos(){
       v.dataFaturamento||v.dataCompra||'', v.inicioJuros||'',
       vencFabrica(v), (+v.peNF||0).toFixed(2), descontoNFde(v).toFixed(2),
       jurosFabrica(v).toFixed(2), custoFabrica(v).toFixed(2),
-      pagoFabrica(v.chassi).toFixed(2), saldoFabrica(v).toFixed(2), s.l, atrasoFabrica(v)]);
+      pagoFabricaFabricaConta(v.chassi).toFixed(2), saldoFabrica(v).toFixed(2), s.l, atrasoFabrica(v)]);
   });
   baixarCSV('pagamentos-fabrica', linhas);
 }
@@ -3269,11 +3309,11 @@ function relPagamentos(){
     ${vs.map(v=>{ const s = statusPagamento(v);
       return `<tr><td>${esc(v.chassi)}<div class="hint" style="margin:0">${esc(veicRotulo(v)||'')}</div></td>
       <td>${(COND_PAG[v.condicao||'']||{}).rotulo||'manual'}</td>
-      <td class="num">${brl(custoFabrica(v))}</td><td class="num pos">${brl(pagoFabrica(v.chassi))}</td>
+      <td class="num">${brl(custoFabrica(v))}</td><td class="num pos">${brl(pagoFabricaFabricaConta(v.chassi))}</td>
       <td class="num"><b>${brl(saldoFabrica(v))}</b></td><td>${badgePag(s)}</td></tr>`;}).join('')}
     </tbody><tfoot><tr style="background:var(--panel2);font-weight:700"><td colspan="2">Total</td>
       <td class="num">${brl(vs.reduce((s,v)=>s+custoFabrica(v),0))}</td>
-      <td class="num">${brl(vs.reduce((s,v)=>s+pagoFabrica(v.chassi),0))}</td>
+      <td class="num">${brl(vs.reduce((s,v)=>s+pagoFabricaFabricaConta(v.chassi),0))}</td>
       <td class="num">${brl(vs.reduce((s,v)=>s+saldoFabrica(v),0))}</td><td></td></tr></tfoot></table>`;
   }
   REP_CSV = {nome:'pagamentos-fabrica', linhas};
@@ -3309,7 +3349,7 @@ function relAgingPagar(){
       const at = atrasoFabrica(v);
       return `<tr><td>${esc(v.chassi)}<div class="hint" style="margin:0">${esc(veicRotulo(v)||'')}</div></td>
       <td>${(COND_PAG[v.condicao||'']||{}).rotulo||'manual'}</td><td>${fmt(vencFabrica(v))}</td>
-      <td class="num">${brl(custoFabrica(v))}</td><td class="num pos">${brl(pagoFabrica(v.chassi))}</td>
+      <td class="num">${brl(custoFabrica(v))}</td><td class="num pos">${brl(pagoFabricaFabricaConta(v.chassi))}</td>
       <td class="num"><b>${brl(saldoFabrica(v))}</b></td><td class="num ${at?'neg':''}">${at?at+'d':'—'}</td></tr>`;}).join('')}
     </tbody></table>`;
 }
@@ -5715,7 +5755,12 @@ const boletoPago = r => r.pago === undefined ? true : !!r.pago;
 const boletosDoVeic = chassi => (DB.pagamentosFabrica||[]).filter(p=>p.chassi===chassi)
   .sort((a,b)=>(a.vencimento||'9999').localeCompare(b.vencimento||'9999'));
 
+/* Havia DUAS definições de pagoFabrica (aqui e em cre-pagar.js) e esta,
+   carregada depois, vencia. O juro cobrado pela fábrica ficava de fora do
+   total pago. Agora o cálculo é um só, em cre-pagar.js — que também
+   completa o juro registrado no pagamento quando a taxa não o calcula. */
 function pagoFabrica(chassi){
+  if(typeof pagoFabricaFabricaConta==='function') return pagoFabricaFabricaConta(chassi);
   return boletosDoVeic(chassi).filter(r=>boletoPago(r) && concOk(r)).reduce((s,r)=>s+(+r.valor||0),0);
 }
 function abertoFabrica(chassi){
@@ -5739,6 +5784,8 @@ function boletosVencidos(chassi){
 function descontoNFde(v){
   return Math.abs(+(v && v.descontoNF) || 0);
 }
+/* uma conta só: cre-pagar.js define custoFabrica; aqui fica o alias
+   para não haver duas versões com resultados diferentes */
 function custoFabrica(v){
   if(!v) return 0;
   return (+v.peNF||0) - descontoNFde(v);
@@ -5748,7 +5795,11 @@ function custoFabrica(v){
 function saldoFabrica(v){
   if(!v) return 0;
   if(typeof noEstoque === 'function' && !noEstoque(v)) return 0;
-  return Math.max(0, custoFabrica(v) + (typeof jurosFabrica==='function'?jurosFabrica(v):0) - pagoFabrica(v.chassi));
+  /* quitação declarada fecha a conta com a fábrica, mesmo por menos */
+  if(v.quitacaoFabrica && v.quitacaoFabrica.data) return 0;
+  const juro = (typeof juroEfetivoFabrica==='function') ? juroEfetivoFabrica(v)
+             : (typeof jurosFabrica==='function' ? jurosFabrica(v) : 0);
+  return Math.max(0, custoFabrica(v) + juro - pagoFabrica(v.chassi));
 }
 /* vencimento da fatura = boleto em aberto mais antigo */
 function vencFabrica(v){
