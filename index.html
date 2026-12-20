@@ -2523,11 +2523,13 @@ function renderPagar(){
         })()}</div></td>
         <td class="num"><b>${brl(custoFabrica(v))}</b><div class="hint" style="margin:0">total ${brl(totalFabrica(v))}</div></td>
         <td class="num">
-          <span class="pos">${brl(pagoFabricaFabricaConta(v.chassi))}</span>
-          ${/* Carro quitado: não há mais saldo, então o valor em aberto não é
-               exibido — só a palavra que descreve a situação. */
+          ${/* Carro QUITADO: a célula mostra apenas a palavra. Não há saldo nem
+               valor pago a exibir aqui — o valor pago já está na conta da
+               fábrica (coluna Custo / tela de pagamentos). Decisão do Dr. Frank.
+               Carro em aberto continua mostrando o pago e o saldo. */
             saldoFabrica(v)>0.005
-              ? `<div class="amb" style="margin:0"><b>${brl(saldoFabrica(v))}</b> em aberto</div>`
+              ? `<span class="pos">${brl(pagoFabricaFabricaConta(v.chassi))}</span>
+                 <div class="amb" style="margin:0"><b>${brl(saldoFabrica(v))}</b> em aberto</div>`
               : '<div class="pos" style="margin:0"><b>Quitado à fábrica</b></div>'}${
           (DB.pagamentosFabrica||[]).some(p=>p.chassi===v.chassi && estaPendente(p))
             ? '<div class="hint amb" style="margin:0">+'+brl(pagoFabricaBruto(v.chassi)-pagoFabricaFabricaConta(v.chassi))+' aguard. conciliação</div>' : ''}</td>
