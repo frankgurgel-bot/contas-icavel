@@ -2523,6 +2523,7 @@ function calcCustoPreview(){
 
 /* ---------------- pagamentos (baixas) ---------------- */
 function formPagamento(chassi){
+  PAG_QUITA_MARCADA = false;
   if(!precisaPermissao('pagamentos','edit')) return;
   const veics = DB.veiculos.slice();
   if(!veics.length) return alert('Nenhum veículo no estoque.');
@@ -2675,6 +2676,15 @@ function pagUsarCalculado(){
   const el = document.getElementById('m-pjuros'); if(el) el.value = (juroApurado(v)||0).toFixed(2);
   pagPreview();
 }
+/* A caixa "Confirmo: este valor é a QUITAÇÃO" era recriada a cada
+   redesenho do preview e perdia a marcação no mesmo instante — era
+   impossível marcar. Agora o estado vive fora do DOM, em PAG_QUITA_MARCADA,
+   e o preview só desenha conforme ele. */
+let PAG_QUITA_MARCADA = false;
+function marcarQuitacao(v){
+  PAG_QUITA_MARCADA = !!v;
+  pagPreview();
+}
 function pagPreview(){
   const el = document.getElementById('m-ppreview'); if(!el) return;
   const v = DB.veiculos.find(x=>x.chassi===val('m-pv')); if(!v) return;
@@ -2755,7 +2765,7 @@ function pagPreview(){
                  Se a fábrica fechou o veículo por esse valor, confirme abaixo.`}
           </div>
           <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer">
-            <input type="checkbox" id="m-pquita" onchange="pagPreview()" ${jaMarq?'checked':''}
+            <input type="checkbox" id="m-pquita" onchange="marcarQuitacao(this.checked)" ${(jaMarq||PAG_QUITA_MARCADA)?'checked':''}
                    style="width:16px;height:16px;margin-top:1px;flex-shrink:0;accent-color:#22c55e">
             <span style="font-size:12.5px; line-height:1.45">
               <b>Confirmo: este valor é a QUITAÇÃO do veículo com a fábrica</b>
@@ -2822,7 +2832,10 @@ function gerirPagamentosFab(chassi){
       ${pode('pagamentos','del')?`<button class="b sm dang" onclick="excluirPagFab('${p.id}','${esc(chassi)}')">🗑</button>`:''}</td></tr>`).join('')}
     </tbody></table>` : '<div class="empty" style="padding:18px">Nenhum pagamento registrado.</div>'}
     <div class="mfoot" style="justify-content:space-between">
-      ${saldoFabrica(v)>0.005 && pode('pagamentos','edit')?`<button class="b" onclick="formPagamento('${esc(chassi)}')">＋ Novo pagamento</button>`:'<span class="hint" style="margin:0">Veículo quitado com a fábrica.</span>'}
+      <span>
+        ${saldoFabrica(v)>0.005 && pode('pagamentos','edit')?`<button class="b" onclick="formPagamento('${esc(chassi)}')">＋ Novo pagamento</button>`:'<span class="hint" style="margin:0">Veículo quitado com a fábrica.</span>'}
+        ${ps.length && pode('pagamentos','del')?`<button class="b dang" onclick="excluirTodosPagFab('${esc(chassi)}')" title="Apagar TODOS os pagamentos deste carro">🗑 Excluir todos (${ps.length})</button>`:''}
+      </span>
       <button class="b sec" onclick="fechar()">Fechar</button>
     </div>`;
   document.getElementById('mbox-in').className = 'modal';
@@ -2922,6 +2935,41 @@ function excluirPagFab(id, chassi){
   }
   recalcPagFab(chassi);
   save(); renderAll(); gerirPagamentosFab(chassi);
+}
+
+/* EXCLUIR TODOS OS PAGAMENTOS DO CARRO
+   Para quando o pagamento foi lançado errado e não vale apagar um a um.
+   Pede confirmação mostrando a soma, desfaz a quitação do veículo e
+   manda tudo para a nuvem. Fica no log quem apagou, quando e quanto. */
+function excluirTodosPagFab(chassi){
+  if(!precisaPermissao('pagamentos','del')) return;
+  const ps = (DB.pagamentosFabrica||[]).filter(p=>p.chassi===chassi);
+  if(!ps.length) return alert('Este carro não tem pagamento lançado.');
+  const total = ps.reduce((s,p)=>s+(+p.valor||0),0);
+  const datas = ps.map(p=>fmt(p.data)).join(', ');
+  if(!confirm('Apagar TODOS os '+ps.length+' pagamento(s) deste carro?\n\n'+
+      'Chassi: '+chassi+'\nTotal: '+brl(total)+'\nDatas: '+datas+
+      '\n\nO carro volta a ficar EM ABERTO com a fábrica e os juros voltam a correr.\n'+
+      'Esta ação não pode ser desfeita (o backup JSON de Dados é o caminho para voltar atrás).')) return;
+
+  DB.pagamentosFabrica = (DB.pagamentosFabrica||[]).filter(p=>p.chassi!==chassi);
+
+  /* a quitação deixa de existir: o veículo volta a ficar em aberto */
+  const v = DB.veiculos.find(x=>x.chassi===chassi);
+  if(v){
+    if(v.quitacaoFabrica){
+      delete v.quitacaoFabrica;
+    }
+    v.jurosCongelado = null;
+    v.jurosCusto = 0;
+    v.dataPagamentoFabrica = '';
+    v.jurosAjuste = 0; v.jurosAjusteEm = ''; v.jurosAjusteMotivo = '';
+  }
+  try{ logAcao('Excluiu TODOS os pagamentos à fábrica','veiculos',
+        chassi + ' · ' + ps.length + ' pagamento(s) · ' + brl(total)); }catch(e){}
+  recalcPagFab(chassi);
+  save(); renderAll(); gerirPagamentosFab(chassi);
+  alert(ps.length+' pagamento(s) apagado(s) — '+brl(total)+'.\n\nO carro está de novo em aberto com a fábrica.');
 }
 
 /* Recalcula a quitação do veículo a partir dos pagamentos CONCILIADOS.
@@ -3100,19 +3148,11 @@ function limparJurosAntigos(){
 }
 
 /* aviso na tela, enquanto houver juro antigo na base */
-function avisoJurosAntigos(){
-  const achados = jurosAntigosNoEstoque();
-  if(!achados.length) return '';
-  const total = achados.reduce((s,x)=>s+Math.max(0,x.jurosCusto)+Math.max(0,x.jurosCongelado),0);
-  return `<div class="card" style="border-color:#7c5c12;background:rgba(234,179,8,.10);margin-bottom:14px">
-    <b class="amb">Juros antigos ainda gravados nos veículos</b>
-    <p class="hint" style="margin:6px 0 10px;font-size:12.5px;line-height:1.55">
-      ${achados.length} veículo(s) carregam ${brl(total)} de juro de antes desta versão.
-      Esse valor <b>não é mais usado no cálculo</b>, mas continua gravado no veículo.
-      Zere uma vez para a base ficar limpa — o valor de cada um vai para o histórico do dossiê.</p>
-    <button class="b dang sm" onclick="limparJurosAntigos()">Zerar os juros antigos agora</button>
-  </div>`;
-}
+/* REMOVIDO em 19/12/2026 (pedido do Dr. Frank): o banner que pedia para
+   "zerar os juros antigos" saiu da tela. Ele já não fazia falta — o juro
+   antigo NÃO entra mais em nenhum cálculo, é só um valor parado no
+   registro. A função de limpeza continua existindo para uso pontual. */
+function avisoJurosAntigos(){ return ''; }
 
 /* ---------------- exportações ---------------- */
 function exportarPagamentos(){
