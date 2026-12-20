@@ -334,7 +334,7 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.2.0</div>
+  <div class="logo-sub">Contas a Receber · v0.2.1</div>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -380,7 +380,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip">v0.2.0</span>
+      <span class="verchip" title="versão em uso">v0.2.1</span>
       <span id="topo-user"></span>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
       <button class="b sec sm" onclick="sair()" title="Sair">↩ <span class="lbl-txt">Sair</span></button>
@@ -494,7 +494,7 @@
 
   <section class="view" id="v-vendas">
     <h1>Carros vendidos</h1>
-    <p class="sub">Status por chassi: <b>quitado</b> (nada a receber), <b>parcialmente quitado</b> (recebeu parte), <b>em aberto</b> (nada recebido). Clique no chassi ou em 📄 para abrir o dossiê com todos os títulos da venda.</p>
+    <p class="sub">Status por chassi: <b>quitado</b> (nada a receber), <b>parcialmente quitado</b> (recebeu parte) e <b>em aberto</b> (nada recebido). A coluna <b>Fábrica</b> mostra se o carro já foi pago à fábrica e a coluna <b>Cliente</b> se o cliente já pagou a venda — são duas contas separadas. Clique no chassi ou em 📄 para abrir o dossiê, onde ficam editar, excluir e registrar recebimento.</p>
     <div class="bar">
       <button class="b" data-perm="vendas:edit" onclick="formVenda()">＋ Nova venda</button>
       <input id="f-busca-v" placeholder="Buscar chassi, carro, cliente, vendedor…" oninput="renderVendas()" style="flex:1;min-width:170px">
@@ -2524,10 +2524,11 @@ function renderPagar(){
         <td class="num"><b>${brl(custoFabrica(v))}</b><div class="hint" style="margin:0">total ${brl(totalFabrica(v))}</div></td>
         <td class="num">
           <span class="pos">${brl(pagoFabricaFabricaConta(v.chassi))}</span>
-          <div class="${saldoFabrica(v)>0.005?'amb':'pos'}" style="margin:0">${
+          ${/* Carro quitado: não há mais saldo, então o valor em aberto não é
+               exibido — só a palavra que descreve a situação. */
             saldoFabrica(v)>0.005
-              ? '<b>'+brl(saldoFabrica(v))+'</b> em aberto'
-              : '✔ quitado'}</div>${
+              ? `<div class="amb" style="margin:0"><b>${brl(saldoFabrica(v))}</b> em aberto</div>`
+              : '<div class="pos" style="margin:0"><b>Quitado à fábrica</b></div>'}${
           (DB.pagamentosFabrica||[]).some(p=>p.chassi===v.chassi && estaPendente(p))
             ? '<div class="hint amb" style="margin:0">+'+brl(pagoFabricaBruto(v.chassi)-pagoFabricaFabricaConta(v.chassi))+' aguard. conciliação</div>' : ''}</td>
         <td style="min-width:132px">${(()=>{ const pz = prazoVeiculo(v);
@@ -4037,6 +4038,29 @@ function resumoQuitacao(v){
 }
 
 /* ============================================================
+   SITUAÇÃO COM A FÁBRICA × SITUAÇÃO COM O CLIENTE
+   São duas contas separadas e a tela de Carros vendidos precisa
+   mostrar as duas, porque é normal uma estar quitada e a outra não:
+     · fábrica  = o carro foi pago à fábrica? (pé da NF + juros)
+     · cliente  = o cliente já pagou a venda? (+ a parte da financeira)
+   ============================================================ */
+function situacaoFabricaDoVeiculo(v){
+  const veic = (typeof veiculoDaVenda==='function') ? veiculoDaVenda(v) : null;
+  if(!veic) return {existe:false, ok:false, l:'sem ficha do carro', detalhe:'', saldo:0, pago:0, total:0};
+  const pago  = (typeof pagoFabrica==='function') ? pagoFabrica(veic.chassi) : 0;
+  const total = (typeof totalFabrica==='function') ? totalFabrica(veic) : (+veic.peNF||0);
+  const saldo = Math.max(0, total - pago);
+  const quitado = saldo <= 0.005 || !!(veic.quitacaoFabrica && veic.quitacaoFabrica.data);
+  return {
+    existe:true, ok:quitado, saldo, pago, total,
+    l: quitado ? 'Fábrica quitada' : 'Fábrica em aberto',
+    detalhe: quitado
+      ? `pago ${brl(pago)} de ${brl(total)}`
+      : `${brl(saldo)} a pagar de ${brl(total)}`
+  };
+}
+
+/* ============================================================
    AS DUAS ETAPAS DA QUITAÇÃO (nomenclatura definida pelo Dr. Frank)
 
    1) COMPRA QUITADA (sem conciliação)
@@ -4447,39 +4471,42 @@ function renderVendas(){
   if(!lista.length){ el.innerHTML = '<div class="empty">Nenhuma venda encontrada com esses filtros.</div>'; return; }
 
   el.innerHTML = `<table class="tbl tbl-vendas"><thead><tr>
-    <th style="min-width:88px">Chassi</th><th style="min-width:112px">Carro</th>
-    <th style="min-width:74px">Venda</th><th style="min-width:96px">Cliente</th><th style="min-width:80px">Vendedor</th>
+    <th style="min-width:86px">Chassi</th><th style="min-width:104px">Carro / cliente</th>
+    <th style="min-width:70px">Venda</th>
     <th class="num">Valor da venda</th><th class="num">Recebido</th><th class="num">Saldo</th>
-    <th class="num">Resultado</th><th>Situação</th><th></th></tr></thead><tbody>
+    <th class="num">Resultado</th><th style="min-width:118px">Fábrica</th><th style="min-width:126px">Cliente</th>
+    <th style="width:44px"></th></tr></thead><tbody>
     ${lista.map(v=>{
       const s = situacaoVenda(v), total = somaTitulos(v.id), rec = recebidoVenda(v.id), saldo = saldoVenda(v.id);
       const rq = resumoQuitacao(v);
-      const p = pct(rec, total || v.valorVenda);
+      const fab = situacaoFabricaDoVeiculo(v);
+      const p = pct(rec, total || valorDaVenda(v));
       const atrasada = titulosDaVenda(v.id).some(vencidoTitulo);
+      /* situação do CLIENTE: usa as duas etapas que ele nomeou, mas em
+         uma linha só, curta, para caber na coluna */
+      const situacaoCliente = (s.k==='final') ? 'Quitação final'
+        : (s.k==='compra-quitada') ? 'Compra quitada'
+        : (s.k==='sem-plano') ? 'Sem plano'
+        : s.l;
       return `<tr>
         <td><b style="cursor:pointer" onclick="dossie('${v.id}')">${esc(v.chassi||'—')}</b></td>
-        <td>${esc(v.veiculo||'—')}</td>
+        <td><b>${esc(v.veiculo||'—')}</b>
+          <div class="hint" style="margin:0" title="${esc(v.vendedor||'')}">${esc(v.cliente||'—')}</div></td>
         <td>${fmt(v.data)}</td>
-        <td>${esc(v.cliente||'—')}</td>
-        <td>${esc(v.vendedor||'—')}</td>
         <td class="num">${brl(valorDaVenda(v))}
-          <div class="hint" style="margin:0">${titulosDaVenda(v.id).length} título(s)</div>
-          ${divergente(v)?' <span class="flag">títulos ≠ venda</span>':''}</td>
+          <div class="hint" style="margin:0">${titulosDaVenda(v.id).length || 1} título(s)</div>
+          ${divergente(v)?'<div class="hint amb" style="margin:0">títulos ≠ venda</div>':''}</td>
         <td class="num pos">${brl(rec)}<div class="hint" style="margin:0">${p.toFixed(0)}%</div></td>
-        <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b>${atrasada?' <span class="tag t-vencido">atraso</span>':''}</td>
+        <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b>${atrasada?'<div class="hint neg" style="margin:0">atraso</div>':''}</td>
         <td class="num">${celulaResultado(v)}</td>
-        <td>${badge(s.k==='sem-plano'?'div':(s.k==='final'||s.k==='compra-quitada')?'quitado':s.k, s.l)}
-          <div class="hint" style="margin:2px 0 0; white-space:nowrap"
-            title="Cliente: ${esc(rq.cliente)} · Financeira: ${esc(rq.bonus)}">
-            <span class="${rq.clienteOk?'pos':'amb'}">${rq.clienteOk?'✔':'○'} cliente</span>
-            <span class="${rq.bonusOk?'pos':'amb'}">${rq.bonusOk?'✔':'○'} fin.</span>
-          </div></td>
-        <td>
-          <button class="b sm sec" onclick="dossie('${v.id}')" title="Dossiê da venda">📄</button>
-          ${pode('titulos','edit')?`<button class="b sm ok" onclick="formBaixa(null,'${v.id}')" title="Registrar recebimento">💵</button>`:''}
-          ${pode('vendas','edit')?`<button class="b sm sec" onclick="formVenda('${v.id}')" title="Editar">✏️</button>`:''}
-          ${pode('vendas','del')?`<button class="b sm dang" onclick="excluirVenda('${v.id}')" title="Excluir">🗑</button>`:''}
-        </td></tr>`;
+        <td style="white-space:nowrap">
+          <span class="tag ${fab.ok?'t-quitado':'t-vencido'}" title="${esc(fab.detalhe)}">${fab.ok?'✔':'○'} ${fab.ok?'quitada':'em aberto'}</span>
+          <div class="hint" style="margin:0">${esc(fab.existe ? fab.detalhe : 'sem ficha do carro')}</div></td>
+        <td style="white-space:nowrap">
+          <span class="tag ${rq.clienteOk?'t-quitado':'t-vencido'}" title="${esc(rq.cliente)}">${rq.clienteOk?'✔':'○'} ${esc(situacaoCliente)}</span>
+          <div class="hint" style="margin:0">${rq.bonusOk?'<span class="pos">✔</span>':'<span class="amb">○</span>'} fin. ${esc(rq.bonus)}</div></td>
+        <td style="text-align:center">
+          <button class="b sm sec" onclick="dossie('${v.id}')" title="Abrir o dossiê da venda">📄</button></td></tr>`;
     }).join('')}</tbody></table>
     ${(()=>{
       const fin = lista.map(resultadoDaVenda).filter(r=>r && r.finalizada);
@@ -4599,6 +4626,8 @@ function dossie(id){
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="b sec" onclick="imprimirFicha('${id}')">🖨 Ficha</button>
+        ${pode('vendas','edit')?`<button class="b sec" onclick="fechar();formVenda('${id}')" title="Alterar os dados da venda">✏️ Editar venda</button>`:''}
+        ${pode('vendas','del')?`<button class="b dang" onclick="excluirVenda('${id}')" title="Excluir a venda e os títulos dela">🗑 Excluir venda</button>`:''}
         <button class="b sec" onclick="fechar()">Fechar</button>
       </div>
     </div>`;
