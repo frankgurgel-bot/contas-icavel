@@ -182,6 +182,10 @@
   .tbl td{padding:9px 11px; border-top:1px solid #212b3f; white-space:normal; overflow-wrap:anywhere; vertical-align:top}
   /* a tabela de carros vendidos tem 13 colunas: padding menor para caber
      na tela sem empurrar a tabela para fora */
+  /* botões de ação das linhas do estoque: quebram em duas linhas em vez
+     de esticar a coluna e espremer chassi/veículo */
+  .acts{display:flex; flex-wrap:wrap; gap:4px; max-width:160px}
+  .acts .b{padding:3px 6px; font-size:11px}
   .tbl-vendas th, .tbl-vendas td{padding:8px 6px}
   .tbl-vendas .hint{font-size:10px; line-height:1.25}
   .tbl-vendas{font-size:12.2px}
@@ -428,6 +432,8 @@
       </select>
       <select id="f-sit-e" onchange="renderEstoque()">
         <option value="disponivel">Todo o estoque (livres e reservados)</option>
+        <option value="pago">✔ Pagos à fábrica</option>
+        <option value="naopago">✖ Não pagos à fábrica</option>
         <option value="reservado">🔖 Reservados</option>
         <option value="aguardando">↩️ Aguardando NF do cliente</option>
         <option value="devolvido">Devolvidos à fábrica</option>
@@ -2176,13 +2182,35 @@ function jurosPagoFabrica(chassi){
 }
 
 /* --- juro em aberto --- */
-/* saldo do CARRO com a fábrica (sem juros) — usado nos totais */
+/* ============================================================
+   O QUE É "ESTOQUE A PAGAR À FÁBRICA" (ordem do Dr. Frank, 19/12/2026)
+   Só o veículo que AINDA ESTÁ NO ESTOQUE (não vendido). Carro vendido
+   já saiu do estoque: a dívida dele com a fábrica, se houver, aparece
+   separada ("vendido e não pago"), nunca dentro do total do estoque.
+   Sem isso o saldo saía MAIOR que o próprio valor do estoque — que foi
+   exatamente o que ele viu (5.301.983 de saldo sobre 5.152.994 de
+   estoque: a diferença de 149 mil era um carro já vendido).
+   ============================================================ */
+function noEstoque(v){
+  if(!v) return false;
+  if(typeof veicVendido === 'function' && veicVendido(v)) return false;
+  return true;
+}
+/* saldo do CARRO com a fábrica (sem juros) — só para quem está no estoque */
 function saldoCarrosFabrica(v){
   if(!v) return 0;
+  if(!noEstoque(v)) return 0;
+  return Math.max(0, custoFabrica(v) - pagoFabrica(v.chassi));
+}
+/* saldo de carro de carro VENDIDO (conta separada, para conferência) */
+function saldoCarroVendidoFabrica(v){
+  if(!v) return 0;
+  if(noEstoque(v)) return 0;
   return Math.max(0, custoFabrica(v) - pagoFabrica(v.chassi));
 }
 function saldoJurosFabrica(v){
   if(!v) return 0;
+  if(!noEstoque(v)) return 0;
   const carroEmAberto = custoFabrica(v) - pagoFabrica(v.chassi);
   if(carroEmAberto > 0.005) return Math.max(0, juroApurado(v));   // carro em aberto: juro todo em aberto
   return Math.max(0, juroApurado(v) - jurosPagoFabrica(v.chassi));
@@ -4074,13 +4102,21 @@ function renderDash(){
 
   const totCustoFab = DB.veiculos.reduce((s,v)=>s+custoFabrica(v),0);
   const totPagoFab = DB.veiculos.reduce((s,v)=>s+pagoFabrica(v.chassi),0);
-  const saldoFab = Math.max(0, totCustoFab - totPagoFab);
+  /* saldo à fábrica = CARRO (pé da NF − desconto − pago) + JUROS.
+     Antes o Dashboard chamava de "A pagar (fábrica)" só a parte do
+     carro, e a tela de Pagamento chamava de "Saldo a pagar" carro+juros:
+     dois nomes para o mesmo conceito, com números diferentes. */
+  const saldoCarroFab = typeof saldoCarrosFabricaTotal==='function' ? saldoCarrosFabricaTotal()
+                        : Math.max(0, totCustoFab - totPagoFab);
+  const saldoJurosFab = typeof saldoJurosTotal==='function' ? saldoJurosTotal() : 0;
+  const saldoFab = saldoCarroFab;
   const vencidoFab = DB.veiculos.filter(v=>atrasoFabrica(v)>0).reduce((s,v)=>s+saldoFabrica(v),0);
 
   document.getElementById('dash-kpis').innerHTML = `
     <div class="kpi"><div class="l">A receber (clientes)</div><div class="v inf">${brl0(aberto)}</div><div class="s">${todos.filter(t=>saldoTitulo(t)>0.005).length} título(s) em aberto</div></div>
     <div class="kpi"><div class="l">Recebido vencido</div><div class="v neg">${brl0(vencido)}</div><div class="s">${vencidosCount} título(s) em atraso</div></div>
-    <div class="kpi"><div class="l">A pagar (fábrica)</div><div class="v amb">${brl0(saldoFab)}</div><div class="s">${DB.veiculos.filter(v=>saldoFabrica(v)>0.005).length} veículo(s) com saldo</div></div>
+    <div class="kpi"><div class="l">A pagar à fábrica (carro)</div><div class="v amb">${brl0(saldoCarroFab)}</div>
+      <div class="s">${DB.veiculos.filter(v=>saldoCarrosFabrica(v)>0.005).length} veículo(s) com saldo<br>+ juros ${brl0(saldoJurosFab)}</div></div>
     <div class="kpi"><div class="l">Pago vencido à fábrica</div><div class="v neg">${brl0(vencidoFab)}</div><div class="s">${DB.veiculos.filter(v=>atrasoFabrica(v)>0).length} veículo(s) em atraso</div></div>
     <div class="kpi"><div class="l">Recebido no mês</div><div class="v pos">${brl0(recMes)}</div><div class="s">${new Date().toLocaleDateString('pt-BR',{month:'long', year:'numeric'})}</div></div>
     <div class="kpi"><div class="l">Carros vendidos</div><div class="v">${carros}</div><div class="s"><span class="pos">${quitados} quit.</span> · <span class="amb">${parciais} parc.</span> · <span class="inf">${abertos} abertos</span></div></div>`;
@@ -5420,6 +5456,14 @@ const veicDisponivel = v => !veicVendido(v) &&
    pergunta. Agora as duas telas chamam esta função e mostram o mesmo
    número com o mesmo nome.
    ============================================================ */
+/* saldo de CARRO (sem juros) e saldo de JUROS de todo o estoque —
+   é o que significa "estoque a pagar à fábrica" */
+function saldoCarrosFabricaTotal(){
+  return (DB.veiculos||[]).reduce((s,v)=>s+((typeof saldoCarrosFabrica==='function')?saldoCarrosFabrica(v):0),0);
+}
+function saldoJurosTotal(){
+  return (DB.veiculos||[]).reduce((s,v)=>s+((typeof saldoJurosFabrica==='function')?saldoJurosFabrica(v):0),0);
+}
 function totaisFabrica(){
   const todos = DB.veiculos || [];
   const isDisp = (typeof veicDisponivel === 'function') ? veicDisponivel : (()=>true);
@@ -5564,8 +5608,11 @@ function custoFabrica(v){
   if(!v) return 0;
   return (+v.peNF||0) - descontoNFde(v);
 }
+/* saldo total do veículo com a fábrica = carro + juros.
+   Carro VENDIDO não entra: ele saiu do estoque (ver noEstoque no cre-pagar) */
 function saldoFabrica(v){
   if(!v) return 0;
+  if(typeof noEstoque === 'function' && !noEstoque(v)) return 0;
   return Math.max(0, custoFabrica(v) + (typeof jurosFabrica==='function'?jurosFabrica(v):0) - pagoFabrica(v.chassi));
 }
 /* vencimento da fatura = boleto em aberto mais antigo */
@@ -5705,25 +5752,44 @@ function excluirVeiculo(chassi){
 }
 
 /* ---------- tela do estoque ---------- */
+/* comparar chassi aceitando só o FINAL dele (o que a loja usa no dia a dia) */
+function chassiContem(chassi, termo){
+  const c = String(chassi||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const t = String(termo||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!c || !t) return false;
+  return c.includes(t) || c.endsWith(t);
+}
+
 function estoqueFiltrado(){
-  const q = (val('f-busca-e')||'').toLowerCase();
+  const q = (val('f-busca-e')||'').toLowerCase().trim();
   const nat = val('f-nat-e'), sit = val('f-sit-e');
   return DB.veiculos.filter(v=>{
     if(nat && natDe(v) !== nat) return false;
-    /* carro devolvido à fábrica ou já com NF do cliente não é estoque */
-    if(v.baixadoEstoque && sit !== 'todos') return false;
-    /* "disponíveis" mostra o estoque inteiro, INCLUSIVE os reservados —
-       o reservado aparece marcado como reservado e com o nome do vendedor,
-       para todos verem que o carro pode voltar a ficar livre. */
-    if(sit === 'disponivel' && v.devolvidoFabrica) return false;
-    if(sit === 'disponivel' && (typeof veicVendido==='function' && veicVendido(v))) return false;
-    if(sit === 'reservado' && !(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))) return false;
-    if(sit === 'vendido' && !veicVendido(v)) return false;
-    if(sit === 'aguardando' && !v.aguardandoNfCliente) return false;
-    if(sit === 'devolvido' && !v.devolvidoFabrica) return false;
+    /* REGRA DA BUSCA (19/12/2026, caso do Pulse final 6093):
+       quando a pessoa digita algo na busca, ela está procurando UM carro —
+       então a situação NÃO pode escondê-lo. Antes, um carro já vendido ou
+       baixado do estoque não aparecia na busca pelo nome/chassi, e parecia
+       que tinha desaparecido do sistema.
+       Com busca: só a natureza e os filtros PAGO/NÃO PAGO continuam valendo. */
+    const procurando = !!q;
+    if(!procurando){
+      /* carro devolvido à fábrica ou já com NF do cliente não é estoque */
+      if(v.baixadoEstoque && sit !== 'todos' && sit !== 'pago' && sit !== 'naopago' && sit !== 'vendido') return false;
+      if(sit === 'disponivel' && v.devolvidoFabrica) return false;
+      if(sit === 'disponivel' && (typeof veicVendido==='function' && veicVendido(v))) return false;
+      if(sit === 'reservado' && !(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))) return false;
+      if(sit === 'vendido' && !veicVendido(v)) return false;
+      if(sit === 'aguardando' && !v.aguardandoNfCliente) return false;
+      if(sit === 'devolvido' && !v.devolvidoFabrica) return false;
+    }
+    /* PAGOS: carro sem nada a pagar à fábrica (carro + juros)
+       NÃO PAGOS: ainda tem saldo (carro ou juros) */
+    if(sit === 'pago' && saldoFabrica(v) > 0.005) return false;
+    if(sit === 'naopago' && saldoFabrica(v) <= 0.005) return false;
     if(q){
-      const alvo = [v.chassi,v.modelo,v.cor,v.nf,v.anoModelo].join(' ').toLowerCase();
-      if(!alvo.includes(q)) return false;
+      const alvo = [v.chassi,v.modelo,v.cor,v.nf,v.anoModelo,v.opcionais,v.placa,v.cliente,v.observacao,v.obs]
+        .filter(Boolean).join(' ').toLowerCase();
+      if(!alvo.includes(q) && !chassiContem(v.chassi, q)) return false;
     }
     return true;
   });
@@ -5751,7 +5817,7 @@ function renderEstoque(){
   }
   if(!lista.length){ el.innerHTML = '<div class="empty">Nenhum veículo. Use “Importar faturamento da fábrica” para carregar o relatório do dia.</div>'; return; }
   el.innerHTML = `<table class="tbl"><thead><tr>
-      <th>Chassi</th><th>Veículo</th><th>Natureza</th><th>Situação</th><th>Faturamento fábrica</th><th>Fábrica</th><th>Fotos</th><th class="num">Pé da NF</th><th class="num">Custo</th><th></th>
+      <th style="min-width:104px">Chassi</th><th style="min-width:132px">Veículo</th><th>Natureza</th><th style="min-width:110px">Situação</th><th style="min-width:86px">Faturamento fábrica</th><th>Fábrica</th><th>Fotos</th><th class="num">Pé da NF</th><th class="num">Custo</th><th style="min-width:150px"></th>
     </tr></thead><tbody>
     ${lista.map(v=>{
       const st = statusPagamento(v);
@@ -5760,11 +5826,18 @@ function renderEstoque(){
         <td><b>${esc(v.chassi)}</b><div class="hint" style="margin:0">${esc(v.anoModelo||'')}</div></td>
         <td>${esc(v.modelo||'—')}<div class="hint" style="margin:0">${esc(v.cor||'')}${v.diasEstoque!=null?'':' '}</div></td>
         <td>${badgeNat(v)}</td>
-        <td>${vend?'<span class="tag t-parcial">Vendido</span>'
-          : ((typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))
-              ? seloReserva(v)
-              : `<span class="tag t-quitado">Disponível</span>
-                 ${(typeof seloTravaReserva==='function')? seloTravaReserva(v) : ''}`)}
+        <td>${(()=>{
+          const quitadoFab = saldoFabrica(v) <= 0.005 && custoFabrica(v) > 0.005;
+          const seloPago = quitadoFab
+            ? `<span class="tag t-quitado" title="Nada a pagar à fábrica (carro + juros)">✔ Pago à fábrica</span> `
+            : '';
+          const base = vend ? '<span class="tag t-parcial">Vendido</span>'
+            : ((typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))
+                ? seloReserva(v)
+                : `<span class="tag t-quitado">Disponível</span>
+                   ${(typeof seloTravaReserva==='function')? seloTravaReserva(v) : ''}`);
+          return seloPago + base;
+        })()}
           <div class="hint" style="margin:0">${vend ? esc((DB.vendas.find(x=>x.chassi===v.chassi)||{}).cliente||'') : (v.diasEstoque!=null? v.diasEstoque+' dia(s) em estoque':'')}</div></td>
         <td>${(()=>{
           const dt = v.dataFaturamento || v.dataCompra || '';
@@ -5777,8 +5850,7 @@ function renderEstoque(){
         <td>${galeriaMini(v.fotos)}</td>
         <td class="num">${brl(v.peNF)}</td>
         <td class="num">${brl(custoFabrica(v))}${(typeof jurosFabrica==='function' && jurosFabrica(v)>0.005)?`<div class="hint amb" style="margin:0">+ ${brl(jurosFabrica(v))} juros</div>`:''}</td>
-        <td style="white-space:nowrap">
-          ${(!vend && pode('vendas','edit')
+        <td><div class="acts">${(!vend && pode('vendas','edit')
               && !(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v) && reservaDoVeiculo(v).origem==='vd')
               && (!(typeof podeVenderReservado==='function' && reservaDoVeiculo&&reservaDoVeiculo(v)) || podeVenderReservado(v).pode))
             ?`<button class="b sm ok" onclick="formVenderVeiculo('${v.chassi}')" title="Vender este veículo">💰 Vender</button>`:''}
@@ -5805,7 +5877,7 @@ function renderEstoque(){
           ${(typeof formBonusVeiculo==='function' && pode('diversos','edit'))
             ? `<button class="b sm sec" onclick="formBonusVeiculo('${v.chassi}')" title="Bonificação / F&I a receber deste veículo">💰</button>` : ''}
           ${pode('estoque','del')?`<button class="b sm dang" onclick="excluirVeiculo('${v.chassi}')" title="Excluir">🗑</button>`:''}
-        </td></tr>`;
+        </div></td></tr>`;
     }).join('')}</tbody></table>
     <div class="hint">${lista.length} veículo(s). Fábrica: ${badgePag({k:'quitado',l:'Quitado'})} ${badgePag({k:'parcial',l:'Parcialmente pago'})} ${badgePag({k:'aberto',l:'Em aberto'})} ${badgePag({k:'vencido',l:'Vencido'})}</div>`;
 }
@@ -6233,8 +6305,12 @@ function renderDashDef(){
   const kk = document.getElementById('dashd-kpis'); if(!kk) return;
   const disp = DB.veiculos.filter(veicDisponivel);
   const vendidos = DB.veiculos.filter(v=>veicVendido(v));
-  const valorEstoque = disp.reduce((s,v)=>s+(+v.peNF||0),0);
-  const custoEstoque = disp.reduce((s,v)=>s+custoFabrica(v),0);
+  /* mesma conta das outras telas: pé da NF − desconto, e o saldo à
+     fábrica separado em CARRO e JUROS (antes misturava no mesmo KPI) */
+  const T = totaisFabrica();
+  const valorEstoque = T.disponiveis.custo;
+  const peEstoque = T.disponiveis.peNF;
+  const custoEstoque = T.disponiveis.custo;
 
   const saldoFabTodos = DB.veiculos.reduce((s,v)=>s+saldoFabrica(v),0);
   const vencFab = DB.veiculos.filter(v=>atrasoFabrica(v)>0).reduce((s,v)=>s+saldoFabrica(v),0);
@@ -6246,8 +6322,10 @@ function renderDashDef(){
   const vendidosEmAberto = DB.vendas.filter(v=>saldoVenda(v.id)>0.005);
 
   kk.innerHTML = `
-    <div class="kpi"><div class="l">Valor do estoque (pé da NF)</div><div class="v inf">${brl0(valorEstoque)}</div><div class="s">${disp.length} veículo(s) · ${brl0(custoEstoque)} com juros e bônus</div></div>
-    <div class="kpi"><div class="l">A pagar à fábrica</div><div class="v amb">${brl0(saldoFabTodos)}</div><div class="s">${DB.veiculos.filter(v=>saldoFabrica(v)>0.005).length} veículo(s) com saldo</div></div>
+    <div class="kpi"><div class="l">Total estoque (pé da NF)</div><div class="v inf">${brl0(peEstoque)}</div>
+      <div class="s">${disp.length} veículo(s) · desconto ${brl0(T.disponiveis.desconto)} → custo ${brl0(custoEstoque)}</div></div>
+    <div class="kpi"><div class="l">Estoque a pagar à fábrica</div><div class="v amb">${brl0(saldoCarrosFabricaTotal())}</div>
+      <div class="s">carro (pé da NF − desconto − pago)<br>+ juros ${brl0(saldoJurosTotal())}</div></div>
     <div class="kpi"><div class="l">Vencido à fábrica</div><div class="v neg">${brl0(vencFab)}</div><div class="s">${DB.veiculos.filter(v=>atrasoFabrica(v)>0).length} boleto(s) em atraso</div></div>
     <div class="kpi"><div class="l">Vendido e não pago à fábrica</div><div class="v amb">${brl0(fabVendido)}</div><div class="s">${vendidos.filter(v=>saldoFabrica(v)>0.005).length} carro(s) vendidos com saldo</div></div>
     <div class="kpi"><div class="l">Falta receber (vendidos)</div><div class="v inf">${brl0(aReceber)}</div><div class="s">${vendidosEmAberto.length} venda(s) em aberto</div></div>
