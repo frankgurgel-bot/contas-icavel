@@ -197,7 +197,11 @@
      ações servia como âncora de largura em TODAS as tabelas. Aqui os
      ícones ficam quadrados, colados, e a coluna deixa de roubar espaço
      do conteúdo — é o que devolve largura para as colunas de dados. */
-  .acts{display:flex; flex-wrap:wrap; gap:2px; max-width:104px; justify-content:flex-end}
+  /* Os ícones ficam em UMA linha só. Com wrap, a coluna virava um bloco
+     vertical de 6 linhas e a linha do carro ia a 156px de altura — era o
+     "espaço grande entre um carro e outro". Agora a linha acompanha a
+     altura do texto (2 linhas de hint) e a tabela fica densa. */
+  .acts{display:flex; flex-wrap:nowrap; gap:2px; justify-content:flex-end; align-items:center}
   .acts .b{
     padding:0; min-width:22px; width:22px; height:22px;
     display:inline-flex; align-items:center; justify-content:center;
