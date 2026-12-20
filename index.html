@@ -192,8 +192,33 @@
   .tbl-pagar .hint{font-size:9.5px}
   @media(max-width:1080px){ .tbl-pagar{font-size:11px} .tbl-pagar th, .tbl-pagar td{padding:6px 4px} }
   @media(max-width:1280px){ .tbl-pagar{font-size:11.2px} .tbl-pagar th, .tbl-pagar td{padding:6px 4px} }
-  .acts{display:flex; flex-wrap:wrap; gap:4px; max-width:160px}
-  .acts .b{padding:3px 6px; font-size:11px}
+  /* ===== AÇÕES DA LINHA (ícones à direita) =====
+     Antes cada botão gastava ~34px com padding e borda, e a coluna de
+     ações servia como âncora de largura em TODAS as tabelas. Aqui os
+     ícones ficam quadrados, colados, e a coluna deixa de roubar espaço
+     do conteúdo — é o que devolve largura para as colunas de dados. */
+  .acts{display:flex; flex-wrap:wrap; gap:2px; max-width:104px; justify-content:flex-end}
+  .acts .b{
+    padding:0; min-width:22px; width:22px; height:22px;
+    display:inline-flex; align-items:center; justify-content:center;
+    font-size:11px; line-height:1; border-radius:6px;
+  }
+  .acts .b:has(+ .b){}                     /* sem efeito: mantém o seletor simples */
+  td.acts-col{padding-left:2px; padding-right:2px; white-space:nowrap}
+  /* A coluna de ações encolhe até caber: sem min-width, quem decide é o
+     conteúdo (22px por ícone), e a sobra vai para as colunas de dados. */
+  .tbl th.acts-th{width:1%; min-width:0; padding-left:2px; padding-right:2px}
+  /* colunas de status podem quebrar em duas linhas em vez de empurrar a
+     tabela para além da tela (ganho de largura sem rolagem) */
+  .tbl th[data-wrap], .tbl td[data-wrap]{white-space:normal; word-break:break-word}
+  /* O Estoque tem 11 colunas: padding um pouco menor devolve a largura que
+     faltava, sem espremer o texto. */
+  .tbl-estoque th, .tbl-estoque td{padding:7px 5px}
+  .tbl-estoque .hint{font-size:10px; line-height:1.25}
+  /* a etiqueta (tag) nasce com nowrap e vira a largura mínima da coluna;
+     aqui ela pode quebrar, o que fecha a última sobra da tabela */
+  .tbl-estoque td[data-wrap] .tag{white-space:normal; text-align:center; line-height:1.3}
+  .tbl td:last-child .acts{margin-left:auto}
   .tbl-vendas th, .tbl-vendas td{padding:8px 6px}
   .tbl-vendas .hint{font-size:10px; line-height:1.25}
   .tbl-vendas{font-size:12.2px}
@@ -2482,7 +2507,7 @@ function renderPagar(){
     <table class="tbl tbl-pagar"><thead><tr>
       <th style="min-width:82px">Chassi</th><th style="min-width:110px">Veículo</th><th style="min-width:46px">Cond.</th><th style="min-width:64px">Fatur.</th>
       <th class="num" style="min-width:82px">Pé da NF</th><th class="num" style="min-width:54px">Juros</th><th style="min-width:80px">Origem</th><th class="num" style="min-width:82px">Custo</th>
-      <th class="num" style="min-width:90px">Pago / saldo</th><th style="min-width:88px">Venda / prazo</th><th style="min-width:76px">Situação</th><th style="min-width:54px"></th>
+      <th class="num" style="min-width:90px">Pago / saldo</th><th style="min-width:88px">Venda / prazo</th><th style="min-width:76px">Situação</th><th class="acts-th"></th>
     </tr></thead><tbody>
     ${lista.map(v=>{
       const c = COND_PAG[v.condicao||''] || null;
@@ -4477,7 +4502,7 @@ function renderVendas(){
     <th style="min-width:70px">Venda</th>
     <th class="num">Valor da venda</th><th class="num">Recebido</th><th class="num">Saldo</th>
     <th class="num">Resultado</th><th style="min-width:118px">Fábrica</th><th style="min-width:126px">Cliente</th>
-    <th style="width:44px"></th></tr></thead><tbody>
+    <th class="acts-th"></th></tr></thead><tbody>
     ${lista.map(v=>{
       const s = situacaoVenda(v), total = somaTitulos(v.id), rec = recebidoVenda(v.id), saldo = saldoVenda(v.id);
       const rq = resumoQuitacao(v);
@@ -6065,8 +6090,8 @@ function renderEstoque(){
         <div class="s">${brl0(DB.vendas.filter(x=>String(x.data||'').slice(0,7)===hoje().slice(0,7)).reduce((s,x)=>s+(+x.valorVenda||0),0))} em vendas</div></div>`;
   }
   if(!lista.length){ el.innerHTML = '<div class="empty">Nenhum veículo. Use “Importar faturamento da fábrica” para carregar o relatório do dia.</div>'; return; }
-  el.innerHTML = `<table class="tbl"><thead><tr>
-      <th style="min-width:104px">Chassi</th><th style="min-width:132px">Veículo</th><th>Natureza</th><th style="min-width:110px">Situação</th><th style="min-width:86px">Faturamento fábrica</th><th>Fábrica</th><th>Fotos</th><th class="num">Pé da NF</th><th class="num">Custo</th><th style="min-width:150px"></th>
+  el.innerHTML = `<table class="tbl tbl-estoque"><thead><tr>
+      <th style="min-width:84px">Chassi</th><th style="min-width:104px">Veículo</th><th data-wrap>Natureza</th><th style="min-width:88px" data-wrap>Situação</th><th style="min-width:70px" data-wrap>Faturamento fábrica</th><th style="min-width:80px" data-wrap>Fábrica</th><th style="min-width:80px" data-wrap>Cliente</th><th></th><th class="num">Pé da NF</th><th class="num">Custo</th><th class="acts-th"></th>
     </tr></thead><tbody>
     ${lista.map(v=>{
       const st = statusPagamento(v);
@@ -6081,35 +6106,51 @@ function renderEstoque(){
             <div class="hint" style="margin:0">${esc(v.cor||'')}</div>
             ${pode('estoque','edit')?`<button class="b sm sec" style="margin-top:3px;padding:2px 7px;font-size:11px" onclick="formVeiculo('${v.chassi}')">✏️ pôr o nome</button>`:''}`;
         })()}</td>
-        <td>${badgeNat(v)}</td>
-        <td>${(()=>{
-          const quitadoFab = saldoFabrica(v) <= 0.005 && custoFabrica(v) > 0.005;
-          const seloPago = quitadoFab
-            ? `<span class="tag t-quitado" title="Nada a pagar à fábrica (carro + juros)">✔ Pago à fábrica</span> `
-            : '';
-          const base = vend ? '<span class="tag t-parcial">Vendido</span>'
-            : ((typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))
-                ? seloReserva(v)
-                : `<span class="tag t-quitado">Disponível</span>
-                   ${(typeof seloTravaReserva==='function')? seloTravaReserva(v) : ''}`);
-          return seloPago + base;
+        <td data-wrap>${badgeNat(v)}</td>
+        <td data-wrap>${(()=>{
+          /* A SITUAÇÃO do carro é só isto: vendido, reservado ou disponível.
+             O pagamento à fábrica mora na coluna FÁBRICA e a quitação do
+             cliente na coluna CLIENTE — antes o "✔ Pago à fábrica" aparecia
+             aqui e repetia o que a coluna Fábrica já dizia. */
+          if(vend) return '<span class="tag t-parcial">Vendido</span>';
+          if(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v)) return seloReserva(v);
+          return `<span class="tag t-quitado">Disponível</span>
+            ${(typeof seloTravaReserva==='function')? seloTravaReserva(v) : ''}`;
         })()}
-          <div class="hint" style="margin:0">${vend ? esc((DB.vendas.find(x=>x.chassi===v.chassi)||{}).cliente||'') : (v.diasEstoque!=null? v.diasEstoque+' dia(s) em estoque':'')}</div></td>
-        <td>${(()=>{
+          <div class="hint" style="margin:0">${v.diasEstoque!=null? v.diasEstoque+' dia(s) em estoque':''}</div></td>
+        <td data-wrap>${(()=>{
           const dt = v.dataFaturamento || v.dataCompra || '';
           if(!dt) return '<span class="hint">—</span>';
           const dias = (typeof diasAte==='function') ? -diasAte(dt) : null;
           return `<b>${fmt(dt)}</b>` + (dias!==null && dias>=0
             ? `<div class="hint" style="margin:0">há ${dias} dia(s)</div>` : '');
         })()}</td>
-        <td>${badgePag(st)}</td>
+        <td data-wrap>${badgePag(st)}</td>
+        <td data-wrap>${(()=>{
+          /* SITUAÇÃO COM O CLIENTE:
+             · carro em estoque            → nada a receber
+             · vendido com tudo recebido    → Quitado
+             · vendido com algo em aberto   → Em aberto (com o saldo)        */
+          if(!vend) return '<span class="hint" style="margin:0">em estoque</span>';
+          const venda = DB.vendas.find(x=>x.chassi===v.chassi);
+          if(!venda) return '<span class="hint" style="margin:0">—</span>';
+          const saldo = (typeof saldoVenda==='function') ? saldoVenda(venda.id) : 0;
+          const rec   = (typeof recebidoVenda==='function') ? recebidoVenda(venda.id) : 0;
+          const rq    = (typeof resumoQuitacao==='function') ? resumoQuitacao(venda) : null;
+          const quitado = saldo <= 0.005 && (!rq || rq.bonusOk);
+          if(quitado)
+            return `<span class="tag t-quitado" title="Recebido ${brl(rec)} de ${brl(saldo+rec)}">✔ Quitado</span>
+              <div class="hint pos" style="margin:0">tudo recebido</div>`;
+          return `<span class="tag t-vencido" title="Saldo em aberto do cliente">○ Em aberto</span>
+            <div class="hint amb" style="margin:0">falta ${brl(saldo)}</div>`;
+        })()}</td>
         <td>${galeriaMini(v.fotos)}</td>
         <td class="num">${brl(v.peNF)}</td>
         <td class="num">${brl(custoFabrica(v))}${(typeof jurosFabrica==='function' && jurosFabrica(v)>0.005)?`<div class="hint amb" style="margin:0">+ ${brl(jurosFabrica(v))} juros</div>`:''}</td>
         <td><div class="acts">${(!vend && pode('vendas','edit')
               && !(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v) && reservaDoVeiculo(v).origem==='vd')
               && (!(typeof podeVenderReservado==='function' && reservaDoVeiculo&&reservaDoVeiculo(v)) || podeVenderReservado(v).pode))
-            ?`<button class="b sm ok" onclick="formVenderVeiculo('${v.chassi}')" title="Vender este veículo">💰 Vender</button>`:''}
+            ?`<button class="b sm ok" onclick="formVenderVeiculo('${v.chassi}')" title="Vender este veículo">💰</button>`:''}
           ${(!vend && pode('vendas','edit'))?`<button class="b sm sec" onclick="formReservarVeiculo('${v.chassi}')" title="${(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))?'Alterar a reserva':'Reservar para um cliente em negociação'}">🔖</button>`:''}
           ${(()=>{
             if(typeof reservaDoVeiculo!=='function') return '';
