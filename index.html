@@ -7968,6 +7968,8 @@ function formVenderVeiculo(chassi){
   }
   const sugestao = Math.round((+v.peNF||0) * 100)/100;
   VENDA_TMP.chassi = v.chassi;
+  VENDA_TMP.clienteId = ''; VENDA_TMP.clienteNome = '';
+  VENDA_TMP.clienteConfirmado = false;
   VENDA_TMP.itens = [{formaId: formaPadraoVenda(), bancoId:'', valor: sugestao, venc: hoje(), pagador:''}];
 
   modal('Vender veículo · '+esc(v.chassi), `
@@ -7993,6 +7995,9 @@ function formVenderVeiculo(chassi){
         <datalist id="dl-vv-cli">${(typeof nomesClientes==='function'?nomesClientes():DB.clientes.map(c=>c.nome)).map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
         <div id="vv-cli-linha" class="hint" style="margin-top:5px"></div></div>
       <div class="fld"><label>CPF/CNPJ</label><input id="vv-doc" data-mask="doc"></div>
+      <div class="fld"><label>Telefone</label><input id="vv-tel" data-mask="telefone"></div>
+      <div class="fld"><label>E-mail</label><input id="vv-mail" type="email"></div>
+      <div class="fld full"><label>Endereço</label><input id="vv-end"></div>
       <div class="fld"><label>Vendedor</label><input id="vv-vendedor" list="dl-vv-vend">
         <datalist id="dl-vv-vend">${DB.vendedores.map(x=>`<option value="${esc(x.nome)}">`).join('')}</datalist></div>
       <div class="fld"><label>Nota fiscal / pedido</label><input id="vv-nf"></div>
@@ -8151,29 +8156,33 @@ function consultarClienteVenda(){
       : '';
     return;
   }
-  const doc = c.doc ? `<b>${esc(c.doc)}</b>` : '<span style="opacity:.6">sem CPF/CNPJ</span>';
-  const tel = c.tel ? ` · ${esc(c.tel)}` : '';
-  linha.innerHTML = `<span class="tag t-quitado">cadastrado</span> ${doc}${tel}`;
-  /* aproveita para preencher o documento da venda quando ainda está vazio */
-  const campDoc = document.getElementById('vv-doc');
-  if(campDoc && !String(campDoc.value||'').trim() && c.doc) campDoc.value = c.doc;
+  /* achei no cadastro: NÃO preenche direto.
+     Abre a janela com o CPF para o vendedor confirmar que é a pessoa
+     certa — é isso que evita vender no documento de outro cliente.
+     Se ele já confirmou este mesmo cliente, não abre de novo. */
+  const jaConfirmado = VENDA_TMP.clienteConfirmado && VENDA_TMP.clienteId === c.id;
+  if(jaConfirmado){
+    const doc = c.doc ? `<b>${esc(c.doc)}</b>` : '<span style="opacity:.6">sem CPF/CNPJ</span>';
+    linha.innerHTML = `<span class="tag t-quitado">✔ cliente confirmado</span> ${esc(c.nome||'')} · ${doc}`;
+    return;
+  }
+  linha.innerHTML = `<span class="tag t-parcial">cliente no cadastro</span>
+    conferindo o CPF…`;
+  setTimeout(()=>{ if(!VENDA_TMP.clienteConfirmado) abrirConfirmacaoCliente(); }, 60);
 }
 
 /* escolhe o cliente pelo nome (usado no cadastro, na venda e no pedido) */
 function aplicarClienteNaVenda(c){
   if(!c) return;
-  const campo = document.getElementById('vv-cliente');
-  if(campo) campo.value = c.nome || '';
+  /* veio do cadastro concluído agora: preenche a venda inteira */
+  if(typeof preencherVendaComCliente === 'function' && document.getElementById('vv-cliente')){
+    preencherVendaComCliente(c);
+  }
   const campoId = window.__clienteCampoAlvo;
-  if(campoId){
+  if(campoId && campoId !== 'vv-cliente'){
     const el = document.getElementById(campoId);
     if(el) el.value = c.nome || '';
-    if(campoId === 'vv-cliente'){
-      const d = document.getElementById('vv-doc');
-      if(d && !String(d.value||'').trim() && c.doc) d.value = c.doc;
-    }
   }
-  if(typeof consultarClienteVenda === 'function') consultarClienteVenda();
 }
 
 /* cadastro de cliente sem sair da venda */
@@ -8205,6 +8214,8 @@ function salvarVendaVeiculo(){
   const nova = {
     id: uid(), chassi: v.chassi, veiculo: veicRotulo(v), data: val('vv-data') || hoje(),
     valorVenda: valor, cliente, doc: (val('vv-doc')||'').trim(),
+    tel: (val('vv-tel')||'').trim(), mail: (val('vv-mail')||'').trim(), end: (val('vv-end')||'').trim(),
+    clienteId: VENDA_TMP.clienteId || '', clienteConfirmado: !!VENDA_TMP.clienteConfirmado,
     vendedor: (val('vv-vendedor')||'').trim(), nf: (val('vv-nf')||'').trim(),
     obs: 'Venda registrada a partir do estoque'
   };
@@ -10400,6 +10411,168 @@ function consertarDadoAntigo(qual, chassi, vendaId, extra){
     alert('Valor da venda gravado.');
     return;
   }
+}
+
+/* ============================================================
+   CONFIRMAÇÃO DO CLIENTE NA VENDA (regra do Dr. Frank, 20/12/2026)
+   ------------------------------------------------------------
+   Quando o cliente digitado JÁ ESTÁ CADASTRADO, a venda não
+   aproveita direto: abre uma janela com o nome e o CPF/CNPJ dele
+   para o vendedor CONFERIR. Só depois do "Sim, é este cliente"
+   os dados entram na venda — evitar vender no CPF de outra pessoa
+   é justamente o ponto.
+
+   Ao confirmar, TODOS os campos da venda são atualizados com o
+   cadastro: cliente, CPF/CNPJ, telefone, e-mail e endereço.
+   ============================================================ */
+
+/* campos da venda que vêm do cadastro do cliente */
+function preencherVendaComCliente(c){
+  if(!c) return;
+  const set = (id, v) => { const el = document.getElementById(id); if(el) el.value = v==null?'':v; };
+  set('vv-cliente', c.nome||'');
+  set('vv-doc',     c.doc||'');
+  set('vv-tel',     c.tel||'');
+  set('vv-mail',    c.mail||'');
+  set('vv-end',     c.end||'');
+
+  /* guarda o vínculo: a venda passa a saber de QUEM é o cadastro */
+  VENDA_TMP.clienteId = c.id || '';
+  VENDA_TMP.clienteNome = c.nome || '';
+  VENDA_TMP.clienteConfirmado = true;
+
+  /* a linha de conferência abaixo do campo mostra o que entrou */
+  const linha = document.getElementById('vv-cli-linha');
+  if(linha){
+    linha.innerHTML = `<span class="tag t-quitado">✔ cliente confirmado</span>
+      <b>${esc(c.nome||'')}</b>
+      ${c.doc?` · <b>${esc(c.doc)}</b>`:' · <span class="amb">sem CPF/CNPJ no cadastro</span>'}
+      ${c.tel?` · ${esc(c.tel)}`:''}
+      <button type="button" class="linkbtn" style="display:inline;width:auto;padding:0 0 0 8px"
+        onclick="abrirConfirmacaoCliente()">trocar</button>`;
+  }
+}
+
+/* ---------------- a janela de confirmação ---------------- */
+function abrirConfirmacaoCliente(){
+  const campo = document.getElementById('vv-cliente');
+  const digitado = campo ? String(campo.value||'').trim() : '';
+
+  /* procura pelo que está digitado (nome ou CPF) */
+  const achado = (typeof clientePorNomeOuDoc==='function') ? clientePorNomeOuDoc(digitado) : null;
+
+  /* lista para escolher, quando o digitado não casa com ninguém */
+  const lista = (DB.clientes||[]).slice().sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||'')));
+
+  const corpo = `
+    <p class="hint" style="margin:0 0 12px">
+      Confira o <b>CPF/CNPJ</b> antes de fechar a venda. É isto que impede vender no documento de outra pessoa.
+    </p>
+
+    ${achado ? `
+      <div class="card" style="margin-bottom:14px;border:1px solid var(--line2)">
+        <div class="hint" style="margin:0 0 6px">Cliente encontrado no cadastro</div>
+        <div style="font-size:17px"><b>${esc(achado.nome||'')}</b></div>
+        <div style="font-size:15px;margin-top:4px">CPF/CNPJ:
+          ${achado.doc ? `<b style="font-size:17px;letter-spacing:.02em">${esc(achado.doc)}</b>`
+                       : '<span class="amb">NÃO cadastrado</span>'}</div>
+        <div class="hint" style="margin:6px 0 0">
+          ${achado.tel?`tel. ${esc(achado.tel)}`:''}${achado.tel&&achado.mail?' · ':''}${achado.mail?esc(achado.mail):''}
+          ${(!achado.tel&&!achado.mail)?'sem telefone nem e-mail no cadastro':''}
+        </div>
+        ${achado.end?`<div class="hint" style="margin:2px 0 0">${esc(achado.end)}</div>`:''}
+      </div>
+      <div class="fld full">
+        <label>É este cliente?</label>
+        <div class="hint" style="margin:2px 0 0">Ao confirmar, cliente, CPF/CNPJ, telefone, e-mail e endereço entram na venda.</div>
+      </div>
+      <div class="bar" style="margin-top:6px">
+        <button class="b ok" onclick="confirmarClienteDaVenda('${esc(achado.id||'')}')">✔ Sim, é este cliente</button>
+        <button class="b sec" onclick="buscarOutroCliente()">🔎 Não é — procurar outro</button>
+        <button class="b sec" onclick="fechar()">Cancelar</button>
+      </div>
+    ` : `
+      <div class="fld full"><label>Cliente (${lista.length} cadastrado${lista.length===1?'':'s'})</label>
+        <input id="m-busca-cli" placeholder="digite o nome ou o CPF/CNPJ" oninput="filtrarListaClientes()"
+          style="margin-bottom:6px">
+        <select id="m-sel-cli" size="${Math.min(9, Math.max(3, lista.length))}" style="height:auto" onchange="verClienteSelecionado()">
+          ${lista.length ? lista.map(c=>`<option value="${esc(c.id||'')}">${esc(c.nome||'')}${c.doc?' · '+esc(c.doc):' · sem CPF'}</option>`).join('')
+                          : '<option value="">Nenhum cliente cadastrado</option>'}
+        </select>
+      </div>
+      <div id="m-cli-detalhe" class="hint" style="margin-top:8px"></div>
+      <div class="bar" style="margin-top:8px">
+        <button class="b ok" onclick="confirmarClienteEscolhido()">✔ Confirmar este cliente</button>
+        <button class="b sec" onclick="fechar()">Cancelar</button>
+      </div>
+    `}`;
+
+  /* camada acima: a venda não pode ser perdida ao abrir esta janela.
+     camadaAcima() recebe HTML puro — o título vai dentro. */
+  const titulo = `<h2>Confirmar cliente · CPF</h2>`;
+  if(typeof camadaAcima==='function') camadaAcima(titulo + corpo);
+  else modal('Confirmar cliente · CPF', corpo, null, true);
+}
+
+/* ---- caminho 1: o digitado casou com um cadastro ---- */
+function confirmarClienteDaVenda(id){
+  const c = (DB.clientes||[]).find(x=>String(x.id)===String(id)) ||
+            (typeof clientePorNomeOuDoc==='function' ? clientePorNomeOuDoc((document.getElementById('vv-cliente')||{}).value||'') : null);
+  if(!c) return alert('Cliente não encontrado no cadastro.');
+  if(!String(c.doc||'').trim()){
+    if(!confirm('Este cliente está no cadastro SEM CPF/CNPJ.\n\n'+
+        'Sem documento não há como conferir se é a pessoa certa.\n\n'+
+        'Confirma a venda para '+c.nome+' assim mesmo?')) return;
+  }
+  preencherVendaComCliente(c);
+  fecharCamada();
+  try{ logAcao('Confirmou o cliente na venda','vendas', (c.nome||'')+' · '+(c.doc||'sem CPF')); }catch(e){}
+}
+
+/* ---- caminho 2: procurar na lista ---- */
+function filtrarListaClientes(){
+  const q = String((document.getElementById('m-busca-cli')||{}).value||'').trim().toLowerCase();
+  const sel = document.getElementById('m-sel-cli'); if(!sel) return;
+  const lista = (DB.clientes||[]).filter(c=>{
+    if(!q) return true;
+    const alvo = [c.nome, c.doc, c.tel].join(' ').toLowerCase();
+    return alvo.indexOf(q) >= 0 || String(c.doc||'').replace(/\D/g,'').indexOf(q.replace(/\D/g,'')) >= 0;
+  }).sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||'')));
+  sel.innerHTML = lista.length
+    ? lista.map(c=>`<option value="${esc(c.id||'')}">${esc(c.nome||'')}${c.doc?' · '+esc(c.doc):' · sem CPF'}</option>`).join('')
+    : '<option value="">Nenhum cliente encontrado</option>';
+  verClienteSelecionado();
+}
+
+function verClienteSelecionado(){
+  const sel = document.getElementById('m-sel-cli');
+  const det = document.getElementById('m-cli-detalhe');
+  if(!sel || !det) return;
+  const c = (DB.clientes||[]).find(x=>String(x.id)===String(sel.value));
+  if(!c){ det.innerHTML = ''; return; }
+  det.innerHTML = `<b>${esc(c.nome||'')}</b> · CPF/CNPJ
+    ${c.doc?`<b>${esc(c.doc)}</b>`:'<span class="amb">não cadastrado</span>'}
+    ${c.tel?' · '+esc(c.tel):''}${c.mail?' · '+esc(c.mail):''}
+    ${c.end?'<br>'+esc(c.end):''}`;
+}
+
+function confirmarClienteEscolhido(){
+  const sel = document.getElementById('m-sel-cli');
+  if(!sel || !sel.value) return alert('Escolha um cliente na lista.');
+  confirmarClienteDaVenda(sel.value);
+}
+
+function buscarOutroCliente(){
+  /* volta para a lista, para escolher outro */
+  const campo = document.getElementById('vv-cliente');
+  if(campo) campo.value = '';
+  abrirConfirmacaoCliente();
+}
+
+/* ---- fechar a camada de cima (não fecha a venda) ---- */
+function fecharCamada(){
+  if(typeof fecharCamadaAcima==='function') return fecharCamadaAcima();
+  if(typeof fechar === 'function') fechar();
 }
 
 /* ============================================================
