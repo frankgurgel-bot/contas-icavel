@@ -3890,7 +3890,20 @@ function normalize(){
     v.semNome = !String(v.modelo||'').trim();
   });
   DB.pagamentosFabrica.forEach(p=>{ p.valor = +p.valor || 0; });
-  DB.vendas.forEach(v=>{ v.valorVenda = +v.valorVenda || 0; });
+  DB.vendas.forEach(v=>{
+    v.valorVenda = +v.valorVenda || 0;
+    /* Venda importada sem pedido nasceu com valor 0 e os títulos somando
+       o valor real. Aqui o valor é recuperado uma vez, do título ou do pé
+       da NF do veículo, para o campo deixar de mentir. Não sobrescreve
+       nenhum valor já preenchido. */
+    if(v.valorVenda <= 0.005){
+      const tit = DB.titulos.filter(t=>t.vendaId===v.id).reduce((s,t)=>s+(+t.valor||0),0);
+      const veic = DB.veiculos.find(x=>x.chassi===v.chassi) || {};
+      const doCarro = +(veic.valorNf||veic.valorNota||veic.peNF||0);
+      const achado = tit > 0.005 ? tit : doCarro;
+      if(achado > 0.005) v.valorVenda = Math.round(achado*100)/100;
+    }
+  });
 }
 function carregar(){
   normalize();
@@ -3923,6 +3936,20 @@ const recebidoTitulo = tid => DB.recebimentos.filter(r=>r.tituloId===tid && conc
 const baixasDoTitulo = tid => DB.recebimentos.filter(r=>r.tituloId===tid).sort((a,b)=>(a.data||'').localeCompare(b.data||''));
 const saldoTitulo = t => Math.max(0, (+t.valor||0) - recebidoTitulo(t.id));
 const somaTitulos = vid => titulosDaVenda(vid).reduce((s,t)=>s+(+t.valor||0),0);
+/* --- VALOR DA VENDA: o que foi gravado, ou o que os títulos somam ---
+   Existe venda criada pela importação da fábrica (venda direta) que nasce
+   com valor 0 porque o pedido de venda direta não estava registrado antes
+   do faturamento. Nesses casos o valor REAL está nos títulos, e mostrar
+   R$ 0,00 na tela é mentira: o saldo aparece cheio e a venda parece sem
+   valor. Aqui o valor vem dos títulos sempre que o campo estiver vazio. */
+function valorDaVenda(v){
+  if(!v) return 0;
+  const gravado = +(v.valorVenda||0);
+  if(gravado > 0.005) return gravado;
+  const tit = somaTitulos(v.id);
+  if(tit > 0.005) return tit;
+  return 0;
+}
 const recebidoVenda = vid => titulosDaVenda(vid).reduce((s,t)=>s+recebidoTitulo(t.id),0);
 const saldoVenda = vid => Math.max(0, somaTitulos(vid) - recebidoVenda(vid));
 const vencidoTitulo = t => saldoTitulo(t) > 0.005 && t.vencimento && diasAte(t.vencimento) < 0;
@@ -4178,7 +4205,11 @@ function celulaResultado(v){
 }
 
 const divergente = v => { const ts = titulosDaVenda(v.id); if(!ts.length) return false;
-  return Math.abs(ts.reduce((s,t)=>s+(+t.valor||0),0) - (+v.valorVenda||0)) > 0.5; };
+  /* compara os títulos com o valor EFETIVO: numa venda sem valor gravado
+     o valor vem dos próprios títulos, então não há divergência a acusar */
+  const efetivo = (typeof valorDaVenda==='function') ? valorDaVenda(v) : (+v.valorVenda||0);
+  if(efetivo <= 0.005) return false;
+  return Math.abs(ts.reduce((s,t)=>s+(+t.valor||0),0) - efetivo) > 0.5; };
 const badge = (k,l) => `<span class="tag t-${k}">${l}</span>`;
 
 /* ================= NAVEGAÇÃO / MODAL ================= */
@@ -4431,7 +4462,7 @@ function renderVendas(){
         <td>${fmt(v.data)}</td>
         <td>${esc(v.cliente||'—')}</td>
         <td>${esc(v.vendedor||'—')}</td>
-        <td class="num">${brl(v.valorVenda)}
+        <td class="num">${brl(valorDaVenda(v))}
           <div class="hint" style="margin:0">${titulosDaVenda(v.id).length} título(s)</div>
           ${divergente(v)?' <span class="flag">títulos ≠ venda</span>':''}</td>
         <td class="num pos">${brl(rec)}<div class="hint" style="margin:0">${p.toFixed(0)}%</div></td>
@@ -4464,7 +4495,7 @@ function renderVendas(){
           <div class="s">margem ${mg.toFixed(1)}% sobre a receita</div></div>
       </div>`;
     })()}
-    <div class="hint">${lista.length} venda(s) · valor ${brl(lista.reduce((s,v)=>s+(+v.valorVenda||0),0))} · recebido ${brl(lista.reduce((s,v)=>s+recebidoVenda(v.id),0))} · saldo ${brl(lista.reduce((s,v)=>s+saldoVenda(v.id),0))}</div>`;
+    <div class="hint">${lista.length} venda(s) · valor ${brl(lista.reduce((s,v)=>s+valorDaVenda(v),0))} · recebido ${brl(lista.reduce((s,v)=>s+recebidoVenda(v.id),0))} · saldo ${brl(lista.reduce((s,v)=>s+saldoVenda(v.id),0))}</div>`;
 }
 
 function formVenda(id){
@@ -4520,7 +4551,7 @@ function dossie(id){
   ts.forEach(t=>{ porTipo[t.tipoNome] = (porTipo[t.tipoNome]||0) + (+t.valor||0); });
   const corpo = `
     <div class="cards" style="margin-bottom:14px">
-      <div class="kpi"><div class="l">Valor da venda</div><div class="v" style="font-size:17px">${brl(v.valorVenda)}</div><div class="s">${divergente(v)?'<span class="amb">difere dos títulos</span>':'igual aos títulos'}</div></div>
+      <div class="kpi"><div class="l">Valor da venda</div><div class="v" style="font-size:17px">${brl(valorDaVenda(v))}</div><div class="s">${divergente(v)?'<span class="amb">difere dos títulos</span>':'igual aos títulos'}</div></div>
       <div class="kpi"><div class="l">Recebido do cliente</div><div class="v pos" style="font-size:17px">${brl(rec)}</div><div class="s">${p.toFixed(1)}% · saldo ${brl(saldo)}</div></div>
       <div class="kpi"><div class="l">Custo fábrica</div><div class="v" style="font-size:17px">${brl(custoFabrica(veicDossie))}</div><div class="s">pé NF ${brl(veicDossie.peNF)} + juros ${brl(jurosFabrica(veicDossie))}</div></div>
       <div class="kpi"><div class="l">Pago à fábrica</div><div class="v ${saldoFabrica(veicDossie)>0.005?'amb':'pos'}" style="font-size:17px">${brl(pagoFabrica(v.chassi))}</div><div class="s">saldo ${brl(saldoFabrica(veicDossie))} · ${badgePag(statusPagamento(veicDossie))}</div></div>
@@ -4581,10 +4612,10 @@ let PLANO = [];
 function formPlano(vendaId){
   if(!precisaPermissao('titulos','edit')) return;
   const v = venda(vendaId); if(!v) return;
-  const restante = Math.max(0, (+v.valorVenda||0) - somaTitulos(vendaId));
+  const restante = Math.max(0, valorDaVenda(v) - somaTitulos(vendaId));
   PLANO = [];
   modal('Plano de recebimento · '+esc(v.chassi||''), `
-    <p class="hint" style="margin:0 0 12px">Valor da venda <b>${brl(v.valorVenda)}</b> · já lançado <b>${brl(somaTitulos(vendaId))}</b> · <b>restante ${brl(restante)}</b>.
+    <p class="hint" style="margin:0 0 12px">Valor da venda <b>${brl(valorDaVenda(v))}</b> · já lançado <b>${brl(somaTitulos(vendaId))}</b> · <b>restante ${brl(restante)}</b>.
     Defina cada valor que será recebido, com o tipo de recebimento e o vencimento.</p>
     <div class="grid" style="margin-bottom:12px">
       <div class="fld"><label>Tipo padrão das novas linhas</label><select id="pl-tipo">${DB.tipos.map(t=>`<option value="${t.id}">${esc(t.nome)}</option>`).join('')}</select></div>
@@ -4636,7 +4667,7 @@ function renderPlano(){
 }
 function gerarParcelas(vendaId){
   const v = venda(vendaId);
-  const restante = Math.max(0, (+v.valorVenda||0) - somaTitulos(vendaId));
+  const restante = Math.max(0, valorDaVenda(v) - somaTitulos(vendaId));
   const n = Math.max(1, parseInt(val('pl-nx'))||1);
   const dt = val('pl-dt') || v.data || hoje();
   const it = parseInt(val('pl-int'))||30;
@@ -5216,9 +5247,9 @@ function relCarteira(){
       ${g.map(v=>{ const ts = titulosDaVenda(v.id);
         const comp = Object.entries(ts.reduce((m,t)=>{ m[t.tipoNome]=(m[t.tipoNome]||0)+t.valor; return m;},{})).map(([a,b])=>esc(a)+': '+brl0(b)).join(' · ');
         const pred = Object.entries(ts.reduce((m,t)=>{ m[t.tipoNome]=(m[t.tipoNome]||0)+t.valor; return m;},{})).sort((a,b)=>b[1]-a[1])[0];
-        linhas.push([v.chassi,v.veiculo,v.data,v.cliente,v.vendedor,(v.valorVenda||0).toFixed(2),ts.length,recebidoVenda(v.id).toFixed(2),saldoVenda(v.id).toFixed(2),nomes[k],ts.some(vencidoTitulo)?'sim':'não',pred?pred[0]:'']);
+        linhas.push([v.chassi,v.veiculo,v.data,v.cliente,v.vendedor,valorDaVenda(v).toFixed(2),ts.length,recebidoVenda(v.id).toFixed(2),saldoVenda(v.id).toFixed(2),nomes[k],ts.some(vencidoTitulo)?'sim':'não',pred?pred[0]:'']);
         return `<tr><td><b>${esc(v.chassi)}</b></td><td>${esc(v.veiculo||'—')}</td><td>${esc(v.cliente||'—')}</td>
-          <td class="num">${brl(v.valorVenda)}</td><td class="num pos">${brl(recebidoVenda(v.id))}</td>
+          <td class="num">${brl(valorDaVenda(v))}</td><td class="num pos">${brl(recebidoVenda(v.id))}</td>
           <td class="num"><b>${brl(saldoVenda(v.id))}</b></td><td style="white-space:normal;font-size:12px">${comp||'—'}</td>
           <td>${badge(statusVenda(v).k==='sem-plano'?'div':statusVenda(v).k, statusVenda(v).l)}</td></tr>`;}).join('')}
       </tbody></table>`;
@@ -5427,7 +5458,7 @@ function imprimirFicha(id){
   ${v.nf?`<span class="box"><b>NF/pedido:</b> ${esc(v.nf)}</span>`:''}</div>
   <h2>Situação</h2>
   <table><tr><th>Valor da venda</th><th>Total em títulos</th><th>Recebido</th><th>Saldo</th><th>Situação</th></tr>
-  <tr><td class="r">${brl(v.valorVenda)}</td><td class="r">${brl(total)}</td><td class="r">${brl(rec)}</td>
+  <tr><td class="r">${brl(valorDaVenda(v))}</td><td class="r">${brl(total)}</td><td class="r">${brl(rec)}</td>
   <td class="r"><b>${brl(saldo)}</b></td><td>${s.l}</td></tr></table>
   <h2>Títulos por tipo de recebimento</h2>
   <table><thead><tr><th>Vencimento</th><th>Tipo</th><th>Pagador</th><th class="r">Valor</th><th class="r">Recebido</th><th class="r">Saldo</th><th>Situação</th></tr></thead>
@@ -6407,8 +6438,14 @@ function confirmarImportFabricante(){
     if(v.natureza === 'vendaDireta'){
       const pedido = (typeof ligarPedidoAoVeiculo === 'function') ? ligarPedidoAoVeiculo(Object.assign({}, v, {chassi:v.chassi})) : null;
       const jaVendido = DB.vendas.find(x=>x.chassi===v.chassi);
+      /* O valor da venda tem de existir mesmo SEM pedido de venda direta.
+         Antes ele ficava 0 e a tela mostrava "Valor da venda R$ 0,00" com
+         saldo cheio. Ordem: pedido → valor da NF → pé da NF do carro. */
+      const valorVendaVD = pedido && +pedido.valorVenda ? +pedido.valorVenda
+        : (+v.valorNf || +v.valorNota || +v.totalNf || 0)
+          || (+v.peNF || 0);
       if(!jaVendido){
-        const valor = pedido ? (+pedido.valorVenda||0) : 0;
+        const valor = valorVendaVD;
         DB.vendas.push({id:uid(), chassi:v.chassi,
           veiculo: v.modelo,
           data: v.dataFaturamento || hoje(),
@@ -6426,6 +6463,7 @@ function confirmarImportFabricante(){
         /* venda já existia: completa com o pedido e o valor */
         if(!jaVendido.pedidoId) jaVendido.pedidoId = pedido.id;
         if(!+jaVendido.valorVenda && +pedido.valorVenda) jaVendido.valorVenda = +pedido.valorVenda;
+        if(!+jaVendido.valorVenda && valorVendaVD) jaVendido.valorVenda = valorVendaVD;
         if(!jaVendido.cliente) jaVendido.cliente = pedido.cliente;
         if(!jaVendido.vendedor) jaVendido.vendedor = pedido.vendedor;
       }
