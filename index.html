@@ -815,6 +815,7 @@
       <input id="f-estoque" type="file" accept=".json" style="display:none" onchange="importarEstoqueArquivo(this)">
     </div>
     <div class="card" id="dados-resumo"></div>
+    <div id="dados-conferencia"></div>
     <div class="bar" style="margin-top:18px">
       <button class="b sec" data-perm="dados:del" onclick="abrirLimpezaDocumentos()">🧹 Limpeza de documentos dos pedidos</button>
 
@@ -2089,7 +2090,7 @@ function formUsuario(id){
 
 /* ============================================================
    PAGAMENTO À FÁBRICA (contas a pagar do veículo)
-   Custo = pé da NF − desconto em NF + juros (só a taxa cadastrada)
+   Custo = pé da NF + desconto em NF + juros (só a taxa cadastrada)
    Juros = taxa (FDIC/Floor Plan) sobre o pé da NF, do início dos
    juros até o pagamento (ou até hoje, se ainda não pagou).
    ============================================================ */
@@ -2147,7 +2148,7 @@ function inicioJurosCond(cond, faturamento){
    JUROS FDIC / FLOOR PLAN — CONTROLADOS À PARTE
    O juro NÃO é mais somado ao custo do veículo. Ele tem conta própria,
    separada da conta do carro:
-     · custoFabrica(v)   = pé da NF − desconto em NF   (só o carro)
+     · custoFabrica(v)   = pé da NF + desconto em NF   (só o carro)
      · jurosFabrica(v)   = juro acumulado, do início até o pagamento (ou hoje)
      O pagamento à fábrica quita PRIMEIRO o carro e, o que passar disso,
      abate os juros. Assim o valor pago pode ser maior que o custo do
@@ -2156,7 +2157,7 @@ function inicioJurosCond(cond, faturamento){
    quitação é conferida pelo TOTAL (custo + juros).
    ------------------------------------------------------------------ */
 
-/* O QUE A FÁBRICA COBRA PELO VEÍCULO = pé da NF − desconto em NF.
+/* O QUE A FÁBRICA COBRA PELO VEÍCULO = pé da NF + desconto em NF.
    O BÔNUS NÃO ENTRA AQUI (regra de 01/12/2026): a bonificação não está
    incluída no valor da NF e é cobrada À PARTE, num título próprio a
    receber da fábrica. Subtraí-lo do custo fazia o veículo parecer quitado
@@ -2166,9 +2167,15 @@ function inicioJurosCond(cond, faturamento){
 function descontoNFde(v){
   return Math.abs(+(v && v.descontoNF) || 0);
 }
+/* CUSTO A PAGAR À FÁBRICA (regra do Dr. Frank, 20/12/2026)
+   O desconto em NF NÃO abate o custo: ele é um bônus relativo a outros
+   carros já vendidos, creditado nesta nota. O que se paga à fábrica é
+   o pé da NF SOMADO ao desconto em NF:
+       custoFabrica = pé da NF + desconto em NF
+   (antes estava subtraindo, e o carro aparecia mais barato do que é) */
 function custoFabrica(v){
   if(!v) return 0;
-  return (+v.peNF||0) - descontoNFde(v);
+  return (+v.peNF||0) + descontoNFde(v);
 }
 
 /* --- JURO QUE A FÁBRICA COBROU E ESTÁ REGISTRADO NO PAGAMENTO ---
@@ -2485,7 +2492,7 @@ function renderPagar(){
   el.innerHTML = avisoJurosAntigos() + `
     <div class="cards">
       <div class="kpi"><div class="l">Valor dos veículos (todos)</div><div class="v inf">${brl0(totCarro)}</div>
-        <div class="s">pé da NF − desconto · ${lista.length} carro(s) listado(s)${T?`<br>em estoque: ${brl0(T.disponiveis.custo)} (${T.disponiveis.carros}) · vendidos: ${brl0(T.vendidos.custo)} (${T.vendidos.carros})`:''}</div></div>
+        <div class="s">pé da NF + desc. NF · ${lista.length} carro(s) listado(s)${T?`<br>em estoque: ${brl0(T.disponiveis.custo)} (${T.disponiveis.carros}) · vendidos: ${brl0(T.vendidos.custo)} (${T.vendidos.carros})`:''}</div></div>
       <div class="kpi"><div class="l">Juros FDIC / Floor Plan</div><div class="v amb">${brl0(totJuros)}</div>
         <div class="s">conta separada · ${brl0(totSaldoJuros)} em aberto<br>${(()=>{
           const cf = cfgJuros();
@@ -2529,7 +2536,7 @@ function renderPagar(){
         <td>${esc(veicRotulo(v)||'—')}</td>
         <td>${c? `<span style="color:${c.cor};font-weight:700">${c.rotulo}</span>`:'<span class="hint">manual</span>'}</td>
         <td>${fmt(v.dataFaturamento||v.dataCompra)}${ini?`<div class="hint" style="margin:0">juros ${fmt(ini)}</div>`:''}</td>
-        <td class="num">${brl(v.peNF)}${(+v.descontoNF)?`<div class="hint" style="margin:0">− ${brl(descontoNFde(v))} desc.</div>`:''}${(+v.bonusFabrica)?`<div class="hint" style="margin:0">bônus ${brl(v.bonusFabrica)} à parte</div>`:''}</td>
+        <td class="num">${brl(v.peNF)}${(+v.descontoNF)?`<div class="hint" style="margin:0">+ ${brl(descontoNFde(v))} desc. NF</div>`:''}${(+v.bonusFabrica)?`<div class="hint" style="margin:0">bônus ${brl(v.bonusFabrica)} à parte</div>`:''}</td>
         <td class="num">${(()=>{
           const apurado = juroApurado(v);   /* o que a TAXA calcula */
           const o = origemJuro(v);
@@ -2682,10 +2689,10 @@ function calcCustoPreview(){
     jurosCusto: 0
   };
   const j = jurosFabrica(temp);
-  const custo = (+temp.peNF) - descontoNFde(temp) + j;
+  const custo = (+temp.peNF) + descontoNFde(temp) + j;
   const dias = temp.inicioJuros ? diasCorridos(temp.inicioJuros, temp.dataPagamentoFabrica||hoje()) : 0;
   el.innerHTML = `${cond? `<b>${c.rotulo}</b> · `:''}juros até ${temp.dataPagamentoFabrica? 'o pagamento':'"hoje"'} (${dias} dia(s)) =
-    <b>${brl(j)}</b><br>Custo total = ${brl(temp.peNF)}${+temp.descontoNF?` − ${brl(descontoNFde(temp))}`:''} + ${brl(j)} = <b style="font-size:14px">${brl(custo)}</b>`;
+    <b>${brl(j)}</b><br>Custo total = ${brl(temp.peNF)}${+temp.descontoNF?` + ${brl(descontoNFde(temp))} (desc. em NF)`:''} + ${brl(j)} juros = <b style="font-size:14px">${brl(custo)}</b>`;
 }
 
 /* ---------------- pagamentos (baixas) ---------------- */
@@ -2884,7 +2891,7 @@ function pagPreview(){
     <table class="tbl" style="margin:0 0 8px">
       <thead><tr><th>Conta</th><th class="num">Valor</th><th class="num">Já pago</th><th class="num">Em aberto</th></tr></thead>
       <tbody>
-        <tr><td><b>Veículo</b> <span class="hint">pé NF ${brl(v.peNF)}${v.descontoNF?' − desc. '+brl(descontoNFde(v)):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}</span></td>
+        <tr><td><b>Veículo</b> <span class="hint">pé NF ${brl(v.peNF)}${v.descontoNF?' + desc. NF '+brl(descontoNFde(v)):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}</span></td>
             <td class="num">${brl(carro)}</td><td class="num">${brl(Math.min(pago,carro))}</td><td class="num">${brl(faltaCarro)}</td></tr>
         <tr><td><b>Juros</b> <span class="hint">${ajustado?'ajustado (calculado '+brl(calc)+')':'calculado pelo sistema'}</span></td>
             <td class="num${ajustado?' amb':''}">${brl(juros)}</td><td class="num">${brl(pagoJuros)}</td><td class="num">${brl(faltaJuros)}</td></tr>
@@ -2964,7 +2971,7 @@ function gerirPagamentosFab(chassi){
   const corpo = `
     <div class="cards" style="margin-bottom:14px">
       <div class="kpi"><div class="l">Conta do veículo</div><div class="v" style="font-size:16px">${brl(carro)}</div>
-        <div class="s">pé NF ${brl(v.peNF)}${v.descontoNF?' − desc '+brl(descontoNFde(v)):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}<br>pago ${brl(pagoCarro)} · <b>${brl(Math.max(0,carro-pago))} em aberto</b></div></div>
+        <div class="s">pé NF ${brl(v.peNF)}${v.descontoNF?' + desc NF '+brl(descontoNFde(v)):''}${v.bonusFabrica?' · bônus '+brl(v.bonusFabrica)+' à parte':''}<br>pago ${brl(pagoCarro)} · <b>${brl(Math.max(0,carro-pago))} em aberto</b></div></div>
       <div class="kpi"><div class="l">Juros ${esc(condRot)}</div><div class="v amb" style="font-size:16px">${brl(juros)}</div>
         <div class="s">conta separada<br>pago ${brl(pagoJuros)} · <b>${brl(saldoJurosFabrica(v))} em aberto</b></div></div>
       <div class="kpi"><div class="l">Total pago</div><div class="v pos" style="font-size:16px">${brl(pago)}</div><div class="s">${ps.length} pagamento(s)</div></div>
@@ -4041,7 +4048,14 @@ function normalize(){
       const veic = DB.veiculos.find(x=>x.chassi===v.chassi) || {};
       const doCarro = +(veic.valorNf||veic.valorNota||veic.peNF||0);
       const achado = tit > 0.005 ? tit : doCarro;
-      if(achado > 0.005) v.valorVenda = Math.round(achado*100)/100;
+      if(achado > 0.005){
+        v.valorVenda = Math.round(achado*100)/100;
+        /* marca para a conferência em Dados poder avisar que o valor
+           estava zerado e foi recuperado daqui (não é um erro pendente,
+           é um dado que a versão antiga deixou em branco) */
+        v.valorVendaRecuperado = true;
+        v.valorVendaOrigem = tit > 0.005 ? 'titulos' : 'peNF';
+      }
     }
   });
 }
@@ -4286,7 +4300,7 @@ function seloQuitacao(v){
    cada baixa.
    Receita  = o que o cliente pagou (títulos) + bonificações e F&I
               efetivamente recebidos da fábrica/banco/consórcio/seguradora
-   Custo    = pé da NF − desconto em NF + juros pagos à fábrica
+   Custo    = pé da NF + desconto em NF + juros pagos à fábrica
               (o bônus NÃO abate o custo: ele é receita à parte)
    ============================================================ */
 function chassiIgualSimples(a, b){
@@ -4395,6 +4409,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
     if(f0 && typeof window[f0]==='function'){ try{ window[f0](); }catch(e){} }
   }
   if(b.dataset.v === 'fases' && typeof renderFasesVD==='function') renderFasesVD();
+  if(b.dataset.v === 'dados' && typeof conferirDadosAntigos==='function'){ try{ conferirDadosAntigos(); }catch(e){} }
   renderAll();
 });
 /* abas da tela "Diversos" (a pagar / a receber) */
@@ -4471,7 +4486,7 @@ function renderDash(){
 
   const totCustoFab = DB.veiculos.reduce((s,v)=>s+custoFabrica(v),0);
   const totPagoFab = DB.veiculos.reduce((s,v)=>s+pagoFabrica(v.chassi),0);
-  /* saldo à fábrica = CARRO (pé da NF − desconto − pago) + JUROS.
+  /* saldo à fábrica = CARRO (pé da NF + desconto − pago) + JUROS.
      Antes o Dashboard chamava de "A pagar (fábrica)" só a parte do
      carro, e a tela de Pagamento chamava de "Saldo a pagar" carro+juros:
      dois nomes para o mesmo conceito, com números diferentes. */
@@ -5826,7 +5841,7 @@ const veicDisponivel = v => !veicVendido(v) &&
    TOTAIS À FÁBRICA — UMA SÓ CONTA PARA TODAS AS TELAS
    Antes o Estoque somava só os veículos DISPONÍVEIS e usava o pé da NF
    cru, enquanto Pagar à fábrica somava TODOS os veículos pelo custo
-   (pé da NF − desconto). Dava dois números diferentes para a mesma
+   (pé da NF + desconto). Dava dois números diferentes para a mesma
    pergunta. Agora as duas telas chamam esta função e mostram o mesmo
    número com o mesmo nome.
    ============================================================ */
@@ -5969,7 +5984,7 @@ function boletosVencidos(chassi){
   return boletosDoVeic(chassi).filter(r=>!boletoPago(r) && r.vencimento && diasAte(r.vencimento) < 0);
 }
 
-/* custo = pé da NF − desconto. O juro NÃO entra no custo do veículo e
+/* custo = pé da NF + desconto em NF. O juro NÃO entra no custo e
    o BÔNUS também não (regra de 01/12/2026): o bônus não está na NF e é
    cobrado à parte, num título a receber da fábrica. */
 /* ============================================================
@@ -5985,9 +6000,15 @@ function descontoNFde(v){
 }
 /* uma conta só: cre-pagar.js define custoFabrica; aqui fica o alias
    para não haver duas versões com resultados diferentes */
+/* CUSTO A PAGAR À FÁBRICA (regra do Dr. Frank, 20/12/2026)
+   O desconto em NF NÃO abate o custo: ele é um bônus relativo a outros
+   carros já vendidos, creditado nesta nota. O que se paga à fábrica é
+   o pé da NF SOMADO ao desconto em NF:
+       custoFabrica = pé da NF + desconto em NF
+   (antes estava subtraindo, e o carro aparecia mais barato do que é) */
 function custoFabrica(v){
   if(!v) return 0;
-  return (+v.peNF||0) - descontoNFde(v);
+  return (+v.peNF||0) + descontoNFde(v);
 }
 /* saldo total do veículo com a fábrica = carro + juros.
    Carro VENDIDO não entra: ele saiu do estoque (ver noEstoque no cre-pagar) */
@@ -6193,8 +6214,8 @@ function renderEstoque(){
     const T = totaisFabrica();
     k.innerHTML = `
       <div class="kpi"><div class="l">Veículos no estoque</div><div class="v">${disp.length}</div><div class="s">disponíveis para venda</div></div>
-      <div class="kpi"><div class="l">Valor dos veículos (pé da NF − desconto)</div><div class="v inf">${brl0(T.disponiveis.custo)}</div>
-        <div class="s">pé da NF ${brl0(T.disponiveis.peNF)}${T.disponiveis.desconto>0.005?' − desc. '+brl0(T.disponiveis.desconto):''} · ${T.disponiveis.carros} carro(s)</div></div>
+      <div class="kpi"><div class="l">Valor dos veículos (pé da NF + desconto)</div><div class="v inf">${brl0(T.disponiveis.custo)}</div>
+        <div class="s">pé da NF ${brl0(T.disponiveis.peNF)}${T.disponiveis.desconto>0.005?' + desc. '+brl0(T.disponiveis.desconto):''} · ${T.disponiveis.carros} carro(s)</div></div>
       <div class="kpi"><div class="l">Juros na fábrica</div><div class="v amb">${brl0(T.disponiveis.juros)}</div>
         <div class="s">só a taxa cadastrada (FDIC / Floor Plan)</div></div>
       <div class="kpi"><div class="l">Estoque</div><div class="v">${disp.filter(v=>natDe(v)==='estoque').length}</div><div class="s">Rede</div></div>
@@ -6730,7 +6751,7 @@ function renderDashDef(){
   const kk = document.getElementById('dashd-kpis'); if(!kk) return;
   const disp = DB.veiculos.filter(veicDisponivel);
   const vendidos = DB.veiculos.filter(v=>veicVendido(v));
-  /* mesma conta das outras telas: pé da NF − desconto, e o saldo à
+  /* mesma conta das outras telas: pé da NF + desconto, e o saldo à
      fábrica separado em CARRO e JUROS (antes misturava no mesmo KPI) */
   const T = totaisFabrica();
   const valorEstoque = T.disponiveis.custo;
@@ -6750,7 +6771,7 @@ function renderDashDef(){
     <div class="kpi"><div class="l">Total estoque (pé da NF)</div><div class="v inf">${brl0(peEstoque)}</div>
       <div class="s">${disp.length} veículo(s) · desconto ${brl0(T.disponiveis.desconto)} → custo ${brl0(custoEstoque)}</div></div>
     <div class="kpi"><div class="l">Estoque a pagar à fábrica</div><div class="v amb">${brl0(saldoCarrosFabricaTotal())}</div>
-      <div class="s">carro (pé da NF − desconto − pago)<br>+ juros ${brl0(saldoJurosTotal())}</div></div>
+      <div class="s">carro (pé da NF + desc. − pago)<br>+ juros ${brl0(saldoJurosTotal())}</div></div>
     <div class="kpi"><div class="l">Vencido à fábrica</div><div class="v neg">${brl0(vencFab)}</div><div class="s">${DB.veiculos.filter(v=>atrasoFabrica(v)>0).length} boleto(s) em atraso</div></div>
     <div class="kpi"><div class="l">Vendido e não pago à fábrica</div><div class="v amb">${brl0(fabVendido)}</div><div class="s">${vendidos.filter(v=>saldoFabrica(v)>0.005).length} carro(s) vendidos com saldo</div></div>
     <div class="kpi"><div class="l">Falta receber (vendidos)</div><div class="v inf">${brl0(aReceber)}</div><div class="s">${vendidosEmAberto.length} venda(s) em aberto</div></div>
@@ -9782,7 +9803,7 @@ function bonusPreview(){
   const custo = custoFabrica(v);
   const bonus = +v.bonusFabrica || 0;
   el.innerHTML = `Veículo <b>${esc(veicRotulo(v)||'')}</b> · pé da NF <b>${brl(v.peNF)}</b>` +
-    ((+v.descontoNF||0) ? ` − desc. ${brl(Math.abs(+v.descontoNF||0))}` : '') +
+    ((+v.descontoNF||0) ? ` + desc. NF ${brl(Math.abs(+v.descontoNF||0))}` : '') +
     ` = custo à fábrica <b>${brl(custo)}</b>.
     ${bonus > 0.005 ? `<br><span class="amb">Bônus do veículo: ${brl(bonus)} — cobrado à parte, NÃO abate este custo.</span>` : ''}
     <br>Cobrando de <b>${esc(o.l)}</b> como <b>${esc(o.cat)}</b>.`;
@@ -10197,6 +10218,188 @@ function excluirBanco(id){
   DB.bancos = DB.bancos.filter(x=>x.id!==id);
   save(); logAcao('Excluiu banco','cadastros', b.nome);
   renderAbaCadastroAtiva(); renderAll();
+}
+
+/* ============================================================
+   CONFERÊNCIA DOS DADOS ANTIGOS (regra do Dr. Frank, 20/12/2026)
+   ------------------------------------------------------------
+   Versões anteriores gravaram algumas coisas de um jeito que hoje
+   não vale mais. Em vez de sair corrigindo por baixo do pano, esta
+   conferência MOSTRA o que está fora do padrão, carro por carro,
+   para ele decidir. Nada é alterado sem um clique explícito.
+
+   O que é verificado:
+   1) DESCONTO EM NF NEGATIVO — versão antiga aceitava; o certo é
+      positivo, porque o desconto SOMA ao pé da NF.
+   2) JURO MANUAL / CONGELADO — desde 18/12 só a taxa cadastrada
+      produz juro; valores antigos gravados ficaram para trás.
+   3) QUITAÇÃO ANTIGA COM TOTAL ERRADO — `quitacaoFabrica.totalDevido`
+      gravado quando a regra era "pé − desconto". O número fica no
+      histórico com o valor errado.
+   4) VENDA SEM VALOR — venda direta importada sem pedido nasceu com
+      valorVenda 0 (já recuperado na leitura; aqui confirma).
+   5) VENDA SEM FICHA DE VEÍCULO — não consegue apurar fábrica.
+   ============================================================ */
+function conferirDadosAntigos(){
+  const achados = [];
+  const cfgs = (typeof cfgJuros==='function') ? cfgJuros() : {};
+  const taxaZero = !(+(cfgs.fdic||{}).pct) && !(+(cfgs.floorPlan||{}).pct);
+
+  (DB.veiculos||[]).forEach(v=>{
+    const ch = v.chassi || '(sem chassi)';
+
+    /* 1) desconto negativo */
+    if((+v.descontoNF||0) < 0){
+      achados.push({
+        grupo:'Desconto em NF negativo', chassi:ch, veiculo:veicRotulo(v),
+        o_que:'Desconto gravado como '+brl(v.descontoNF)+' (negativo)',
+        porque:'O desconto SOMA ao pé da NF. Negativo ele diminui o custo a pagar.',
+        conserto:'formVeiculo', rotulo:'Corrigir no cadastro'
+      });
+    }
+
+    /* 2) juro manual / congelado */
+    if((+v.jurosCusto||0) > 0.005 || (v.jurosCongelado!=null && +v.jurosCongelado > 0.005) || (+v.jurosAjuste||0) > 0.005){
+      achados.push({
+        grupo:'Juro antigo gravado no carro', chassi:ch, veiculo:veicRotulo(v),
+        o_que:'juro manual '+brl(v.jurosCusto||0)+
+              (v.jurosCongelado!=null?' · congelado '+brl(v.jurosCongelado||0):'')+
+              ((+v.jurosAjuste||0)?' · ajuste '+brl(v.jurosAjuste):''),
+        porque:'Desde 18/12 só a taxa cadastrada em Cadastros produz juro. Esses valores não entram mais em conta — mas ficam guardados e confundem quem confere.',
+        conserto:'limparJurosVeiculo', rotulo:'Limpar os juros antigos'
+      });
+    }
+
+    /* 3) quitação antiga com total errado */
+    const q = v.quitacaoFabrica;
+    if(q && Math.abs(+q.totalDevido||0) > 0.005){
+      const correto = (typeof custoFabrica==='function') ? custoFabrica(v) + (+q.juros||0) : null;
+      if(correto != null && Math.abs((+q.totalDevido||0) - correto) > 0.01){
+        achados.push({
+          grupo:'Quitação antiga com total errado', chassi:ch, veiculo:veicRotulo(v),
+          o_que:'quitado em '+fmt(q.data)+' com total '+brl(q.totalDevido)+' (o certo seria '+brl(correto)+')',
+          porque:'A quitação foi gravada quando o desconto em NF era subtraído do pé da NF.',
+          conserto:'corrigirQuitacao', rotulo:'Acertar o histórico', extra:correto
+        });
+      }
+    }
+  });
+
+  (DB.vendas||[]).forEach(vd=>{
+    /* 4) venda que veio SEM valor das versões antigas */
+    if(vd.valorVendaRecuperado){
+      achados.push({
+        grupo:'Venda que estava sem valor (já recuperada)', chassi:vd.chassi||'—', veiculo:vd.veiculo||'',
+        o_que:'estava R$ 0,00 · valor recuperado: '+brl(vd.valorVenda)+
+               ' ('+(vd.valorVendaOrigem==='peNF'?'pé da NF do carro':'soma dos títulos')+')',
+        porque:'Venda direta importada da fábrica sem pedido registrado antes do faturamento. O valor já está correto na tela; isto é só para você saber que foi recuperado.',
+        conserto:null, rotulo:'—'
+      });
+    }
+    /* 5) venda sem ficha de veículo */
+    if(!(DB.veiculos||[]).some(x=>(typeof chassiIgualSimples==='function') ? chassiIgualSimples(x.chassi, vd.chassi) : x.chassi===vd.chassi)){
+      achados.push({
+        grupo:'Venda sem ficha do veículo', chassi:vd.chassi||'—', veiculo:vd.veiculo||'',
+        o_que:'não existe o veículo no estoque com este chassi',
+        porque:'Sem a ficha não dá para apurar o custo à fábrica nem a quitação.',
+        conserto:null, rotulo:'—'
+      });
+    }
+  });
+
+  /* ---------- desenho ---------- */
+  const el = document.getElementById('dados-conferencia'); if(!el) return;
+  const porGrupo = {};
+  achados.forEach(a=>{ (porGrupo[a.grupo] = porGrupo[a.grupo]||[]).push(a); });
+
+  el.innerHTML = `
+    <div class="card" style="margin-top:18px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div>
+          <b style="font-size:14px">Conferência dos dados antigos</b>
+          <div class="hint" style="margin:2px 0 0">
+            O que versões anteriores gravaram fora do padrão de hoje. Nada é alterado sem o seu clique.
+          </div>
+        </div>
+        <span class="tag ${achados.length?'t-parcial':'t-quitado'}">${achados.length} ponto(s)</span>
+      </div>
+      ${!achados.length ? '<div class="empty" style="padding:16px;margin-top:10px">Tudo em ordem — nenhum dado antigo fora do padrão.</div>' :
+        Object.entries(porGrupo).map(([g, itens])=>`
+          <div class="sect" style="margin-top:14px">${esc(g)} <span class="hint">(${itens.length})</span></div>
+          <div class="tblwrap"><table class="tbl">
+            <thead><tr><th>Chassi</th><th>Veículo</th><th>O que está gravado</th><th>Por que está errado</th><th></th></tr></thead>
+            <tbody>${itens.map(a=>`<tr>
+              <td><b>${esc(a.chassi)}</b></td>
+              <td>${esc(a.veiculo||'—')}</td>
+              <td>${esc(a.o_que)}</td>
+              <td class="hint" style="margin:0">${esc(a.porque)}</td>
+              <td style="white-space:nowrap">${
+                a.conserto ? `<button class="b sm sec" onclick="consertarDadoAntigo('${a.conserto}','${esc(a.chassi)}',${a.vendaId?`'${a.vendaId}'`:'null'},${a.extra!=null?a.extra:'null'})">${esc(a.rotulo)}</button>` : '<span class="hint">—</span>'
+              }</td></tr>`).join('')}</tbody>
+          </table></div>`).join('')}
+      <div class="hint" style="margin-top:10px">
+        O <b>desconto em NF</b> é bônus de outros carros já vendidos, creditado nesta nota — por isso ele
+        <b>soma</b> ao pé da NF para dar o custo a pagar à fábrica.
+      </div>
+    </div>`;
+}
+
+/* ---------- consertos, um clique cada ---------- */
+function consertarDadoAntigo(qual, chassi, vendaId, extra){
+  if(!precisaPermissao('dados','edit')) return;
+  const v = (DB.veiculos||[]).find(x=>x.chassi===chassi);
+
+  if(qual === 'formVeiculo'){
+    if(typeof formVeiculo==='function') return formVeiculo(chassi);
+    return;
+  }
+
+  if(qual === 'limparJurosVeiculo'){
+    if(!v) return;
+    if(!confirm('Limpar os juros antigos do carro '+chassi+'?\n\n'+
+      'juro manual: '+brl(v.jurosCusto||0)+'\n'+
+      'juro congelado: '+brl(v.jurosCongelado||0)+'\n'+
+      'ajuste: '+brl(v.jurosAjuste||0)+'\n\n'+
+      'O carro, a venda e os pagamentos NÃO são alterados. O valor vai para o histórico.')) return;
+    v.jurosHistorico = v.jurosHistorico || [];
+    v.jurosHistorico.push({quando:new Date().toISOString(), de:'conferencia',
+      jurosCusto:v.jurosCusto||0, jurosCongelado:v.jurosCongelado||0, jurosAjuste:v.jurosAjuste||0});
+    v.jurosCusto = 0; v.jurosCongelado = null;
+    v.jurosAjuste = 0; v.jurosAjusteEm = ''; v.jurosAjusteMotivo = '';
+    save(); try{ logAcao('Limpou juros antigos','veiculos', chassi); }catch(e){}
+    renderAll(); conferirDadosAntigos();
+    alert('Juros antigos limpos. O valor que estava gravado ficou no histórico do carro.');
+    return;
+  }
+
+  if(qual === 'corrigirQuitacao'){
+    if(!v || !v.quitacaoFabrica) return;
+    const certo = +extra;
+    if(!confirm('Acertar o histórico da quitação?\n\n'+
+      'Chassi: '+chassi+'\n'+
+      'Total gravado: '+brl(v.quitacaoFabrica.totalDevido)+'\n'+
+      'Total correto (pé da NF + desconto + juros): '+brl(certo)+'\n\n'+
+      'O saldo do carro NÃO muda (ele já está quitado) — só o registro histórico fica certo.')) return;
+    v.quitacaoFabrica.totalDevidoAnterior = v.quitacaoFabrica.totalDevido;
+    v.quitacaoFabrica.totalDevido = certo;
+    v.quitacaoFabrica.conferidoEm = new Date().toISOString();
+    save(); try{ logAcao('Acertou total da quitação','veiculos', chassi+' · '+brl(certo)); }catch(e){}
+    renderAll(); conferirDadosAntigos();
+    alert('Histórico da quitação acertado.');
+    return;
+  }
+
+  if(qual === 'gravarValorVenda'){
+    const vd = (DB.vendas||[]).find(x=>x.id===vendaId);
+    if(!vd) return;
+    if(!confirm('Gravar o valor da venda?\n\nChassi: '+chassi+'\nValor: '+brl(extra)+'\n\n'+
+      'O valor passa a ficar gravado na venda (hoje ele é lido dos títulos).')) return;
+    vd.valorVenda = +extra;
+    save(); try{ logAcao('Gravou valor da venda','vendas', chassi+' · '+brl(extra)); }catch(e){}
+    renderAll(); conferirDadosAntigos();
+    alert('Valor da venda gravado.');
+    return;
+  }
 }
 
 /* ============================================================
