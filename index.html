@@ -2778,18 +2778,35 @@ function formPagamento(chassi){
     let ehQuitacao = !!(caixaQuita && caixaQuita.checked);
     if(ehQuitacao){
       const acum = pagoFabricaFabricaConta(ch) + valor;
-      const cobreCarro = acum >= custoFabrica(v) - 0.005;
-      if(!cobreCarro){
-        if(!confirm('O total pago (' + brl(acum) + ') ainda não alcança o pé da NF (' +
-            brl(custoFabrica(v)) + ').\n\nQuitação só é aceita quando o valor pago é igual ou maior ' +
-            'que o pé da NF.\n\nSalvar como pagamento PARCIAL?')) return;
-        ehQuitacao = false;
+      const devido = custoFabrica(v) + calcJ;
+      const faltara = Math.max(0, devido - acum);
+      /* Quitação com o valor MENOR que o devido = a fábrica deu desconto.
+         Isso é permitido (era o que faltava), mas precisa da confirmação
+         de quem está lançando, porque zera a conta do carro. */
+      if(faltara > 0.005){
+        const ok2 = confirm(
+          'A fábrica fechou o veículo POR MENOS?\n\n' +
+          'Total devido à fábrica: ' + brl(devido) + '\n' +
+          'Total pago (com este lançamento): ' + brl(acum) + '\n' +
+          'Diferença: ' + brl(faltara) + '\n\n' +
+          'Confirmando, esta diferença fica registrada como DESCONTO DA FÁBRICA ' +
+          'e o veículo fica QUITADO com a fábrica.\n\n' +
+          'O carro, os pagamentos e o histórico não são apagados.'
+        );
+        if(!ok2){
+          if(!confirm('Sem a quitação, este lançamento é salvo como pagamento PARCIAL e ' +
+              brl(faltara) + ' continuam em aberto.\n\nSalvar como parcial?')) return;
+          ehQuitacao = false;
+        }
       }
     }
     if(ehQuitacao){
       novoPag.quitacao = true;
       novoPag.jurosQuitacao = Math.round(jInformado*100)/100;
     }
+    /* guarda o acumulado ANTES de empurrar: depois do push a lista já
+       contém este pagamento e somar de novo contava o valor duas vezes */
+    const pagoAntes = pagoFabricaFabricaConta(ch);
     DB.pagamentosFabrica.push(novoPag);
 
     if(ehQuitacao){
@@ -2802,18 +2819,28 @@ function formPagamento(chassi){
       /* o juro para de correr na data do pagamento (dataPagamentoFabrica).
          NÃO congelamos mais o valor: quem manda é a taxa cadastrada. */
       v.dataPagamentoFabrica = dataQ;
+      /* DESCONTO DA FÁBRICA = o que ela deixou de cobrar.
+         Calculado ANTES de marcar a data de pagamento, porque com a data
+         o juro apurado passa a ser outro. Ex.: carro de 119.435,49 pago
+         com 91.435,49 → desconto 28.000,00. */
+      const totalDevidoQ = +(custoFabrica(v) + calcJ).toFixed(2);
+      const pagoTotalQ   = +(pagoAntes + valor).toFixed(2);
+      const descontoFab  = Math.max(0, +(totalDevidoQ - pagoTotalQ).toFixed(2));
       v.quitacaoFabrica = {
         data: dataQ,
         juros: jq,
         jurosCalculado: Math.round(calcJ*100)/100,
-        desconto: Math.max(0, +( (custoFabrica(v) + calcJ) - (pagoFabricaFabricaConta(ch) + valor) ).toFixed(2)),
+        desconto: descontoFab,
+        descontoFabrica: descontoFab,
         pagamentoId: novoPag.id,
         valorPago: valor,
-        totalDevido: +(custoFabrica(v) + jq).toFixed(2),
+        pagoTotal: pagoTotalQ,
+        totalDevido: totalDevidoQ,
         por: novoPag.criadoPor,
         em: new Date().toISOString(),
-        motivo: novoPag.jurosMotivo || ''
+        motivo: novoPag.jurosMotivo || (descontoFab > 0.005 ? 'desconto da fábrica' : '')
       };
+      novoPag.descontoFabrica = descontoFab;
       logAcao('Quitação à fábrica', 'veiculos',
         ch + ' · juro real ' + brl(jq) + ' (calculado ' + brl(calcJ) + ')' +
         (v.quitacaoFabrica.desconto > 0.005 ? ' · desconto ' + brl(v.quitacaoFabrica.desconto) : '') +
@@ -2911,9 +2938,16 @@ function pagPreview(){
   const box = document.getElementById('m-pquita-box');
   if(box){
     const acumulado = pago + valor;                       // já pago + este
-    const cobreCarro = acumulado >= carro - 0.005;        // alcança o pé da NF
-    const cobreTudo  = acumulado >= total - 0.005;        // alcança NF + juros
-    const pedirQuitacao = valor > 0.005 && cobreCarro;
+    const cobreCarro = acumulado >= carro - 0.005;        // alcança a conta do carro
+    const cobreTudo  = acumulado >= total - 0.005;        // alcança carro + juros
+    /* A CAIXA APARECE SEMPRE QUE HOUVER PAGAMENTO (regra 20/12/2026).
+       Antes ela só aparecia alcançando a conta do carro, e a fábrica que
+       fecha o veículo POR MENOS (dando desconto) ficava sem como ser
+       quitada — o carro continuava "em aberto" para sempre. Agora o
+       usuário pode declarar a quitação e o que faltar fica registrado
+       como desconto da fábrica, com o nome de quem autorizou. */
+    const pedirQuitacao = valor > 0.005;
+    const faltaParaTotal = Math.max(0, total - acumulado);
 
     if(pedirQuitacao){
       const faltaDepois = Math.max(0, total - acumulado);
@@ -2926,17 +2960,20 @@ function pagPreview(){
                color:${jaMarq?'#6ee795':'#f7c86a'}">
             ${jaMarq ? '✔ MARCADO COMO QUITAÇÃO'
               : (cobreTudo ? '✔ O valor cobre a NF + juros — confirmar quitação'
-                           : '⚠ Este valor cobre o pé da NF, mas não a NF + juros — é quitação?')}
+                           : (cobreCarro
+                               ? '⚠ Cobre a conta do carro, mas não os juros — é quitação?'
+                               : '⚠ A fábrica fechou o veículo POR MENOS? Marque a quitação com desconto'))}
           </div>
           <div class="hint" style="margin:0 0 10px">
             Pé da NF: <b>${brl(carro)}</b> · juros calculados: <b>${brl(juros)}</b> ·
             total: <b>${brl(total)}</b><br>
             Este pagamento: <b>${brl(valor)}</b> · já pago antes: <b>${brl(pago)}</b><br>
             ${cobreTudo
-              ? `O valor pago alcança o total (NF + juros), então a conta fecha.
+              ? `O valor pago alcança o total (conta do carro + juros), então a conta fecha.
                  Confirmando, o veículo fica <b>quitado com a fábrica</b> e o juro de <b>${brl(juros)}</b> fica registrado.`
-              : `<span style="color:#f7c86a">Pagando, ficam <b>${brl(faltaDepois)}</b> de juros em aberto.</span>
-                 Se a fábrica fechou o veículo por esse valor, confirme abaixo.`}
+              : `<span style="color:#f7c86a">O valor pago deixa <b>${brl(faltaParaTotal)}</b> em aberto.</span>
+                 Se a fábrica fechou o veículo por esse valor (desconto dela), confirme abaixo:
+                 a diferença fica registrada como <b>desconto da fábrica</b>, com o seu nome.`}
           </div>
           <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer">
             <input type="checkbox" id="m-pquita" onchange="marcarQuitacao(this.checked)" ${(jaMarq||PAG_QUITA_MARCADA)?'checked':''}
@@ -2952,7 +2989,7 @@ function pagPreview(){
           <div class="hint" style="margin:8px 0 0">
             ${cobreTudo
               ? `Se não marcar, o pagamento é registrado normalmente e o veículo também fica quitado (a conta fecha sozinha).`
-              : `Se não marcar, o pagamento é <b>parcial</b> e os ${brl(faltaDepois)} de juros continuam em aberto.`}
+              : `Se <b>não</b> marcar, o pagamento é <b>parcial</b> e os ${brl(faltaParaTotal)} continuam em aberto.`}
           </div>
         </div>`;
     } else {
