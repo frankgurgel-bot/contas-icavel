@@ -506,7 +506,7 @@
         <option value="aberto">Em aberto</option>
         <option value="div">Com divergência</option>
       </select>
-      <select id="f-tipo-v" onchange="renderVendas()"><option value="">Todos os tipos</option></select>
+      <select id="f-tipo-v" onchange="renderVendas()"><option value="">Todas as formas</option></select>
       <button class="b sec" data-perm="vendas:ver" onclick="exportarVendas()">📤 CSV</button>
       <button class="b sec" onclick="window.print()">🖨 PDF</button>
     </div>
@@ -526,7 +526,7 @@
         <option value="recebido">Recebidos</option>
         <option value="">Todos</option>
       </select>
-      <select id="f-tipo-t" onchange="renderTitulos()"><option value="">Todos os tipos</option></select>
+      <select id="f-tipo-t" onchange="renderTitulos()"><option value="">Todas as formas</option></select>
       <button class="b sec" data-perm="titulos:ver" onclick="exportarTitulos()">📤 CSV</button>
       <button class="b sec" onclick="window.print()">🖨 PDF</button>
     </div>
@@ -682,6 +682,9 @@
     (aluguel, peças, combustível, salários…). Os tipos aparecem em todos os lançamentos e relatórios. Pagadores são bancos, financeiras, fábrica e clientes que efetivamente pagam.</p>
     <div class="ctabs">
       <button data-c="todos" class="on">📋 Todos os itens</button>
+      <button data-c="cond-compra">🚚 Condições de compra</button>
+      <button data-c="formas-receb">💵 Formas de recebimento</button>
+      <button data-c="bancos">🏦 Bancos</button>
       <button data-c="tipos-receber">🏷 Tipos a receber</button>
       <button data-c="tipos-pagar">🏷 Tipos a pagar</button>
       <button data-c="pagadores">🏦 Pagadores / Financeiras</button>
@@ -697,6 +700,9 @@
         <input id="f-busca-geral" placeholder="Buscar em todos os cadastros…" oninput="renderTodosItens()" style="flex:1;min-width:200px">
         <select id="f-grupo-geral" onchange="renderTodosItens()">
           <option value="">Todos os cadastros</option>
+          <option value="cond-compra">Condições de compra</option>
+          <option value="formas-receb">Formas de recebimento</option>
+          <option value="bancos">Bancos</option>
           <option value="tipos-receber">Tipos a receber</option>
           <option value="tipos-pagar">Tipos a pagar</option>
           <option value="fornecedores">Fornecedores</option>
@@ -708,6 +714,18 @@
       <div id="tbl-todos"></div>
     </div>
 
+    <div class="ctab" id="c-cond-compra">
+      <div class="bar"><button class="b" data-perm="cadastros:edit" onclick="formCondCompra()">＋ Nova condição de compra</button></div>
+      <div id="tbl-cond-compra"></div>
+    </div>
+    <div class="ctab" id="c-formas-receb">
+      <div class="bar"><button class="b" data-perm="cadastros:edit" onclick="formFormaReceb()">＋ Nova forma de recebimento</button></div>
+      <div id="tbl-formas-receb"></div>
+    </div>
+    <div class="ctab" id="c-bancos">
+      <div class="bar"><button class="b" data-perm="cadastros:edit" onclick="formBanco()">＋ Novo banco</button></div>
+      <div id="tbl-bancos"></div>
+    </div>
     <div class="ctab" id="c-tipos-receber">
       <div class="bar"><button class="b" data-perm="cadastros:edit" onclick="formTipoReceber()">＋ Novo tipo a receber</button></div>
       <div id="tbl-tipos-receber"></div>
@@ -2047,11 +2065,23 @@ function formUsuario(id){
    juros até o pagamento (ou até hoje, se ainda não pagou).
    ============================================================ */
 
-const COND_PAG = {
-  fdic:      {rotulo:'FDIC',       tipo:'fdic',      dias:1,   cor:'#a78bfa'},
-  floorPlan: {rotulo:'Floor Plan', tipo:'floorPlan', dias:30,  cor:'#3b82f6'},
-  avista:    {rotulo:'À vista',    tipo:'',          dias:null,cor:'#22c55e'}
-};
+/* COND_PAG é montado A PARTIR de Cadastros → Condições de compra.
+   Assim, se o usuário criar "Banco X" sem juros ou mudar o prazo do
+   Floor Plan, tudo (ficha do carro, pagamento à fábrica, juros,
+   relatórios) acompanha sem tocar no código. */
+function condPagMapa(){
+  const m = {};
+  (DB.condicoesCompra||[]).forEach(c=>{
+    m[c.id] = {rotulo:c.nome, tipo:c.juros||'', dias:(c.dias!=null?c.dias:null), cor:c.cor||'#64748b'};
+  });
+  /* compatibilidade: carros gravados com a chave antiga */
+  if(!m.fdic)      m.fdic      = {rotulo:'FDIC',       tipo:'fdic',      dias:1,   cor:'#8b5cf6'};
+  if(!m.floorPlan) m.floorPlan = {rotulo:'Floor Plan', tipo:'floorPlan', dias:30,  cor:'#3b82f6'};
+  if(!m.avista)    m.avista    = {rotulo:'À vista',    tipo:'',          dias:null,cor:'#22c55e'};
+  return m;
+}
+/* leitura por chave — mantém `COND_PAG[x]` funcionando em todo o arquivo */
+const COND_PAG = new Proxy({}, { get:(_,k)=> (typeof k==='string' ? condPagMapa()[k] : undefined) });
 
 function cfgJuros(){
   DB.juros = DB.juros || {};
@@ -2424,16 +2454,40 @@ function renderPagar(){
         <td>${c? `<span style="color:${c.cor};font-weight:700">${c.rotulo}</span>`:'<span class="hint">manual</span>'}</td>
         <td>${fmt(v.dataFaturamento||v.dataCompra)}${ini?`<div class="hint" style="margin:0">juros ${fmt(ini)}</div>`:''}</td>
         <td class="num">${brl(v.peNF)}${(+v.descontoNF)?`<div class="hint" style="margin:0">− ${brl(descontoNFde(v))} desc.</div>`:''}${(+v.bonusFabrica)?`<div class="hint" style="margin:0">bônus ${brl(v.bonusFabrica)} à parte</div>`:''}</td>
-        <td class="num">${brl(jurosFabrica(v))}${saldoJurosFabrica(v)>0.005&&pagoFabrica(v.chassi)>0.005?`<div class="hint amb" style="margin:0">falta ${brl(saldoJurosFabrica(v))}</div>`:''}</td>
+        <td class="num">${(()=>{
+          const apurado = jurosFabrica(v);
+          const o = origemJuro(v);
+          /* quando a taxa está zerada em Cadastros o cálculo é R$ 0, mas o
+             juro que a fábrica COBROU e foi lançado no pagamento continua
+             valendo como histórico — precisa aparecer, senão parece que o
+             lançamento se perdeu. */
+          const registraram = (DB.pagamentosFabrica||[])
+            .filter(p=>p.chassi===v.chassi && +p.jurosInformado > 0.005)
+            .reduce((m,p)=>Math.max(m, +p.jurosInformado||0), 0);
+          const soHistorico = apurado <= 0.005 && registraram > 0.005;
+          const mostrado = soHistorico ? registraram : apurado;
+          return `${brl(mostrado)}${soHistorico
+              ? '<div class="hint" style="margin:0">cobrado e pago<br>(taxa zerada hoje)</div>'
+              : (saldoJurosFabrica(v)>0.005&&pagoFabrica(v.chassi)>0.005?`<div class="hint amb" style="margin:0">falta ${brl(saldoJurosFabrica(v))}</div>`:'')}`;
+        })()}</td>
         <td><div class="hint" style="margin:0;line-height:1.35">${(()=>{
           const o = origemJuro(v);
+          const registraram = (DB.pagamentosFabrica||[])
+            .filter(p=>p.chassi===v.chassi && +p.jurosInformado > 0.005)
+            .reduce((m,p)=>Math.max(m, +p.jurosInformado||0), 0);
+          /* a coluna tem de explicar o número que está na coluna Juros */
+          if(o.valor <= 0.005 && registraram > 0.005)
+            return `<span class="pos">juro cobrado e pago<br>na quitação</span><span>${o.taxa?'<br>'+esc(o.taxa):''}</span>`;
           const cor = /zerada|sem data|sem juros/.test(o.origem) ? 'pos' : (/à mão/.test(o.origem)?'amb':'');
           return `<span class="${cor}">${esc(o.origem)}</span>${o.taxa?`<br>${esc(o.taxa)}`:''}`;
         })()}</div></td>
         <td class="num"><b>${brl(custoFabrica(v))}</b><div class="hint" style="margin:0">total ${brl(totalFabrica(v))}</div></td>
         <td class="num">
           <span class="pos">${brl(pagoFabrica(v.chassi))}</span>
-          <div class="${saldoFabrica(v)>0.005?'amb':'pos'}" style="margin:0"><b>${brl(saldoFabrica(v))}</b> em aberto</div>${
+          <div class="${saldoFabrica(v)>0.005?'amb':'pos'}" style="margin:0">${
+            saldoFabrica(v)>0.005
+              ? '<b>'+brl(saldoFabrica(v))+'</b> em aberto'
+              : '✔ quitado'}</div>${
           (DB.pagamentosFabrica||[]).some(p=>p.chassi===v.chassi && estaPendente(p))
             ? '<div class="hint amb" style="margin:0">+'+brl(pagoFabricaBruto(v.chassi)-pagoFabrica(v.chassi))+' aguard. conciliação</div>' : ''}</td>
         <td style="min-width:132px">${(()=>{ const pz = prazoVeiculo(v);
@@ -2446,6 +2500,14 @@ function renderPagar(){
           else if(pz.vencido) quando = 'passou ' + (-pz.dias) + 'd';
           else if(pz.dias === 0) quando = 'último dia';
           else quando = 'faltam ' + pz.dias + 'd';
+          /* Nesta tela a pergunta é o pagamento à FÁBRICA. Se o carro já foi
+             vendido E quitado com a fábrica, o prazo da fábrica acabou: a
+             cobrança que resta é do cliente, que mora em Carros vendidos.
+             Antes aparecia "faltam 3d / limite 11/01" num carro já quitado,
+             o que fazia parecer que havia conta em aberto aqui. */
+          const soVenda = `<span class="tag ${tag}">vend. ${ddmm(pz.venda.data)}</span>
+            <div class="hint" style="margin:0;white-space:normal">fábrica paga<br>cobrança em Carros vendidos</div>`;
+          if(pago) return soVenda;
           return `<span class="tag ${tag}">vend. ${ddmm(pz.venda.data)}</span>
             <div class="hint ${pz.vencido?'neg':''}" style="margin:0;white-space:normal">${quando}<br>limite ${ddmm(pz.limite)}</div>`;
         })()}</td>
@@ -3762,13 +3824,16 @@ const SEED_PAGADORES = [
 ].map((nome,i)=>({id:'p-'+(i+1), nome, tipo: i===0?'Cliente':(i>=9?'Fábrica':'Financeira')}));
 
 function normalize(){
-  ['vendas','titulos','recebimentos','veiculos','tipos','pagadores','clientes','vendedores','usuarios','log','pagamentosFabrica','concLog','pedidos','recebimentosPedido','despesasDiversas','pagamentosDiversos','receitasDiversas','recebimentosDiversos','tiposPagar','fornecedores','dveArquivos'].forEach(k=>{ if(!Array.isArray(DB[k])) DB[k]=[]; });
+  ['vendas','titulos','recebimentos','veiculos','tipos','pagadores','clientes','vendedores','usuarios','log','pagamentosFabrica','concLog','pedidos','recebimentosPedido','despesasDiversas','pagamentosDiversos','receitasDiversas','recebimentosDiversos','tiposPagar','fornecedores','dveArquivos','condicoesCompra','formasReceb','bancos'].forEach(k=>{ if(!Array.isArray(DB[k])) DB[k]=[]; });
+  if(typeof garantirOpcoes === 'function') garantirOpcoes();
   if(!DB.tipos.length) DB.tipos = SEED_TIPOS.map(x=>({...x}));
   if(typeof aplicarSeedTiposPagar === 'function') aplicarSeedTiposPagar();
   if(!DB.pagadores.length) DB.pagadores = SEED_PAGADORES.map(x=>({...x}));
   DB.titulos.forEach(t=>{
     t.valor = +t.valor || 0;
     if(!t.tipoNome) t.tipoNome = (DB.tipos.find(x=>x.id===t.tipoId)||{}).nome || 'Outro';
+    /* títulos novos guardam a forma de recebimento; os antigos caem no tipo */
+    if(!t.formaNome) t.formaNome = t.tipoNome || 'Outro';
     if(!t.vencimento) t.vencimento = t.emissao || hoje();
   });
   DB.recebimentos.forEach(r=>{ r.valor = +r.valor || 0; });
@@ -3796,6 +3861,7 @@ function renderAbaCadastroAtiva(){
   const ativa = document.querySelector('.ctabs button[data-c].on');
   if(!ativa) return;
   const R = {'todos':'renderTodosItens','tipos-receber':'renderTiposReceber','tipos-pagar':'renderTiposPagar',
+    'cond-compra':'renderCondicoesCompra','formas-receb':'renderFormasReceb','bancos':'renderBancos',
     'fornecedores':'renderFornecedores','pagadores':'renderPagadores','clientes':'renderClientes',
     'vendedores':'renderVendedores','juros':'renderJuros','prazo':'renderPrazoFab'};
   const f = R[ativa.dataset.c];
@@ -4088,6 +4154,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   if(typeof renderTodosItens==='function') renderTodosItens();
     const ativa = document.querySelector('.ctabs button[data-c].on');
     const R0 = {'todos':'renderTodosItens','tipos-receber':'renderTiposReceber','tipos-pagar':'renderTiposPagar',
+      'cond-compra':'renderCondicoesCompra','formas-receb':'renderFormasReceb','bancos':'renderBancos',
       'fornecedores':'renderFornecedores','pagadores':'renderPagadores','clientes':'renderClientes',
       'vendedores':'renderVendedores','juros':'renderJuros','prazo':'renderPrazoFab'};
     const f0 = ativa ? R0[ativa.dataset.c] : null;
@@ -4113,6 +4180,9 @@ document.querySelectorAll('.ctabs button').forEach(b=>{
       if(alvo) alvo.classList.add('on');
       /* cada aba monta a sua tabela ao abrir */
       const R = {
+        'cond-compra':   'renderCondicoesCompra',
+        'formas-receb':  'renderFormasReceb',
+        'bancos':        'renderBancos',
         'tipos-receber': 'renderTiposReceber',
         'tipos-pagar':   'renderTiposPagar',
         'fornecedores':  'renderFornecedores',
@@ -4291,7 +4361,7 @@ function renderVendas(){
   const busca = (val('f-busca-v')||'').toLowerCase();
   const st = val('f-status-v'), tp = val('f-tipo-v');
   const selTipo = document.getElementById('f-tipo-v');
-  if(selTipo && selTipo.options.length <= 1) selTipo.innerHTML = '<option value="">Todos os tipos</option>' + DB.tipos.map(t=>`<option value="${esc(t.nome)}">${esc(t.nome)}</option>`).join('');
+  if(selTipo && selTipo.options.length <= 1) selTipo.innerHTML = '<option value="">Todas as formas</option>' + (DB.formasReceb||DB.tipos).map(t=>`<option value="${esc(t.nome)}">${esc(t.nome)}</option>`).join('');
 
   let lista = DB.vendas.slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''));
   if(busca) lista = lista.filter(v=>[v.chassi,v.veiculo,v.cliente,v.vendedor].join(' ').toLowerCase().includes(busca));
@@ -4299,7 +4369,7 @@ function renderVendas(){
   else if(st === 'final') lista = lista.filter(v=>situacaoVenda(v).k==='final');
   else if(st === 'compra-quitada') lista = lista.filter(v=>situacaoVenda(v).k==='compra-quitada');
   else if(st) lista = lista.filter(v=>statusVenda(v).k===st);
-  if(tp) lista = lista.filter(v=>titulosDaVenda(v.id).some(t=>t.tipoNome===tp));
+  if(tp) lista = lista.filter(v=>titulosDaVenda(v.id).some(t=>(t.formaNome||t.tipoNome)===tp));
 
   const el = document.getElementById('tbl-vendas');
   if(!DB.vendas.length){ el.innerHTML = '<div class="empty">Nenhum carro vendido registrado. Comece em “＋ Nova venda”.</div>'; return; }
@@ -4554,7 +4624,7 @@ function salvarPlano(vendaId){
 /* ================= TÍTULOS ================= */
 function renderTitulos(){
   const sel = document.getElementById('f-tipo-t');
-  if(sel && sel.options.length <= 1) sel.innerHTML = '<option value="">Todos os tipos</option>' + DB.tipos.map(t=>`<option value="${esc(t.nome)}">${esc(t.nome)}</option>`).join('');
+  if(sel && sel.options.length <= 1) sel.innerHTML = '<option value="">Todas as formas</option>' + (DB.formasReceb||DB.tipos).map(t=>`<option value="${esc(t.nome)}">${esc(t.nome)}</option>`).join('');
   const busca = (val('f-busca-t')||'').toLowerCase();
   const st = val('f-status-t'), tp = val('f-tipo-t');
 
@@ -4567,7 +4637,7 @@ function renderTitulos(){
   else if(st === 'vencido') lista = lista.filter(vencidoTitulo);
   else if(st === 'parcial') lista = lista.filter(t=>recebidoTitulo(t.id)>0.005 && saldoTitulo(t)>0.005);
   else if(st === 'recebido') lista = lista.filter(t=>saldoTitulo(t)<=0.005);
-  if(tp) lista = lista.filter(t=>t.tipoNome===tp);
+  if(tp) lista = lista.filter(t=>(t.formaNome||t.tipoNome)===tp);
   lista.sort((a,b)=>(a.vencimento||'').localeCompare(b.vencimento||''));
 
   const el = document.getElementById('tbl-titulos');
@@ -5777,11 +5847,10 @@ function formVeiculo(chassi){
     <div class="fld"><label>Desconto em NF (R$)</label><input id="v-desc" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.descontoNF||''}">
         <div class="hint" style="margin:2px 0 0">Abate do pé da NF. Deixe vazio ou 0 quando não houver.</div></div>
     <div class="fld"><label>Bônus da fábrica (R$)</label><input id="v-bonus" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.bonusFabrica||''}"></div>
-    <div class="fld"><label>Condição de pagamento</label><select id="v-cond">
-      <option value="fdic" ${v.condicao==='fdic'?'selected':''}>FDIC</option>
-      <option value="floorPlan" ${v.condicao==='floorPlan'?'selected':''}>Floor Plan</option>
-      <option value="avista" ${v.condicao==='avista'?'selected':''}>À vista</option>
-    </select></div>
+    <div class="fld"><label>Condição de pagamento à fábrica</label><select id="v-cond">
+      ${(DB.condicoesCompra||[]).map(c=>`<option value="${c.id}" ${v.condicao===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}
+    </select>
+      <div class="hint" style="margin:2px 0 0">A lista é editável em Cadastros → Condições de compra.</div></div>
     <div class="fld"><label>Início dos juros</label><input id="v-inij" type="date" value="${v.inicioJuros||''}"></div>
     <div class="fld full"><label>Opcionais</label><input id="v-opic" value="${esc(v.opcionais||'')}"></div>
     ${fotosEditorHTML()}
@@ -6152,7 +6221,12 @@ function parseFaturamentoFiat(texto){
     const datas = (txt.match(/DATA EMISSAO\s*:\s*[\d\/]+/gi)||[]).map(x=>_dataBR(x));
     const mercado = _campo(m,'TIPO MERCADO').toUpperCase();
     const fpag = _campo(m,'F.PAG').toUpperCase();
-    const condSug = /FL\.?\s*PLAN/.test(fpag) ? 'floorPlan' : (/A\s*VISTA/.test(fpag) ? 'avista' : 'fdic');
+    /* condição sugerida = ID cadastrado em Cadastros → Condições de compra */
+    const chaveSug = /FL\.?\s*PLAN/.test(fpag) ? 'floorPlan' : (/A\s*VISTA/.test(fpag) ? 'avista' : 'fdic');
+    const mapaSug = {fdic:/^fdic$/i, floorPlan:/floor ?plan/i, avista:/à vista|a vista/i};
+    const cadSug = (Array.isArray(DB.condicoesCompra) ? DB.condicoesCompra : [])
+      .find(x=>mapaSug[chaveSug].test(String(x.nome||'').trim()));
+    const condSug = cadSug ? cadSug.id : chaveSug;
 
     /* MVS: o código do modelo que a carta do mês usa para o bônus.
        No relatório FIASA ele vem no campo MOD/VER/SER (ex.: 341AGW0). */
@@ -7225,10 +7299,16 @@ function extrairVeiculos(aba){
                        .filter(Boolean).join(' · ');
     const condNorm = semAcento(condTxt);
     const pagoNaPlanilha = /\bpago\b|a\s*vista|avista/.test(condNorm);
-    let condicao = '';
-    if(/floor|fl\.?\s*plan/.test(condNorm)) condicao = 'floorPlan';
-    else if(/fdic|fidic|fundao/.test(condNorm)) condicao = 'fdic';
-    else if(pagoNaPlanilha) condicao = 'avista';
+    /* grava o ID da condição cadastrada, não a chave interna */
+    let chave = '';
+    if(/floor|fl\.?\s*plan/.test(condNorm)) chave = 'floorPlan';
+    else if(/fdic|fidic|fundao/.test(condNorm)) chave = 'fdic';
+    else if(pagoNaPlanilha) chave = 'avista';
+    const mapaC = {fdic:/^fdic$/i, floorPlan:/floor ?plan/i, avista:/à vista|a vista/i};
+    const cadC = (chave && typeof DB!=='undefined' && Array.isArray(DB.condicoesCompra))
+      ? DB.condicoesCompra.find(x=>mapaC[chave].test(String(x.nome||'').trim()))
+      : null;
+    const condicao = cadC ? cadC.id : chave;
 
     const loja = String(obj[col.loja] || '').trim().toUpperCase();
     const modelo = String(obj[col.modelo] || '').trim();
@@ -7538,11 +7618,14 @@ function confirmarImportPlanilha(){
 const VENDA_TMP = {chassi:'', itens:[]};
 
 const tipoDe = id => DB.tipos.find(t=>t.id===id) || null;
-function tipoPadraoVenda(todos){
-  const lista = todos ? DB.tipos : DB.tipos;
+/* forma de recebimento que o plano começa usando (à vista) */
+function formaPadraoVenda(){
+  const lista = DB.formasReceb || [];
   const por = re => lista.find(t=>re.test(String(t.nome||'')));
-  return (por(/à vista|a vista/i) || por(/entrada|sinal/i) || lista[0] || {}).id || '';
+  return (por(/à vista|a vista/i) || lista[0] || {}).id || '';
 }
+/* compatibilidade com os pontos que ainda chamam o nome antigo */
+const tipoPadraoVenda = () => formaPadraoVenda();
 const somaPlanoTmp = () => VENDA_TMP.itens.reduce((s,i)=>s+(+i.valor||0), 0);
 
 /* ---------- abre a venda de um veículo do estoque ---------- */
@@ -7587,7 +7670,7 @@ function formVenderVeiculo(chassi){
   }
   const sugestao = Math.round((+v.peNF||0) * 100)/100;
   VENDA_TMP.chassi = v.chassi;
-  VENDA_TMP.itens = [{tipoId: tipoPadraoVenda(), valor: sugestao, venc: hoje(), pagador:''}];
+  VENDA_TMP.itens = [{formaId: formaPadraoVenda(), bancoId:'', valor: sugestao, venc: hoje(), pagador:''}];
 
   modal('Vender veículo · '+esc(v.chassi), `
     <div class="cards" style="margin-bottom:14px">
@@ -7627,6 +7710,12 @@ function formVenderVeiculo(chassi){
     </div>`, ()=>salvarVendaVeiculo(), true);
 
   pintarPlanoVenda();
+  /* o campo do valor tem máscara de moeda: sem isto ele nasce mostrando
+     "139566.87" e o cálculo do plano lê o número errado */
+  setTimeout(()=>{
+    try{ if(typeof setMoeda==='function') setMoeda('vv-valor', sugestao); }catch(e){}
+    try{ planoAjustarAoTotal(); }catch(e){}
+  }, 0);
 }
 
 /* ---------- plano de recebimento ---------- */
@@ -7639,18 +7728,27 @@ function pintarPlanoVenda(){
       <th style="width:150px">Vencimento</th>
       <th style="min-width:120px">Pagador</th>
       <th style="width:40px"></th></tr></thead><tbody>
-    ${VENDA_TMP.itens.map((it,i)=>`
+    ${VENDA_TMP.itens.map((it,i)=>{
+      const f = (typeof formaReceb==='function') ? formaReceb(it.formaId) : null;
+      const pedeBanco = !!(f && f.comBanco);
+      return `
       <tr>
-        <td><select onchange="planoMuda(${i},'tipoId',this.value)">${
-          DB.tipos.map(t=>`<option value="${esc(t.id)}" ${t.id===it.tipoId?'selected':''}>${esc(t.nome)}</option>`).join('')
-        }</select></td>
+        <td>
+          <select onchange="planoMudaForma(${i},this.value)">${
+            (DB.formasReceb||DB.tipos).map(x=>`<option value="${esc(x.id)}" ${x.id===it.formaId?'selected':''}>${esc(x.nome)}</option>`).join('')
+          }</select>
+          ${pedeBanco ? `<select style="margin-top:4px" onchange="planoMuda(${i},'bancoId',this.value)">
+            <option value="">— qual banco? —</option>
+            ${(DB.bancos||[]).map(b=>`<option value="${esc(b.id)}" ${b.id===it.bancoId?'selected':''}>${esc(b.nome)}</option>`).join('')}
+          </select>` : ''}
+        </td>
         <td><input type="number" step="0.01" value="${(+it.valor||0).toFixed(2)}"
              oninput="planoMuda(${i},'valor',this.value)" style="text-align:right"></td>
         <td><input type="date" value="${it.venc||''}" onchange="planoMuda(${i},'venc',this.value)"></td>
         <td><input value="${esc(it.pagador||'')}" placeholder="—" onchange="planoMuda(${i},'pagador',this.value)"
              list="dl-vv-pag"><datalist id="dl-vv-pag">${DB.pagadores.map(p=>`<option value="${esc(p.nome)}">`).join('')}</datalist></td>
         <td>${VENDA_TMP.itens.length>1?`<button class="b sm dang" onclick="planoRemove(${i})" title="Remover">🗑</button>`:''}</td>
-      </tr>`).join('')}
+      </tr>`;}).join('')}
     </tbody></table>
     <div id="vv-total" class="hint" style="margin:6px 0 0"></div>`;
   pintarTotalPlano();
@@ -7658,7 +7756,7 @@ function pintarPlanoVenda(){
 function pintarTotalPlano(){
   const el = document.getElementById('vv-total'); if(!el) return;
   const plano = somaPlanoTmp();
-  const valor = +(val('vv-valor')||0);
+  const valor = valorMoeda('vv-valor');
   const dif = valor - plano;
   let txt = `Plano: <b>${brl(plano)}</b> em ${VENDA_TMP.itens.length} parcela(s)`;
   if(valor > 0.005){
@@ -7668,31 +7766,39 @@ function pintarTotalPlano(){
   }
   el.innerHTML = txt;
 }
+function planoMudaForma(i, formaId){
+  if(!VENDA_TMP.itens[i]) return;
+  VENDA_TMP.itens[i].formaId = formaId;
+  const f = (typeof formaReceb==='function') ? formaReceb(formaId) : null;
+  if(!f || !f.comBanco) VENDA_TMP.itens[i].bancoId = '';
+  pintarPlanoVenda();               // redesenha para mostrar/esconder o banco
+}
 function planoMuda(i, campo, valor){
   if(!VENDA_TMP.itens[i]) return;
   VENDA_TMP.itens[i][campo] = campo === 'valor' ? (+valor||0) : valor;
   pintarTotalPlano();
 }
 function planoAdd(){
-  const falta = Math.max(0, +(val('vv-valor')||0) - somaPlanoTmp());
-  VENDA_TMP.itens.push({tipoId: tipoPadraoVenda(), valor: Math.round(falta*100)/100, venc: somarDias(hoje(),30), pagador:''});
+  const falta = Math.max(0, valorMoeda('vv-valor') - somaPlanoTmp());
+  VENDA_TMP.itens.push({formaId: formaPadraoVenda(), bancoId:'', valor: Math.round(falta*100)/100, venc: somarDias(hoje(),30), pagador:''});
   pintarPlanoVenda();
 }
 function planoRemove(i){
   VENDA_TMP.itens.splice(i,1);
-  if(!VENDA_TMP.itens.length) VENDA_TMP.itens.push({tipoId:tipoPadraoVenda(), valor:0, venc:hoje(), pagador:''});
+  if(!VENDA_TMP.itens.length) VENDA_TMP.itens.push({formaId:formaPadraoVenda(), bancoId:'', valor:0, venc:hoje(), pagador:''});
   pintarPlanoVenda();
 }
 /* divide o valor da venda em n parcelas iguais, 30 dias entre elas */
 function planoParcelar(n){
-  const valor = +(val('vv-valor')||0);
+  const valor = valorMoeda('vv-valor');
   if(valor <= 0) return alert('Informe primeiro o valor da venda.');
   const base = Math.floor((valor/n)*100)/100;
   VENDA_TMP.itens = [];
   for(let i=1;i<=n;i++){
     const v = i === n ? Math.round((valor - base*(n-1))*100)/100 : base;
     VENDA_TMP.itens.push({
-      tipoId: i===1 ? tipoPadraoVenda() : (DB.tipos.find(t=>/parcel/i.test(t.nome||''))||{}).id || tipoPadraoVenda(),
+      formaId: (DB.formasReceb||[]).find(f=>/a prazo/i.test(f.nome||''))?.id || formaPadraoVenda(),
+      bancoId:'',
       valor: v, venc: somarDias(hoje(), 30*i), pagador:''
     });
   }
@@ -7701,9 +7807,9 @@ function planoParcelar(n){
 /* ao mudar o valor da venda: se só há uma parcela, acompanha */
 function planoAjustarAoTotal(){
   if(VENDA_TMP.itens.length === 1){
-    VENDA_TMP.itens[0].valor = +(val('vv-valor')||0);
+    VENDA_TMP.itens[0].valor = valorMoeda('vv-valor');
     const inp = document.querySelectorAll('#vv-plano tbody input[type=number]');
-    if(inp[0]) inp[0].value = (+(val('vv-valor')||0)).toFixed(2);
+    if(inp[0]) inp[0].value = (valorMoeda('vv-valor')).toFixed(2);
   }
   pintarTotalPlano();
 }
@@ -7786,7 +7892,7 @@ function abrirCadastroClienteNaVenda(){
 function salvarVendaVeiculo(){
   const v = DB.veiculos.find(x=>x.chassi===VENDA_TMP.chassi); if(!v) return;
   const cliente = (val('vv-cliente')||'').trim();
-  const valor   = +(val('vv-valor')||0);
+  const valor   = valorMoeda('vv-valor');
   if(!cliente) return alert('Informe o cliente.');
   if(valor <= 0) return alert('Informe o valor da venda.');
 
@@ -7807,9 +7913,17 @@ function salvarVendaVeiculo(){
   DB.vendas.push(nova);
 
   itens.forEach(it=>{
-    const tp = tipoDe(it.tipoId) || {};
+    const fm = (typeof formaReceb==='function') ? formaReceb(it.formaId) : null;
     DB.titulos.push({
-      id: uid(), vendaId: nova.id, tipoId: it.tipoId, tipoNome: tp.nome || 'Outro',
+      id: uid(), vendaId: nova.id,
+      /* A forma de recebimento é a classificação principal do título. */
+      formaId: it.formaId || '',
+      formaNome: fm ? fm.nome : (it.formaNome || 'Outros'),
+      bancoId: it.bancoId || '',
+      bancoNome: (it.bancoId && typeof bancoDe==='function') ? ((bancoDe(it.bancoId)||{}).nome||'') : '',
+      /* tipoId/tipoNome seguem existindo para o que já lia por ali;
+         na falta deles, cai para a forma de recebimento. */
+      tipoId: it.tipoId || it.formaId || '', tipoNome: fm ? fm.nome : 'Outro',
       pagador: it.pagador || '', valor: +it.valor, emissao: nova.data,
       vencimento: it.venc || nova.data, documento: '', obs: ''
     });
@@ -9502,6 +9616,313 @@ function excluirReceitaDiversa(id){
 }
 
 /* ============================================================
+   OPÇÕES DE COMPRA E DE RECEBIMENTO — CADASTRÁVEIS
+   ------------------------------------------------------------
+   Duas famílias de listas, separadas de propósito:
+
+   COMPRA (como o carro é pago À FÁBRICA, entra no estoque):
+     FDIC · Floor Plan · À vista · Outros
+     Só FDIC e Floor Plan produzem juros, e cada um tem a SUA taxa
+     em Cadastros → Taxas de juros.
+
+   RECEBIMENTO (como o cliente paga a VENDA):
+     À vista · A prazo · Financiamento bancário · Consórcio ·
+     Cartão de crédito · BNDES · Outros
+     O financiamento bancário ainda tem o BANCO (Fiat, BGM, Safra,
+     BNB, BB, SICRED, CEF, Bradesco, Outros).
+
+   Tudo aqui é editável pelo usuário em Cadastros. As sementes abaixo
+   só existem para o sistema já nascer com as opções que a loja usa.
+   ============================================================ */
+
+/* ---------------- sementes ---------------- */
+const SEED_COND_COMPRA = [
+  {id:'c-fdic',  nome:'FDIC',       juros:'fdic',      dias:1,  cor:'#8b5cf6'},
+  {id:'c-floor', nome:'Floor Plan', juros:'floorPlan', dias:30, cor:'#3b82f6'},
+  {id:'c-avista',nome:'À vista',    juros:'',          dias:null, cor:'#22c55e'},
+  {id:'c-outros',nome:'Outros',     juros:'',          dias:null, cor:'#64748b'}
+];
+
+/* formas de recebimento do cliente na venda */
+const SEED_FORMAS_RECEB = [
+  {id:'f-avista',  nome:'À vista',                categoria:'Entrada',      cor:'#16a34a'},
+  {id:'f-prazo',   nome:'A prazo',                categoria:'Entrada',      cor:'#0ea5e9'},
+  {id:'f-fin',     nome:'Financiamento bancário', categoria:'Financiamento',cor:'#3b82f6', comBanco:true},
+  {id:'f-consor',  nome:'Consórcio',              categoria:'Financiamento',cor:'#8b5cf6'},
+  {id:'f-cartao',  nome:'Cartão de crédito',      categoria:'Pagamento',    cor:'#ec4899'},
+  {id:'f-bndes',   nome:'BNDES',                  categoria:'Financiamento',cor:'#0891b2'},
+  {id:'f-outros',  nome:'Outros',                 categoria:'Outros',       cor:'#64748b'}
+];
+
+/* bancos do financiamento */
+const SEED_BANCOS = [
+  {id:'b-fiat',  nome:'Banco Fiat'},
+  {id:'b-bgm',   nome:'BGM'},
+  {id:'b-safra', nome:'Safra'},
+  {id:'b-bnb',   nome:'BNB'},
+  {id:'b-bb',    nome:'BB'},
+  {id:'b-sicred',nome:'SICRED'},
+  {id:'b-cef',   nome:'CEF'},
+  {id:'b-bradesco',nome:'Bradesco'},
+  {id:'b-outros',nome:'Outros'}
+];
+
+const CAT_FORMAS = ['Entrada','Financiamento','Pagamento','Outros'];
+
+/* ---------------- garantia de que as listas existem ----------------
+   Chamado no normalize(): bancos e formas são novos, então quem já
+   tem banco rodando ganha as sementes só quando as listas estão vazias
+   — nunca sobrescreve o que o usuário cadastrou.                        */
+function garantirOpcoes(){
+  if(!Array.isArray(DB.condicoesCompra) || !DB.condicoesCompra.length)
+    DB.condicoesCompra = SEED_COND_COMPRA.map(x=>({...x}));
+  if(!Array.isArray(DB.formasReceb) || !DB.formasReceb.length)
+    DB.formasReceb = SEED_FORMAS_RECEB.map(x=>({...x}));
+  if(!Array.isArray(DB.bancos) || !DB.bancos.length)
+    DB.bancos = SEED_BANCOS.map(x=>({...x}));
+}
+
+/* ---------------- consultas ---------------- */
+const condCompra  = id => (DB.condicoesCompra||[]).find(c=>c.id===id) || null;
+const porNomeCond = n  => (DB.condicoesCompra||[]).find(c=>String(c.nome||'').toLowerCase()===String(n||'').toLowerCase()) || null;
+const formaReceb  = id => (DB.formasReceb||[]).find(f=>f.id===id) || null;
+const porNomeForma= n  => (DB.formasReceb||[]).find(f=>String(f.nome||'').toLowerCase()===String(n||'').toLowerCase()) || null;
+const bancoDe     = id => (DB.bancos||[]).find(b=>b.id===id) || null;
+
+/* rótulo curto da condição de compra (usado nas tabelas e relatórios) */
+function nomeCondicao(id){
+  const c = condCompra(id);
+  if(c) return c.nome;
+  /* compatibilidade: carros antigos guardam a chave, não o id */
+  const antigo = {fdic:'FDIC', floorPlan:'Floor Plan', avista:'À vista'}[id];
+  return antigo || 'Outros';
+}
+
+/* o juro só corre nas condições que apontam para uma modalidade */
+function tipoJurosDaCondicao(id){
+  const c = condCompra(id);
+  if(c) return c.juros || '';
+  return (id==='fdic'||id==='floorPlan') ? id : '';
+}
+function diasJurosDaCondicao(id){
+  const c = condCompra(id);
+  if(c && c.dias != null) return c.dias;
+  if(id==='fdic') return 1;
+  if(id==='floorPlan') return 30;
+  return null;
+}
+
+/* ---------------- telas: compra ---------------- */
+function renderCondicoesCompra(){
+  const el = document.getElementById('tbl-cond-compra'); if(!el) return;
+  garantirOpcoes();
+  const usa = c => DB.veiculos.filter(v=>v.condicao===c.id || (!condCompra(v.condicao) && v.condicao===c.legado)).length;
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th></th><th>Condição de compra</th><th>Gera juros?</th>
+      <th>Quando o juro começa</th><th class="num">Veículos</th><th></th></tr></thead><tbody>
+    ${DB.condicoesCompra.map(c=>{
+      const j = c.juros ? (c.juros==='fdic'?'FDIC':'Floor Plan') : '—';
+      const q = c.dias != null ? c.dias + ' dia' + (c.dias>1?'s':'') + ' após o faturamento' : 'não gera juros';
+      const n = DB.veiculos.filter(v=>v.condicao===c.id).length;
+      return `<tr>
+        <td><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${c.cor||'#64748b'}"></span></td>
+        <td><b>${esc(c.nome)}</b>${c.juros?'':''}</td>
+        <td>${c.juros?`<span class="tag t-div">${esc(j)}</span>`:'<span class="hint" style="margin:0">não</span>'}</td>
+        <td>${esc(q)}</td>
+        <td class="num">${n}</td>
+        <td style="white-space:nowrap">
+          ${pode('cadastros','edit')?`<button class="b sm sec" onclick="formCondCompra('${c.id}')" title="Alterar">✏️</button>`:''}
+          ${pode('cadastros','del')?`<button class="b sm dang" onclick="excluirCondCompra('${c.id}')" title="Excluir">🗑</button>`:''}
+        </td></tr>`;}).join('')}
+    </tbody></table></div>
+    <div class="hint">A condição de compra diz <b>como o carro é pago à fábrica</b>. Só <b>FDIC</b> e <b>Floor Plan</b> rendem juros
+    — as taxas ficam na aba <b>％ Juros Floor Plan / FDIC</b>. À vista, Outros e qualquer condição sem modalidade não geram juros.</div>`;
+}
+
+function formCondCompra(id){
+  if(!precisaPermissao('cadastros','edit')) return;
+  const c = id ? condCompra(id) : null;
+  const n = c || {cor:'#64748b', juros:'', dias:null};
+  modal(id?'Alterar condição de compra':'Nova condição de compra', `<div class="grid">
+    <div class="fld full"><label>Nome *</label>
+      <input id="m-nome" value="${esc(n.nome||'')}" placeholder="ex.: FDIC"></div>
+    <div class="fld"><label>Gera juros?</label>
+      <select id="m-juros" onchange="condCalcDias()">
+        <option value="" ${!n.juros?'selected':''}>Não gera juros</option>
+        <option value="fdic" ${n.juros==='fdic'?'selected':''}>Sim · usa a taxa FDIC</option>
+        <option value="floorPlan" ${n.juros==='floorPlan'?'selected':''}>Sim · usa a taxa Floor Plan</option>
+      </select></div>
+    <div class="fld"><label>Juro começa (dias após o faturamento)</label>
+      <input id="m-dias" type="number" min="0" step="1" value="${n.dias!=null?n.dias:''}"
+        placeholder="ex.: 1 ou 30"></div>
+    <div class="fld full"><label>Cor</label><input id="m-cor" type="color" value="${n.cor||'#64748b'}" style="height:38px"></div>
+    <div class="fld full"><div class="hint" style="margin:0">O juro é calculado pela taxa da modalidade escolhida, contando deste
+      dia até o pagamento à fábrica (ou até hoje, se ainda não pagou).</div></div>
+    <div class="fld full"><div id="m-aviso" class="hint" style="margin:0"></div></div>
+  </div>`, ()=>{
+    const nome = (val('m-nome')||'').trim();
+    if(!nome) return alert('Informe o nome da condição.');
+    if(DB.condicoesCompra.some(x=>x.id!==(id||'') && String(x.nome).toLowerCase()===nome.toLowerCase()))
+      return alert('Já existe uma condição de compra com esse nome.');
+    const j = val('m-juros');
+    const diasTxt = val('m-dias');
+    const dados = {
+      nome, juros: j, cor: val('m-cor'),
+      dias: !j ? null : (diasTxt===''? null : (+diasTxt||0))
+    };
+    if(id) Object.assign(c, dados);
+    else DB.condicoesCompra.push(Object.assign({id:uid()}, dados));
+    save(); logAcao(id?'Alterou condição de compra':'Criou condição de compra','cadastros', nome);
+    fechar(); renderAbaCadastroAtiva(); renderAll();
+  });
+  setTimeout(condCalcDias, 0);
+}
+
+function condCalcDias(){
+  const j = val('m-juros');
+  const inp = document.getElementById('m-dias');
+  const av = document.getElementById('m-aviso');
+  if(inp){
+    if(!j){ inp.value=''; inp.disabled = true; }
+    else{
+      inp.disabled = false;
+      if(inp.value === '' || inp.value == null) inp.value = (j==='fdic'?1:30);
+    }
+  }
+  if(av && j){
+    const cfg = (typeof cfgJuros==='function') ? cfgJuros() : {};
+    const t = cfg[j] || {};
+    av.innerHTML = (+t.pct)
+      ? `Taxa cadastrada: <b>${(+t.pct).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:4})}% ${t.periodo==='dia'?'ao dia':'ao mês'}</b>.`
+      : `⚠️ A taxa ${j==='fdic'?'FDIC':'Floor Plan'} está <b>zerada</b> em Cadastros → ％ Juros. Enquanto ela não for cadastrada, os juros ficam R$ 0,00.`;
+  } else if(av) av.innerHTML = '';
+}
+
+function excluirCondCompra(id){
+  if(!precisaPermissao('cadastros','del')) return;
+  const c = condCompra(id); if(!c) return;
+  const n = DB.veiculos.filter(v=>v.condicao===id).length;
+  if(n) return alert('Esta condição está em '+n+' veículo(s) do estoque.\n\nAltere esses veículos antes de excluir.');
+  if(!confirm('Excluir a condição de compra "'+c.nome+'"?')) return;
+  DB.condicoesCompra = DB.condicoesCompra.filter(x=>x.id!==id);
+  save(); logAcao('Excluiu condição de compra','cadastros', c.nome);
+  renderAbaCadastroAtiva(); renderAll();
+}
+
+/* ---------------- telas: formas de recebimento ---------------- */
+function renderFormasReceb(){
+  const el = document.getElementById('tbl-formas-receb'); if(!el) return;
+  garantirOpcoes();
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th></th><th>Forma de recebimento</th><th>Categoria</th>
+      <th>Pede banco?</th><th class="num">Títulos</th><th></th></tr></thead><tbody>
+    ${DB.formasReceb.map(f=>{
+      const n = DB.titulos.filter(t=>t.formaId===f.id).length;
+      return `<tr>
+        <td><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${f.cor||'#64748b'}"></span></td>
+        <td><b>${esc(f.nome)}</b></td>
+        <td>${esc(f.categoria||'Outros')}</td>
+        <td>${f.comBanco?'<span class="tag t-div">sim</span>':'<span class="hint" style="margin:0">não</span>'}</td>
+        <td class="num">${n}</td>
+        <td style="white-space:nowrap">
+          ${pode('cadastros','edit')?`<button class="b sm sec" onclick="formFormaReceb('${f.id}')" title="Alterar">✏️</button>`:''}
+          ${pode('cadastros','del')?`<button class="b sm dang" onclick="excluirFormaReceb('${f.id}')" title="Excluir">🗑</button>`:''}
+        </td></tr>`;}).join('')}
+    </tbody></table></div>
+    <div class="hint">A forma de recebimento diz <b>como o cliente paga a venda</b>. O financiamento bancário ainda mostra o
+    <b>banco</b> (Banco Fiat, BGM, Safra, BNB, BB, SICRED, CEF, Bradesco, Outros) — os bancos ficam na aba 🏦 <b>Bancos</b>.</div>`;
+}
+
+function formFormaReceb(id){
+  if(!precisaPermissao('cadastros','edit')) return;
+  const f = id ? formaReceb(id) : null;
+  const n = f || {cor:'#64748b', categoria:'Outros', comBanco:false};
+  modal(id?'Alterar forma de recebimento':'Nova forma de recebimento', `<div class="grid">
+    <div class="fld full"><label>Nome *</label>
+      <input id="m-nome" value="${esc(n.nome||'')}" placeholder="ex.: Financiamento bancário"></div>
+    <div class="fld"><label>Categoria</label>
+      <select id="m-cat">${CAT_FORMAS.map(c=>`<option ${(n.categoria||'Outros')===c?'selected':''}>${c}</option>`).join('')}</select></div>
+    <div class="fld"><label>Pede banco?</label>
+      <select id="m-banco">
+        <option value="" ${!n.comBanco?'selected':''}>Não</option>
+        <option value="1" ${n.comBanco?'selected':''}>Sim, escolher o banco</option>
+      </select></div>
+    <div class="fld full"><label>Cor</label><input id="m-cor" type="color" value="${n.cor||'#64748b'}" style="height:38px"></div>
+  </div>`, ()=>{
+    const nome = (val('m-nome')||'').trim();
+    if(!nome) return alert('Informe o nome da forma de recebimento.');
+    if(DB.formasReceb.some(x=>x.id!==(id||'') && String(x.nome).toLowerCase()===nome.toLowerCase()))
+      return alert('Já existe uma forma com esse nome.');
+    const dados = {nome, categoria: val('m-cat'), cor: val('m-cor'), comBanco: !!val('m-banco')};
+    if(id) Object.assign(f, dados);
+    else DB.formasReceb.push(Object.assign({id:uid()}, dados));
+    save(); logAcao(id?'Alterou forma de recebimento':'Criou forma de recebimento','cadastros', nome);
+    fechar(); renderAbaCadastroAtiva(); renderAll();
+  });
+}
+
+function excluirFormaReceb(id){
+  if(!precisaPermissao('cadastros','del')) return;
+  const f = formaReceb(id); if(!f) return;
+  const n = DB.titulos.filter(t=>t.formaId===id).length;
+  if(n) return alert('Esta forma está em '+n+' título(s).\n\nAltere esses títulos antes de excluir.');
+  if(!confirm('Excluir a forma de recebimento "'+f.nome+'"?')) return;
+  DB.formasReceb = DB.formasReceb.filter(x=>x.id!==id);
+  save(); logAcao('Excluiu forma de recebimento','cadastros', f.nome);
+  renderAbaCadastroAtiva(); renderAll();
+}
+
+/* ---------------- telas: bancos ---------------- */
+function renderBancos(){
+  const el = document.getElementById('tbl-bancos'); if(!el) return;
+  garantirOpcoes();
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Banco</th><th class="num">Títulos</th><th class="num">Valor</th><th></th></tr></thead><tbody>
+    ${DB.bancos.map(b=>{
+      const ts = DB.titulos.filter(t=>t.bancoId===b.id);
+      return `<tr>
+        <td><b>${esc(b.nome)}</b></td>
+        <td class="num">${ts.length}</td>
+        <td class="num">${ts.length?brl(ts.reduce((s,t)=>s+(+t.valor||0),0)):'—'}</td>
+        <td style="white-space:nowrap">
+          ${pode('cadastros','edit')?`<button class="b sm sec" onclick="formBanco('${b.id}')" title="Alterar">✏️</button>`:''}
+          ${pode('cadastros','del')?`<button class="b sm dang" onclick="excluirBanco('${b.id}')" title="Excluir">🗑</button>`:''}
+        </td></tr>`;}).join('')}
+    </tbody></table></div>
+    <div class="hint">Os bancos aparecem quando a forma de recebimento é <b>Financiamento bancário</b>.
+    Eles também alimentam a lista de <b>pagadores</b> usada no plano de recebimento da venda.</div>`;
+}
+
+function formBanco(id){
+  if(!precisaPermissao('cadastros','edit')) return;
+  const b = id ? bancoDe(id) : null;
+  modal(id?'Alterar banco':'Novo banco', `<div class="grid">
+    <div class="fld full"><label>Nome *</label>
+      <input id="m-nome" value="${esc((b||{}).nome||'')}" placeholder="ex.: Banco Fiat"></div>
+  </div>`, ()=>{
+    const nome = (val('m-nome')||'').trim();
+    if(!nome) return alert('Informe o nome do banco.');
+    if(DB.bancos.some(x=>x.id!==(id||'') && String(x.nome).toLowerCase()===nome.toLowerCase()))
+      return alert('Já existe um banco com esse nome.');
+    if(id) b.nome = nome;
+    else DB.bancos.push({id:uid(), nome});
+    save(); logAcao(id?'Alterou banco':'Criou banco','cadastros', nome);
+    fechar(); renderAbaCadastroAtiva(); renderAll();
+  });
+}
+
+function excluirBanco(id){
+  if(!precisaPermissao('cadastros','del')) return;
+  const b = bancoDe(id); if(!b) return;
+  const n = DB.titulos.filter(t=>t.bancoId===id).length;
+  if(n) return alert('Este banco está em '+n+' título(s).\n\nAltere esses títulos antes de excluir.');
+  if(!confirm('Excluir o banco "'+b.nome+'"?')) return;
+  DB.bancos = DB.bancos.filter(x=>x.id!==id);
+  save(); logAcao('Excluiu banco','cadastros', b.nome);
+  renderAbaCadastroAtiva(); renderAll();
+}
+
+/* ============================================================
    CADASTRO DE TIPOS — CONTAS A RECEBER E A PAGAR
    Cada empresa tem os seus tipos. Aqui ficam registrados uma vez
    e passam a aparecer nos lançamentos, nos recebimentos, nos
@@ -10000,7 +10421,11 @@ function renderVisaoCadastros(){
   DB.pagadores = DB.pagadores || []; DB.vendedores = DB.vendedores || [];
   if(typeof aplicarSeedTiposPagar === 'function') aplicarSeedTiposPagar();
 
+  garantirOpcoes();
   const g = [
+    {l:'Condições de compra',   ic:'🚚', c:'cond-compra',  n:(DB.condicoesCompra||[]).length},
+    {l:'Formas de recebimento', ic:'💵', c:'formas-receb', n:(DB.formasReceb||[]).length},
+    {l:'Bancos',                ic:'🏦', c:'bancos',       n:(DB.bancos||[]).length},
     {l:'Tipos a receber', ic:'🏷', c:'tipos-receber', n:DB.tipos.length},
     {l:'Tipos a pagar',   ic:'🏷', c:'tipos-pagar',   n:DB.tiposPagar.length},
     {l:'Fornecedores',    ic:'🏭', c:'fornecedores',  n:DB.fornecedores.length},
@@ -10038,7 +10463,20 @@ function renderTodosItens(){
   DB.pagadores = DB.pagadores || []; DB.vendedores = DB.vendedores || [];
   if(typeof aplicarSeedTiposPagar === 'function') aplicarSeedTiposPagar();
 
+  garantirOpcoes();
   const grupos = [
+    {c:'cond-compra', l:'Condições de compra', ic:'🚚', itens:DB.condicoesCompra,
+     cat:c=>c.juros?('gera juros · '+c.juros):'sem juros', cor:c=>c.cor,
+     ed:c=>`formCondCompra('${c.id}')`, del:c=>`excluirCondCompra('${c.id}')`,
+     novo:'formCondCompra()', rotulo:'condição de compra'},
+    {c:'formas-receb', l:'Formas de recebimento', ic:'💵', itens:DB.formasReceb,
+     cat:f=>f.categoria||'', cor:f=>f.cor,
+     ed:f=>`formFormaReceb('${f.id}')`, del:f=>`excluirFormaReceb('${f.id}')`,
+     novo:'formFormaReceb()', rotulo:'forma de recebimento'},
+    {c:'bancos', l:'Bancos', ic:'🏦', itens:(DB.bancos||[]).map((b,i)=>Object.assign({__i:i},b)),
+     cat:()=>'financiamento', cor:()=>null,
+     ed:b=>`formBanco('${b.id}')`, del:b=>`excluirBanco('${b.id}')`,
+     novo:'formBanco()', rotulo:'banco'},
     {c:'tipos-receber', l:'Tipos a receber', ic:'🏷', itens:DB.tipos,
      cat:t=>t.categoria||'', cor:t=>t.cor,
      ed:t=>`formTipoReceber('${t.id}')`, del:t=>`excluirTipoReceber('${t.id}')`,
