@@ -2348,6 +2348,8 @@ function pagoFabricaBruto(chassi){
 function saldoFabrica(v){
   if(!v) return 0;
   if(v.quitacaoFabrica && v.quitacaoFabrica.data) return 0;
+  /* sem filtro de "está no estoque": carro vendido e não pago também deve
+     à fábrica. Ver a nota em cre-estoque.js (caso YJD4468). */
   return Math.max(0, totalFabrica(v) - pagoFabricaFabricaConta(v.chassi));
 }
 /* Vencimento real do pagamento à fábrica.
@@ -2499,7 +2501,12 @@ function renderPagar(){
         })()}</div></div>
       <div class="kpi"><div class="l">Pago à fábrica</div><div class="v pos">${brl0(totPago)}</div><div class="s">${pct(totPago,totCusto).toFixed(0)}% do total</div></div>
       <div class="kpi"><div class="l">Saldo do carro</div><div class="v amb">${brl0(totSaldo - totSaldoJuros)}</div>
-        <div class="s">${lista.filter(v=>saldoCarrosFabrica(v)>0.005).length} veículo(s) com saldo</div></div>
+        ${/* A contagem usava saldoCarrosFabrica(), que devolve 0 para carro
+             VENDIDO — dava "0 veículo(s) com saldo" com saldo R$ 63.436 na
+             tela. Aqui conta quem realmente tem saldo, com a mesma função
+             que gera o número grande. */
+          (()=>{ const n = lista.filter(v=>saldoFabrica(v)>0.005).length;
+            return `<div class="s">${n} veículo(s) com saldo${n?` · ${brl0(totSaldo)} no total`:''}</div>`; })()}</div>
       <div class="kpi"><div class="l">Saldo de juros</div><div class="v amb">${brl0(totSaldoJuros)}</div>
         <div class="s">total a pagar (carro + juros): <b>${brl0(totSaldo)}</b></div></div>
       ${''/* KPI "Juros ajustados" REMOVIDO (19/12/2026): ele contava ajuste de
@@ -2587,7 +2594,7 @@ function renderPagar(){
             ${at?`<div class="hint neg" style="margin:0">${at}d atraso</div>`:''}
             ${vencFabrica(v)?`<div class="hint" style="margin:0">venc. ${fmt(vencFabrica(v))}</div>`
               :(saldoFabrica(v)>0.005 && pode('pagamentos','edit')?`<button class="b sm sec" style="font-size:10.5px;padding:2px 6px;margin-top:2px" onclick="formBoleto('${esc(v.chassi)}')" title="Lançar boleto com vencimento">boleto</button>`:'')}</td>
-        <td>
+        <td><div class="acts">
           ${pode('pagamentos','edit')?`<button class="b sm ok" onclick="formPagamento('${esc(v.chassi)}')" title="Registrar pagamento">💸</button>`:''}
           ${pode('pagamentos','edit')?`<button class="b sm sec" onclick="formCusto('${esc(v.chassi)}')" title="Custo e condição">✏️</button>`:''}
           ${(()=>{
@@ -2595,7 +2602,19 @@ function renderPagar(){
             return `<button class="b sm sec" onclick="gerirPagamentosFab('${esc(v.chassi)}')"
               title="${nPag? 'Ver, alterar ou excluir os '+nPag+' pagamento(s) deste carro' : 'Nenhum pagamento lançado — abrir a janela de pagamentos'}">📄 ${nPag?nPag:0}</button>`;
           })()}
-        </td></tr>`;
+          ${(()=>{
+            /* Cancelar TODOS os pagamentos deste carro. Aparece só quando há
+               o que cancelar — carro sem pagamento não tem botão morto. */
+            if(!pode('pagamentos','del')) return '';
+            const j = (typeof podeCancelarPagamentos==='function')
+              ? podeCancelarPagamentos(v.chassi) : {pode:true};
+            if(!j.pode) return '';          // passou das 48h: o botão não aparece
+            const nPag = (DB.pagamentosFabrica||[]).filter(p=>p.chassi===v.chassi).length;
+            const restam = (j.horas!=null) ? Math.max(0, Math.ceil(JANELA_CANCELAMENTO_H - j.horas)) : null;
+            return `<button class="b sm dang" onclick="cancelarPagamentosFab('${esc(v.chassi)}')"
+              title="Cancelar todos os ${nPag} pagamento(s) à fábrica deste carro${restam!=null?' · disponível por mais '+restam+'h':''}">🚫</button>`;
+          })()}
+        </div></td></tr>`;
     }).join('')}
     </tbody></table></div>
     <div class="hint">${lista.length} veículo(s) · custo ${brl(totCusto)} · pago ${brl(totPago)} · <b>saldo ${brl(totSaldo)}</b> · vencido ${brl(totVenc)}</div>`;
@@ -3089,6 +3108,95 @@ function excluirPagFab(id, chassi){
    Para quando o pagamento foi lançado errado e não vale apagar um a um.
    Pede confirmação mostrando a soma, desfaz a quitação do veículo e
    manda tudo para a nuvem. Fica no log quem apagou, quando e quanto. */
+/* ============================================================
+   JANELA DE 48 HORAS DO CANCELAMENTO (regra do Dr. Frank, 20/12)
+   O 🚫 (cancelar todos os pagamentos à fábrica) só aparece nas
+   PRIMEIRAS 48 HORAS depois da quitação. Passado esse prazo o botão
+   desaparece da linha — a correção de um caso antigo continua sendo
+   feita pelo backup em Dados, como qualquer ajuste fora da janela.
+   ============================================================ */
+const JANELA_CANCELAMENTO_H = 48;
+
+function quandoQuitou(v, ps){
+  if(!v) v = {};
+  /* prioridade: quitação declarada → data do pagamento → carimbo do lançamento */
+  const cands = [];
+  if(v.quitacaoFabrica && v.quitacaoFabrica.data) cands.push(v.quitacaoFabrica.data);
+  if(v.dataPagamentoFabrica) cands.push(v.dataPagamentoFabrica);
+  (ps||[]).forEach(p=>{ if(p.criadoEm) cands.push(p.criadoEm); else if(p.data) cands.push(p.data); });
+  let melhor = null;
+  cands.forEach(c=>{
+    if(!c) return;
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(c) ? new Date(c+'T12:00') : new Date(c);
+    if(isNaN(d.getTime())) return;
+    if(!melhor || d > melhor) melhor = d;          // a mais recente manda
+  });
+  return melhor;
+}
+
+function podeCancelarPagamentos(chassi){
+  const v = DB.veiculos.find(x=>x.chassi===chassi) || {};
+  const ps = (DB.pagamentosFabrica||[]).filter(p=>p.chassi===chassi);
+  if(!ps.length) return {pode:false, motivo:'sem pagamento lançado'};
+  const q = quandoQuitou(v, ps);
+  if(!q) return {pode:true, horas:null};           // sem data: não bloqueia
+  const horas = (Date.now() - q.getTime()) / 3600000;
+  return {
+    pode: horas <= JANELA_CANCELAMENTO_H,
+    horas,
+    motivo: horas > JANELA_CANCELAMENTO_H
+      ? 'A quitação foi há ' + Math.floor(horas/24) + ' dia(s). O cancelamento só é permitido nas primeiras '
+        + JANELA_CANCELAMENTO_H + ' horas.'
+      : ''
+  };
+}
+
+/* ============================================================
+   CANCELAR TODOS OS PAGAMENTOS À FÁBRICA DE UM CARRO
+   O botão 🚫 da linha. Diferente de excluir um pagamento avulso:
+   apaga todos de uma vez, desfaz a quitação e avisa o que vai mudar
+   ANTES de apagar — com o número de pagamentos e o total.
+   ============================================================ */
+function cancelarPagamentosFab(chassi){
+  if(!precisaPermissao('pagamentos','del')) return;
+  const v = DB.veiculos.find(x=>x.chassi===chassi) || {};
+  const ps = (DB.pagamentosFabrica||[]).filter(p=>p.chassi===chassi);
+  if(!ps.length) return alert('Este carro não tem pagamento à fábrica lançado.');
+  /* a janela de 48h vale também para quem chamar a função direto */
+  const janela = podeCancelarPagamentos(chassi);
+  if(!janela.pode) return alert('Cancelamento indisponível.\n\n' + janela.motivo);
+
+  const total = ps.reduce((s,p)=>s+(+p.valor||0),0);
+  const juros = ps.reduce((m,p)=>Math.max(m, +p.jurosInformado||0), 0);
+  const datas = ps.map(p=>fmt(p.data)).join(' · ');
+
+  if(!confirm(
+    'CANCELAR TODOS os pagamentos à fábrica deste carro?\n\n' +
+    'Chassi: ' + chassi + '\n' +
+    'Veículo: ' + (veicRotulo(v)||'—') + '\n\n' +
+    'Pagamentos: ' + ps.length + '\n' +
+    'Total pago: ' + brl(total) + (juros>0.005 ? '\nJuro registrado: '+brl(juros) : '') + '\n' +
+    'Datas: ' + datas + '\n\n' +
+    'O carro volta a ficar EM ABERTO com a fábrica (saldo '+brl(custoFabrica(v)+juroEfetivoFabrica(v))+
+    ') e os juros voltam a correr.\n\n' +
+    'Esta ação não pode ser desfeita. O backup em Dados é o caminho para voltar atrás.'
+  )) return;
+
+  DB.pagamentosFabrica = (DB.pagamentosFabrica||[]).filter(p=>p.chassi!==chassi);
+  if(v){
+    delete v.quitacaoFabrica;
+    v.jurosCongelado = null;
+    v.jurosCusto = 0;
+    v.dataPagamentoFabrica = '';
+    v.jurosAjuste = 0; v.jurosAjusteEm = ''; v.jurosAjusteMotivo = '';
+  }
+  save();
+  try{ logAcao('Cancelou TODOS os pagamentos à fábrica','veiculos',
+        chassi + ' · ' + ps.length + ' pagamento(s) · ' + brl(total)); }catch(e){}
+  renderAll();
+  alert('Pagamentos cancelados.\n\n' + chassi + ' voltou a ficar em aberto com a fábrica.');
+}
+
 function excluirTodosPagFab(chassi){
   if(!precisaPermissao('pagamentos','del')) return;
   const ps = (DB.pagamentosFabrica||[]).filter(p=>p.chassi===chassi);
@@ -5885,9 +5993,13 @@ function custoFabrica(v){
    Carro VENDIDO não entra: ele saiu do estoque (ver noEstoque no cre-pagar) */
 function saldoFabrica(v){
   if(!v) return 0;
-  if(typeof noEstoque === 'function' && !noEstoque(v)) return 0;
   /* quitação declarada fecha a conta com a fábrica, mesmo por menos */
   if(v.quitacaoFabrica && v.quitacaoFabrica.data) return 0;
+  /* ATENÇÃO: aqui NÃO se filtra por "está no estoque".
+     Antes havia `if(!noEstoque(v)) return 0`, e carro VENDIDO que nunca foi
+     pago à fábrica ficava com saldo zero — a coluna PAGO/SALDO dizia
+     "Quitado à fábrica" num carro com R$ 0,00 pago (caso YJD4468, 20/12).
+     Saldo é conta: custo + juro − pago, tenha o carro saído ou não. */
   const juro = (typeof juroEfetivoFabrica==='function') ? juroEfetivoFabrica(v)
              : (typeof jurosFabrica==='function' ? jurosFabrica(v) : 0);
   return Math.max(0, custoFabrica(v) + juro - pagoFabrica(v.chassi));
