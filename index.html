@@ -207,6 +207,10 @@
     display:inline-flex; align-items:center; justify-content:center;
     font-size:11px; line-height:1; border-radius:6px;
   }
+  /* botão COM TEXTO dentro de .acts: o 22px é medida de ÍCONE. Com ela, o
+     texto "✅ Liberar acesso" transbordava os 22px e passava POR CIMA do
+     botão vizinho (🗑) — ele existia, mas ninguém conseguia clicar. */
+  .acts .b.wide{width:auto; min-width:22px; padding:0 7px; white-space:nowrap}
   .acts .b:has(+ .b){}                     /* sem efeito: mantém o seletor simples */
   td.acts-col{padding-left:2px; padding-right:2px; white-space:nowrap}
   /* A coluna de ações encolhe até caber: sem min-width, quem decide é o
@@ -363,7 +367,7 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.2.1</div>
+  <div class="logo-sub">Contas a Receber · v0.2.3</div>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -409,7 +413,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.2.1</span>
+      <span class="verchip" title="versão em uso">v0.2.3</span>
       <span id="topo-user"></span>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
       <button class="b sec sm" onclick="sair()" title="Sair">↩ <span class="lbl-txt">Sair</span></button>
@@ -1893,7 +1897,7 @@ async function renderUsuarios(){
     <table class="tbl"><thead><tr><th>E-mail cadastrado</th><th>Quando</th><th></th></tr></thead><tbody>
       ${pendentes.map(p=>`<tr><td>${esc(p.email)}</td><td>${new Date(p.criado).toLocaleString('pt-BR')}</td>
         <td><div class="acts">
-          <button class="b sm" onclick="liberarPendente('${esc(p.email)}')">✅ Liberar acesso</button>
+          <button class="b sm wide" onclick="liberarPendente('${esc(p.email)}')">✅ Liberar acesso</button>
           <button class="b sm dang" onclick="apagarPendente('${esc(p.email)}','${p.id}')" title="Apagar este cadastro e o e-mail">🗑</button>
         </div></td></tr>`).join('')}
     </tbody></table>
@@ -2616,7 +2620,7 @@ function renderPagar(){
           ${pode('pagamentos','edit')?`<button class="b sm sec" onclick="formCusto('${esc(v.chassi)}')" title="Custo e condição">✏️</button>`:''}
           ${(()=>{
             const nPag = (DB.pagamentosFabrica||[]).filter(p=>p.chassi===v.chassi).length;
-            return `<button class="b sm sec" onclick="gerirPagamentosFab('${esc(v.chassi)}')"
+            return `<button class="b sm sec wide" onclick="gerirPagamentosFab('${esc(v.chassi)}')"
               title="${nPag? 'Ver, alterar ou excluir os '+nPag+' pagamento(s) deste carro' : 'Nenhum pagamento lançado — abrir a janela de pagamentos'}">📄 ${nPag?nPag:0}</button>`;
           })()}
           ${(()=>{
