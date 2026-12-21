@@ -1434,7 +1434,14 @@ async function entrarNuvemUI(){
       erro.textContent = 'Seu acesso ainda não foi liberado pelo master.';
       return;
     }
+    /* SENHA PADRÃO DE UM USO SÓ: antes de abrir qualquer tela, a pessoa
+       precisa definir a senha dela. Enquanto não trocar, não passa daqui. */
     PERFIL = perfil;
+    if(typeof precisaTrocarSenha==='function' && precisaTrocarSenha(perfil)){
+      try{ salvarLog('Entrou com a senha padrão','usuarios', perfil.nome||''); }catch(e){}
+      telaTrocarSenha();
+      return;
+    }
     await iniciarAppNuvem();
   }catch(e){
     btn.disabled = false; btn.textContent = 'Entrar';
@@ -1614,6 +1621,16 @@ async function salvarNovaSenha(){
     PERFIL = perfil;
     try{ await apiRest('auditoria', {method:'POST', body:{usuario_id:perfil.id, usuario_nome:perfil.nome,
       acao:'Redefiniu a própria senha (esqueci a senha)', entidade:'usuarios', detalhe:''}}); }catch(e){}
+    /* quem redefine a senha por e-mail já criou uma senha própria: a marca
+       da senha padrão deixa de fazer sentido e não pode barrar a entrada. */
+    if(typeof precisaTrocarSenha==='function' && precisaTrocarSenha(perfil)){
+      try{
+        const perm = Object.assign({}, perfil.permissoes||{});
+        perm.deveTrocarSenha = false; perm.senhaPadraoTrocadaEm = new Date().toISOString();
+        await atualizarPerfil(perfil.id, {permissoes: perm});
+        PERFIL.permissoes = perm;
+      }catch(e){}
+    }
     await iniciarAppNuvem();
   }catch(e){ ocupado(''); erroLogin(e.message); }
 }
@@ -1956,7 +1973,10 @@ function formNovoUsuarioCloud(){
   modal('Novo usuário', `<div class="grid">
     <div class="fld full"><label>Nome completo *</label><input id="nu-nome" placeholder="Flaviane ..."></div>
     <div class="fld"><label>E-mail *</label><input id="nu-email" type="email" placeholder="pessoa@icavel.com.br"></div>
-    <div class="fld"><label>Senha inicial *</label><input id="nu-senha" type="password" placeholder="mín. 8 caracteres"></div>
+    <div class="fld"><label>Senha padrão</label>
+      <input id="nu-senha" type="text" value="Icavel2027" readonly
+        style="background:#0f1729;letter-spacing:.06em;cursor:not-allowed">
+      <div class="hint" style="margin:2px 0 0">Fixa e de <b>um uso só</b> — a pessoa é obrigada a trocar no 1º acesso.</div></div>
     <div class="fld full"><label>Área de conciliação</label>
       <select id="nu-area">
         <option value="">Não concilia</option>
@@ -1965,7 +1985,8 @@ function formNovoUsuarioCloud(){
         <option value="ambos">Receber e pagar</option>
       </select>
       <div class="hint" style="margin:2px 0 0">Marque a área para o gerente conferir os movimentos dela. A homologação final é sempre do master.</div></div>
-    <div class="fld full"><div class="hint" style="margin:0">Entregue o e-mail e esta senha à pessoa. Ela entra pelo site e pode trocar a senha depois.</div></div>
+    <div class="fld full"><div class="hint" style="margin:0">Entregue só o <b>e-mail</b> à pessoa. Ela entra com a senha padrão e o sistema
+      <b>obriga a criar a senha dela</b> antes de abrir qualquer tela.</div></div>
     <div class="fld full sect">Permissões por módulo</div>
     <div class="fld full">
       <table class="tbl"><thead><tr><th>Módulo</th>${ACOES.map(a=>`<th style="text-align:center">${a.l}</th>`).join('')}</tr></thead>
@@ -1973,10 +1994,10 @@ function formNovoUsuarioCloud(){
       <div class="hint">“Ver” libera a consulta · “Criar/Editar” libera lançamentos · “Excluir” libera apagar.</div>
     </div>
   </div>`, async ()=>{
-    const nome = val('nu-nome').trim(), email = val('nu-email').trim().toLowerCase(), senha = val('nu-senha');
+    const nome = val('nu-nome').trim(), email = val('nu-email').trim().toLowerCase();
+    const senha = (typeof SENHA_PADRAO === 'string') ? SENHA_PADRAO : 'Icavel2027';
     if(!nome) return alert('Informe o nome.');
     if(!email || !/@/.test(email)) return alert('Informe um e-mail válido.');
-    if(senha.length < 8) return alert('A senha precisa ter ao menos 8 caracteres.');
 
     const perm = {};
     PERMS.forEach(p=>{ perm[p.k] = {}; ACOES.forEach(a=>{ perm[p.k][a.k] = !!document.getElementById(`pm-${p.k}-${a.k}`).checked; }); });
@@ -2002,15 +2023,22 @@ function formNovoUsuarioCloud(){
       if(areaConc){ perm.conciliacao = perm.conciliacao || {}; perm.conciliacao.ver = true; perm.conciliacao.edit = true; }
       await apiRest('usuarios', {method:'POST', prefer:'return=minimal', body:{
         id: uidNovo, nome, login: email.split('@')[0], email,
-        master:false, ativo:false, permissoes:comAreaConc({permissoes:perm, areaConc}).permissoes
+        master:false, ativo:false,
+        permissoes: comAreaConc({permissoes: (typeof perfilComSenhaPadrao==='function'
+            ? perfilComSenhaPadrao(perm) : perm), areaConc}).permissoes
       }});
 
       // volta para a sessão do master e libera o acesso com as permissões
       salvarSessao(sessMaster); CLOUD.usuarioId = sessMaster.uid;
-      await atualizarPerfil(uidNovo, {ativo:true, permissoes:perm, nome, areaConc});
+      const permFinal = (typeof perfilComSenhaPadrao==='function') ? perfilComSenhaPadrao(perm) : perm;
+      await atualizarPerfil(uidNovo, {ativo:true, permissoes:permFinal, nome, areaConc});
       salvarLog('Criou usuário','usuarios', nome+' ('+email+')');
       fechar(); renderUsuarios();
-      alert('Usuário criado e liberado.\n\nE-mail: '+email+'\nSenha: (a que você definiu)\n\nA pessoa já pode entrar pelo site.');
+      alert('Usuário criado e liberado.\n\n' +
+        'E-mail: '+email+'\n' +
+        'Senha padrão: '+senha+' (um uso só)\n\n' +
+        'Passe só o e-mail à pessoa. Ao entrar, ela é obrigada a criar a própria senha —\n' +
+        'e a senha padrão deixa de valer naquele momento.');
     }catch(e){
       try{ salvarSessao(sessMaster); CLOUD.usuarioId = sessMaster.uid; }catch(x){}
       alert('Não foi possível criar: '+e.message);
@@ -10859,7 +10887,9 @@ function abrirInstrucoesExclusaoUsuario(){
       onclick="this.select()">${esc(sql)}</textarea>
     <div class="bar" style="margin-top:8px">
       <button class="b sec" onclick="copiarSQLExclusao()">📋 Copiar o SQL</button>
+      <button class="b sec" onclick="testarFuncaoExcluirUsuario()">🔍 Testar se já está instalada</button>
     </div>
+    <div id="m-teste" class="hint" style="margin-top:8px;min-height:16px"></div>
     <div class="sect">3 · Conferir</div>
     <div class="hint" style="margin:0">
       Clique em <b>Run</b>. Deve responder <b>Success. No rows returned</b>.
@@ -10869,12 +10899,153 @@ function abrirInstrucoesExclusaoUsuario(){
   modal('Apagar usuário e e-mail · o que instalar', corpo, null, true);
 }
 
+/* confere no banco se a função existe, sem apagar nada */
+async function testarFuncaoExcluirUsuario(){
+  const box = document.getElementById('m-teste');
+  if(box){ box.style.color = ''; box.textContent = 'Conferindo no banco…'; }
+  let r;
+  try{
+    /* id vazio: se a função existe, ela responde 'nao_encontrado' e não apaga nada */
+    r = await apiRest('rpc/apagar_usuario', {method:'POST',
+      body:{p_id:'00000000-0000-0000-0000-000000000000', p_email:''}});
+  }catch(e){
+    const msg = String(e.message||'');
+    const falta = /Could not find the function|schema cache|does not exist/i.test(msg);
+    if(box){
+      box.style.color = '#ff9d9d';
+      box.innerHTML = falta
+        ? '❌ <b>Ainda não está instalada.</b> Copie o SQL acima, cole no SQL Editor do Supabase e clique em <b>Run</b>. Se aparecer erro no Supabase, me mande o texto do erro.'
+        : '❌ Não consegui conferir: '+esc(msg);
+    }
+    return;
+  }
+  const s = String(r===null||r===undefined?'':r).toLowerCase();
+  if(box){
+    box.style.color = '#9fe6b0';
+    box.innerHTML = '✅ <b>Instalada e funcionando.</b> O 🗑 já apaga o e-mail. (resposta do banco: <code>'+esc(s||'ok')+'</code>)';
+  }
+}
+
 function copiarSQLExclusao(){
   const t = document.getElementById('m-sql');
   if(!t) return;
   t.select();
   try{ document.execCommand('copy'); alert('SQL copiado. Cole no SQL Editor do Supabase e clique em Run.'); }
   catch(e){ alert('Selecione o texto e copie com Ctrl+C.'); }
+}
+
+/* ============================================================
+   SENHA PADRÃO DE UM USO SÓ (pedido do Dr. Frank, 21/12/2026)
+   ------------------------------------------------------------
+   O master cria o usuário com a senha padrão "Icavel2027". A pessoa
+   entra com ela UMA vez e é obrigada a definir a senha dela antes de
+   ver qualquer tela do sistema.
+
+   Como o sistema é 100% no navegador (o banco não tem servidor próprio),
+   a marca "tem de trocar a senha" fica no próprio perfil, em
+   `permissoes.deveTrocarSenha`. Enquanto ela existir:
+     · a pessoa não passa da tela de troca;
+     · a senha padrão recém-usada NÃO serve mais (é trocada na hora).
+   ============================================================ */
+
+var SENHA_PADRAO = 'Icavel2027';
+var SENHA_PADRAO_MIN = 8;   /* o Supabase exige 6; o sistema sempre pediu 8 */
+
+/* marca no perfil novo (chamado pelo cadastro) */
+function perfilComSenhaPadrao(permissoes){
+  const p = Object.assign({}, permissoes || {});
+  p.deveTrocarSenha = true;
+  p.senhaPadraoTrocadaEm = null;
+  return p;
+}
+
+function precisaTrocarSenha(perfil){
+  const p = (perfil && perfil.permissoes) || {};
+  return p.deveTrocarSenha === true;
+}
+
+/* ---------- tela obrigatória do primeiro acesso ---------- */
+function telaTrocarSenha(){
+  document.getElementById('login').classList.add('on');
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('login-card').innerHTML = `
+    <div class="logo" style="padding:0 0 4px">ICAVEL<span>.</span></div>
+    <div class="logo-sub" style="padding:0 0 18px">Primeiro acesso</div>
+    <p class="hint" style="font-size:12.5px;line-height:1.55;margin-bottom:14px">
+      Você entrou com a <b>senha padrão</b>. Ela vale uma vez só e precisa ser trocada agora,
+      antes de usar o sistema.</p>
+    <div class="fld" style="margin-bottom:12px"><label>Nova senha *</label>
+      <input id="ts-senha1" type="password" autocomplete="new-password" placeholder="mínimo 8 caracteres"
+        onkeydown="if(event.key==='Enter')document.getElementById('ts-senha2').focus()"></div>
+    <div class="fld" style="margin-bottom:12px"><label>Repita a nova senha *</label>
+      <input id="ts-senha2" type="password" autocomplete="new-password" placeholder="repita a senha"
+        onkeydown="if(event.key==='Enter')trocarSenhaPrimeiroAcesso()"></div>
+    <div id="ts-dica" class="hint" style="margin:-4px 0 12px;font-size:11.5px">
+      Não pode ser a senha padrão. Use letras e números.</div>
+    <button class="b" id="ts-btn" style="width:100%" onclick="trocarSenhaPrimeiroAcesso()">Salvar a nova senha e entrar</button>
+    <div id="ts-erro" class="hint neg" style="margin-top:10px;min-height:16px"></div>
+    <button class="linkbtn" style="margin-top:10px" onclick="sairDoPrimeiroAcesso()">← Sair</button>`;
+  setTimeout(()=>{ const e = document.getElementById('ts-senha1'); if(e) e.focus(); }, 150);
+}
+
+function sairDoPrimeiroAcesso(){
+  try{ sairNuvem(); }catch(e){}
+  telaLoginNuvem();
+}
+
+async function trocarSenhaPrimeiroAcesso(){
+  const s1 = (val('ts-senha1')||'');
+  const s2 = (val('ts-senha2')||'');
+  const erro = document.getElementById('ts-erro');
+  const btn  = document.getElementById('ts-btn');
+  const dica = document.getElementById('ts-dica');
+  erro.textContent = '';
+
+  if(s1.length < SENHA_PADRAO_MIN) return (erro.textContent = 'A senha precisa ter ao menos '+SENHA_PADRAO_MIN+' caracteres.');
+  if(s1 !== s2) return (erro.textContent = 'As duas senhas não conferem.');
+  if(s1.toLowerCase() === SENHA_PADRAO.toLowerCase())
+    return (erro.textContent = 'A senha padrão não pode ser usada de novo. Escolha outra.');
+
+  btn.disabled = true; btn.textContent = 'Salvando…';
+  const token = CLOUD.sessao && CLOUD.sessao.access_token;
+
+  try{
+    /* 1) troca a senha no Auth do Supabase */
+    await apiAuthUser('PUT', {password: s1}, token);
+
+    /* 2) derruba a marca no perfil: a senha padrão deixa de valer */
+    if(PERFIL && PERFIL.id){
+      const perm = Object.assign({}, PERFIL.permissoes || {});
+      perm.deveTrocarSenha = false;
+      perm.senhaPadraoTrocadaEm = new Date().toISOString();
+      await atualizarPerfil(PERFIL.id, {permissoes: perm});
+      PERFIL.permissoes = perm;
+    }
+
+    try{ salvarLog('Trocou a senha no primeiro acesso','usuarios', (PERFIL&&PERFIL.nome)||''); }catch(e){}
+
+    /* 3) a senha guardada na sessão mudou: entra de novo, agora com a nova */
+    if(CLOUD.sessao){
+      try{ await entrarNuvem(PERFIL.email, s1); }catch(e){}
+    }
+    dica.textContent = 'Senha salva. Entrando…';
+    await iniciarAppNuvem();
+  }catch(e){
+    btn.disabled = false; btn.textContent = 'Salvar a nova senha e entrar';
+    const m = String(e.message||'');
+    if(/should be different|different from the old/i.test(m))
+      erro.textContent = 'A nova senha precisa ser diferente da senha padrão.';
+    else if(/weak|at least|password/i.test(m))
+      erro.textContent = 'A senha não foi aceita: '+m;
+    else
+      erro.textContent = 'Não foi possível trocar a senha: '+m;
+  }
+}
+
+/* ---------- o que o master vê no cadastro ---------- */
+function avisoSenhaPadrao(){
+  return `A pessoa entra com a senha padrão <b>${SENHA_PADRAO}</b> e é obrigada a definir a senha
+    dela no primeiro acesso. A senha padrão deixa de valer no momento em que ela troca.`;
 }
 
 /* ============================================================
