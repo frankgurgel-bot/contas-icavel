@@ -818,6 +818,7 @@
     <div id="dados-conferencia"></div>
     <div class="bar" style="margin-top:18px">
       <button class="b sec" data-perm="dados:del" onclick="abrirLimpezaDocumentos()">🧹 Limpeza de documentos dos pedidos</button>
+      <button class="b sec" data-perm="dados:edit" id="btn-excluir-email" onclick="abrirInstrucoesExclusaoUsuario()" title="Apagar um usuário também apaga o e-mail dele no Auth">👤 Apagar usuário e e-mail</button>
 
     </div>
   </section>
@@ -1903,7 +1904,7 @@ async function renderUsuarios(){
       <td>
         <button class="b sm sec" onclick="formUsuario('${u.id}')" title="Alterar nome, área e permissões">✏️ Alterar</button>
         ${u.id!==PERFIL.id?`<button class="b sm ${u.ativo?'dang':'sec'}" onclick="bloquearUsuario('${u.id}',${!u.ativo})">${u.ativo?'🚫 Bloquear':'✅ Ativar'}</button>`:''}
-        ${u.id!==PERFIL.id && !u.master?`<button class="b sm dang" onclick="excluirUsuario('${u.id}')" title="Apagar o usuário">🗑</button>`:''}
+        ${u.id!==PERFIL.id && !u.master?`<button class="b sm dang" onclick="apagarUsuarioDaLista('${u.id}')" title="Apagar o usuário e o e-mail">🗑</button>`:''}
       </td></tr>`).join('')}</tbody></table>
     <div class="hint">Quem cria a conta pelo login entra bloqueado; libere aqui marcando as permissões.</div>`;
   renderLogNuvem();
@@ -2013,6 +2014,12 @@ function formNovoUsuarioCloud(){
 /* apagar usuário: remove o perfil. A conta de login continua no Auth do
    Supabase (só o dono do projeto remove por lá), mas sem perfil a pessoa
    NÃO consegue entrar no sistema. */
+/* rótulo do botão: apaga o usuário E o e-mail */
+async function apagarUsuarioDaLista(id){
+  if(typeof excluirUsuarioComEmail === 'function') return excluirUsuarioComEmail(id);
+  return excluirUsuario(id);
+}
+
 async function excluirUsuario(id){
   if(!isMaster()) return alert('Apenas o master pode apagar usuários.');
   if(id === PERFIL.id) return alert('Você não pode apagar o seu próprio usuário.');
@@ -10654,6 +10661,187 @@ function buscarOutroCliente(){
 function fecharCamada(){
   if(typeof fecharCamadaAcima==='function') return fecharCamadaAcima();
   if(typeof fechar === 'function') fechar();
+}
+
+/* ============================================================
+   EXCLUSÃO DE USUÁRIO COM O E-MAIL (regra do Dr. Frank, 21/12/2026)
+   ------------------------------------------------------------
+   Apagar a linha de `usuarios` só tirava o PERFIL: a conta de login
+   (o e-mail em `auth.users`) continuava existindo no Supabase. Quem
+   fosse excluído ainda ficava no Auth, ocupando o e-mail — e não dava
+   para recadastrar a mesma pessoa com o mesmo e-mail.
+
+   Aqui o e-mail é apagado de verdade. Sem a service_role no navegador
+   (que não pode existir: qualquer um leria a chave), a remoção passa
+   por uma **função no Supabase** que roda com permissão de servidor.
+   A função confere se quem está chamando é master, olhando a tabela
+   `usuarios` — o mesmo critério que o sistema usa nas telas.
+   ============================================================ */
+
+const FUNCAO_EXCLUIR_USUARIO = 'excluir-usuario';
+
+/* chama a função do Supabase e devolve {ok, texto} */
+async function excluirContaDeLogin(id, email){
+  /* no modo offline não existe nuvem: nada a apagar lá */
+  if(typeof SUPA_URL === 'undefined') return {ok:false, motivo:'sem-nuvem', texto:'o arquivo offline não fala com o servidor'};
+  const sess = (typeof CLOUD !== 'undefined' && CLOUD.sessao) ? CLOUD.sessao : null;
+  const token = sess && sess.access_token ? sess.access_token : '';
+  if(!token) return {ok:false, texto:'Sessão sem token — entre novamente no sistema.'};
+
+  let r, txt = '', j = null;
+  try{
+    r = await fetch(`${SUPA_URL}/functions/v1/${FUNCAO_EXCLUIR_USUARIO}`, {
+      method:'POST',
+      headers:{ 'apikey':SUPA_KEY, 'Authorization':'Bearer '+token, 'Content-Type':'application/json' },
+      body: JSON.stringify({ user_id: id, email: email || '' })
+    });
+    txt = await r.text();
+    try{ j = JSON.parse(txt||'{}'); }catch(e){}
+  }catch(e){
+    return {ok:false, motivo:'rede', texto:'Não foi possível falar com o servidor: '+e.message};
+  }
+
+  if(r.ok && (!j || j.ok !== false)) return {ok:true, texto:(j && j.message) || 'e-mail apagado'};
+
+  /* traduz o que costuma acontecer */
+  const corpo = String(txt||'');
+  const status = r.status;
+  let motivo = 'outro', texto = (j && (j.error || j.message)) || corpo.slice(0,200) || ('HTTP '+status);
+
+  if(status === 404 || /not\s*found|does not exist|no Function/i.test(corpo)){
+    motivo = 'sem-funcao';
+    texto = 'a função "' + FUNCAO_EXCLUIR_USUARIO + '" ainda não foi instalada no projeto';
+  } else if(status === 401 || /unauthorized|jwt|token/i.test(corpo)){
+    motivo = 'sem-sessao';
+    texto = 'a sessão expirou; entre novamente e repita';
+  } else if(status === 403 || /master|permiss/i.test(corpo)){
+    motivo = 'sem-permissao';
+    texto = 'o servidor recusou: só o master pode apagar contas';
+  }
+  return {ok:false, motivo, texto};
+}
+
+/* ---------- exclusão do usuário, do perfil e do e-mail ---------- */
+async function excluirUsuarioComEmail(id){
+  if(!isMaster()) return alert('Apenas o master pode apagar usuários.');
+  if(id === PERFIL.id) return alert('Você não pode apagar o seu próprio usuário.');
+
+  let alvo = null;
+  try{ const rows = await apiRest(`usuarios?id=eq.${id}&select=*`); alvo = (rows||[]).map(normalizarPerfil)[0] || null; }catch(e){}
+  if(alvo && alvo.master) return alert('Não é possível apagar um usuário master.');
+
+  const nome  = alvo ? (alvo.nome  || 'este usuário') : 'este usuário';
+  const email = alvo ? (alvo.email || '') : '';
+
+  if(!confirm('Apagar o usuário "'+nome+'"?\n\n' +
+      (email ? 'E-mail: '+email+'\n\n' : '') +
+      'O ACESSO e o E-MAIL serão apagados. A pessoa deixa de conseguir entrar e o e-mail fica\n' +
+      'livre para ser cadastrado de novo.\n\n' +
+      'Os lançamentos que ela já fez continuam registrados com o nome dela.\n\n' +
+      'Esta ação não pode ser desfeita.')) return;
+
+  /* 1) o e-mail (conta de login) */
+  let conta = {ok:true, texto:'sem e-mail cadastrado'};
+  if(email || id){
+    conta = await excluirContaDeLogin(id, email);
+  }
+
+  /* 2) o perfil: só apaga depois de resolver o e-mail, para o usuário
+        continuar visível na lista se a remoção da conta falhar */
+  if(!conta.ok && conta.motivo !== 'sem-funcao'){
+    const seguir = confirm(
+      'O E-MAIL não foi apagado.\n\nMotivo: ' + conta.texto + '\n\n' +
+      'Apagar mesmo assim o cadastro na lista de usuários?\n' +
+      '(o e-mail continuaria existindo no Auth do Supabase, e a pessoa não entra no sistema)'
+    );
+    if(!seguir) return;
+  }
+
+  try{
+    await apiRest(`usuarios?id=eq.${id}`, {method:'DELETE', prefer:'return=minimal'});
+    salvarLog('Apagou usuário','usuarios', nome + (email ? ' ('+email+')' : ''));
+    renderUsuarios();
+
+    if(conta.ok){
+      alert('Usuário "'+nome+'" apagado.\n\n' +
+        (email ? 'O e-mail '+email+' também foi removido do login.\n' : '') +
+        'A pessoa não consegue mais entrar e o e-mail está livre para um novo cadastro.');
+    } else {
+      alert('Cadastro apagado.\n\n' +
+        '⚠ O e-mail ' + (email||'') + ' NÃO foi removido: ' + conta.texto + '.\n\n' +
+        'Para apagar de vez, veja o passo a passo em Dados → Instalar a função de exclusão de usuário.');
+    }
+  }catch(e){
+    alert('Não foi possível apagar o cadastro: '+e.message +
+      '\n\nAlternativa: use o botão 🚫 Bloquear — a pessoa para de entrar e o histórico fica igual.');
+  }
+}
+
+/* ============================================================
+   O QUE PRECISA SER INSTALADO NO SUPABASE (o Dr. Frank faz)
+   Sem isso o e-mail não pode ser apagado do navegador: a chave que
+   fica no site é pública, e só uma função no servidor tem poder de
+   apagar uma conta de login.
+   ============================================================ */
+function abrirInstrucoesExclusaoUsuario(){
+  const sql = instrucoesFuncaoExcluirUsuario();
+  const corpo = `
+    <div class="hint" style="margin:0 0 12px">
+      Para o <b>e-mail</b> ser apagado junto com o usuário, o Supabase precisa de uma função no servidor.
+      Sem ela, o sistema apaga o cadastro mas o e-mail continua existindo no Auth — e não dá para
+      cadastrar a mesma pessoa de novo com o mesmo e-mail.
+    </div>
+    <div class="sect">1 · Abrir o SQL Editor do projeto</div>
+    <div class="hint" style="margin:0 0 12px">
+      Entre em <b>supabase.com/dashboard</b> → projeto <b>ukwfouwxhpxotrwwxxre</b> → menu <b>SQL Editor</b> →
+      <b>New query</b>.
+    </div>
+    <div class="sect">2 · Colar e rodar este SQL</div>
+    <textarea id="m-sql" rows="14" readonly style="width:100%;font-family:ui-monospace,monospace;font-size:11.5px"
+      onclick="this.select()">${esc(sql)}</textarea>
+    <div class="bar" style="margin-top:8px">
+      <button class="b sec" onclick="copiarSQLExclusao()">📋 Copiar o SQL</button>
+    </div>
+    <div class="sect">3 · Conferir</div>
+    <div class="hint" style="margin:0">
+      Clique em <b>Run</b>. Deve responder <b>Success. No rows returned</b>.
+      Depois disso, apagar um usuário na lista também apaga o e-mail dele.<br><br>
+      O SQL só permite a exclusão para quem é <b>master</b> na tabela <b>usuarios</b> — ninguém mais
+      consegue apagar conta de login pelo sistema.
+    </div>`;
+  modal('Apagar usuário e e-mail · o que instalar', corpo, null, true);
+}
+
+function copiarSQLExclusao(){
+  const t = document.getElementById('m-sql');
+  if(!t) return;
+  t.select();
+  try{ document.execCommand('copy'); alert('SQL copiado. Cole no SQL Editor do Supabase e clique em Run.'); }
+  catch(e){ alert('Selecione o texto e copie com Ctrl+C.'); }
+}
+
+function instrucoesFuncaoExcluirUsuario(){
+  const sql = `create or replace function public.excluir_usuario(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  -- quem chama precisa ser master na tabela usuarios
+  if not exists (
+    select 1 from public.usuarios u
+     where u.id = auth.uid() and u.master = true
+  ) then
+    raise exception 'somente o master pode apagar contas';
+  end if;
+
+  delete from auth.users where id = p_id;
+end;
+$$;
+revoke all on function public.excluir_usuario(uuid) from public;
+grant execute on function public.excluir_usuario(uuid) to authenticated;`;
+  return sql;
 }
 
 /* ============================================================
