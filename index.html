@@ -201,6 +201,18 @@
      vertical de 6 linhas e a linha do carro ia a 156px de altura — era o
      "espaço grande entre um carro e outro". Agora a linha acompanha a
      altura do texto (2 linhas de hint) e a tabela fica densa. */
+  /* Conciliação: 9 colunas. Com a fonte e o respiro das outras tabelas,
+     "Data" caía para 33px e a linha ia a 288px de altura em 1024px.
+     Aqui o texto cede antes de empurrar a tabela para fora da tela. */
+  .tbl-conc{font-size:11.5px; table-layout:auto}
+  .tbl-conc th, .tbl-conc td{padding:6px 4px}
+  @media(max-width:1150px){
+    .tbl-conc{font-size:10.8px}
+    .tbl-conc th, .tbl-conc td{padding:5px 3px}
+    .tbl-conc .tag{font-size:9px}
+  }
+  .tbl-conc .tag{font-size:9.5px; white-space:normal; line-height:1.25}
+  .tbl-conc .hint{font-size:10px; line-height:1.25}
   .acts{display:flex; flex-wrap:nowrap; gap:2px; justify-content:flex-end; align-items:center}
   .acts .b{
     padding:0; min-width:22px; width:22px; height:22px;
@@ -823,6 +835,7 @@
     <div class="bar" style="margin-top:18px">
       <button class="b sec" data-perm="dados:del" onclick="abrirLimpezaDocumentos()">🧹 Limpeza de documentos dos pedidos</button>
       <button class="b sec" data-perm="dados:edit" id="btn-excluir-email" onclick="abrirInstrucoesExclusaoUsuario()" title="Apagar um usuário também apaga o e-mail dele no Auth">👤 Apagar usuário e e-mail</button>
+      <button class="b sec" data-perm="dados:ver" onclick="abrirConferenciaBase()" title="Compara a nuvem com a tela: nada foi apagado?">🔍 Conferir a base</button>
 
     </div>
   </section>
@@ -2769,7 +2782,7 @@ function formPagamento(chassi){
     <div class="fld full"><div id="m-ppreview" class="hint"></div></div>
     <div class="fld full" id="m-pquita-box" style="display:none"></div>
     ${typeof blocoComprovante==='function' ? blocoComprovante(null) : ''}
-  </div>`, ()=>{
+  </div>`, async ()=>{
     const ch = val('m-pv'), valor = +val('m-pvalor');
     if(!ch) return alert('Escolha o veículo.');
     if(!valor || valor <= 0) return alert('Informe o valor pago.');
@@ -3118,7 +3131,7 @@ function editarPagFab(id, chassi){
     <div class="fld full"><label>Observação</label><input id="m-obs" value="${esc(p.obs||'')}"></div>
     <div class="fld full"><div id="m-edprev" class="hint"></div></div>
     ${typeof blocoComprovante==='function' ? blocoComprovante(p) : ''}
-  </div>`, ()=>{
+  </div>`, async ()=>{
     const novo = valorMoeda('m-valor')||0;
     if(!novo || novo <= 0) return alert('Informe o valor pago.');
     const outros = (DB.pagamentosFabrica||[]).filter(x=>x.chassi===chassi && x.id!==id).reduce((s,x)=>s+(+x.valor||0),0);
@@ -3139,7 +3152,9 @@ function editarPagFab(id, chassi){
       jurosCalculado: Math.round(calc*100)/100,
       jurosAjuste: ajusteJ,
       jurosMotivo: (val('m-pjmotivo')||'').trim(),
-      comprovantes: (typeof comprovantesDoForm==='function' ? comprovantesDoForm() : (p.comprovantes||[]))});
+      comprovantes: (typeof comprovantesDoForm==='function'
+        ? await anexosParaSalvar('comprovantes-fabrica', p.chassi||p.id, comprovantesDoForm())
+        : (p.comprovantes||[]))});
 
     /* o ajuste fica no histórico do pagamento; o juro vem só da taxa */
     if(Math.abs(ajusteJ) > 0.005){
@@ -3523,7 +3538,8 @@ function relPagamentos(){
     ${ps.map(p=>{ const v = DB.veiculos.find(x=>x.chassi===p.chassi)||{};
       linhas.push([p.data, p.chassi, veicRotulo(v), p.forma, p.conta, (+p.valor).toFixed(2), p.obs]);
       return `<tr><td>${fmt(p.data)}</td><td>${esc(p.chassi)}<div class="hint" style="margin:0">${esc(veicRotulo(v)||'')}</div></td>
-      <td>${esc(p.forma||'—')}</td><td>${esc(p.conta||'—')}</td><td class="num"><b>${brl(p.valor)}</b>${seloConc(p)}</td>
+      <td>${esc(p.forma||'—')}</td><td>${esc(p.conta||'—')}</td>
+      <td class="num"><b>${brl(p.valor)}</b>${seloConc(p)}${typeof seloComprovante==='function'?seloComprovante(p):''}</td>
       <td>${pode('pagamentos','edit')?`<button class="b sm sec" onclick="editarPagFab('${p.id}','${esc(p.chassi)}')">✏️</button>`:''}</td></tr>`;}).join('')}
     </tbody><tfoot><tr style="background:var(--panel2);font-weight:700"><td colspan="4">Total pago</td><td class="num">${brl(ps.reduce((s,p)=>s+p.valor,0))}</td><td></td></tr></tfoot></table>`;
   }
@@ -3824,7 +3840,20 @@ function renderConciliacao(){
       : '<div class="empty">Você não tem área de conciliação definida. Peça ao master para indicar se você concilia contas a receber, a pagar, ou ambas.</div>';
     return;
   }
-  if(!lista.length){ corpo.innerHTML = '<div class="empty">Nenhum movimento com esse filtro.</div>'; return; }
+  if(!lista.length){
+    /* tela vazia não é bloqueio: dizer QUANTOS movimentos existem e em qual filtro */
+    const porStatus = {pendente:'aguardando conciliação', conferido:'conferidos pelo gerente',
+                       conciliado:'conciliados', rejeitado:'rejeitados'};
+    const onde = todos.reduce((m,x)=>{ m[x.conc]=(m[x.conc]||0)+1; return m; }, {});
+    const resumo = Object.keys(onde).map(k=>`${onde[k]} ${porStatus[k]||k}`).join(' · ');
+    corpo.innerHTML = `<div class="empty">
+      <b>Nenhum movimento neste filtro.</b><br>
+      Existem ${todos.length} movimento(s) no total: ${resumo}.<br>
+      <span class="hint" style="display:block;margin-top:6px">
+        Troque o filtro acima (ou escolha <b>Todos</b>) para ver os outros.</span>
+    </div>`;
+    return;
+  }
 
   const podeAlgum = lista.some(x=>acoesDoUsuario(x.tipo, x.conc).conciliar);
 
@@ -3841,10 +3870,13 @@ function renderConciliacao(){
       <button class="b sec" onclick="marcarTodosConc(false)">Limpar</button>
       <span class="hint" style="margin:0">Total selecionado: <b id="conc-sel-total">R$ 0,00</b></span>
     </div>`:''}
-    <table class="tbl"><thead><tr>
+    <table class="tbl tbl-conc"><thead><tr>
       ${(st==='pendente'||st==='conferido') && podeAlgum ? '<th style="width:34px"><input type="checkbox" onchange="marcarTodosConc(this.checked)" style="width:16px;height:16px"></th>' : ''}
-      <th>Data</th><th>Tipo</th><th>Veículo / cliente</th><th>Descrição</th>
-      <th class="num">Valor</th><th>Lançado por</th><th>Situação</th><th style="min-width:120px">Ações</th></tr></thead><tbody>
+      <th style="min-width:84px;white-space:nowrap">Data</th><th>Tipo</th>
+      <th style="min-width:112px">Veículo / cliente</th><th>Descrição</th>
+      <th class="num" style="min-width:92px">Valor</th>
+      <th style="min-width:118px">Situação</th>
+      <th class="acts-th">Comprovante / ações</th></tr></thead><tbody>
     ${lista.map(x=>{
       const ac = acoesDoUsuario(x.tipo, x.conc);
       const sel = (st==='pendente'||st==='conferido') && ac.conciliar;
@@ -3852,16 +3884,20 @@ function renderConciliacao(){
       <tr>
         ${(st==='pendente'||st==='conferido') && podeAlgum ? `<td>${sel?`<input type="checkbox" class="conc-chk" data-tipo="${x.tipo}" data-id="${x.id}"
           data-valor="${x.valor}" onchange="somaSelecionadosConc()" style="width:16px;height:16px">`:''}</td>`:''}
-        <td>${fmt(x.data)}</td>
+        <td style="white-space:nowrap">${fmt(x.data)}
+          <div class="hint" style="margin:0">${esc(x.quem)}</div></td>
         <td>${x.tipo==='recebimento'
             ? '<span class="tag t-aberto">Recebimento</span>'
             : '<span class="tag t-div">Pagamento</span>'}</td>
         <td>${esc(x.chassi||'—')}<div class="hint" style="margin:0">${esc(x.cliente || x.carro)}</div></td>
         <td>${esc(x.desc)}${x.reg.concObs? `<div class="hint neg" style="margin:0">${x.conc==='rejeitado'?'Devolvido':'Obs.'}: ${esc(x.reg.concObs)}</div>`:''}</td>
         <td class="num"><b>${brl(x.valor)}</b></td>
-        <td>${esc(x.quem)}</td>
         <td>${badgeConc(x.conc)}${x.reg.concEm? `<div class="hint" style="margin:0">${new Date(x.reg.concEm).toLocaleDateString('pt-BR')} · ${esc(x.reg.concPor||'')}</div>`:''}</td>
-        <td style="white-space:nowrap">${ac.conciliar? `
+        <td class="acts-col" style="white-space:nowrap">
+          ${(typeof seloComprovanteConc==='function') ? seloComprovanteConc(x) : ''}
+          ${(typeof verDetalheConc==='function')? `
+          <button class="b sm sec" onclick="verDetalheConc('${x.tipo}','${x.id}')" title="Consultar os dados e os comprovantes">🔍</button>`:''}
+          ${ac.conciliar? `
           <button class="b sm ok" onclick="conciliarItem('${x.tipo}','${x.id}')" title="${ac.rotulo==='master'?'Conciliar como master':('Conferir como gerente')}">✅</button>`:''}
           ${ac.rejeitar? `<button class="b sm dang" onclick="formRejeitar('${x.tipo}','${x.id}')" title="Devolver">✖</button>`:''}
           ${ac.reabrir? `<button class="b sm sec" onclick="reabrirConc('${x.tipo}','${x.id}')" title="Reabrir conciliação">↩</button>`:''}
@@ -4045,6 +4081,168 @@ function atualizarBadgeConc(){
   btn.innerHTML = '✅ Conciliação' + (n
     ? ` <span style="background:var(--warn);color:#1a1206;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:800">${n}</span>`
     : '');
+}
+
+/* ============================================================
+   CONSULTA DO MASTER NA CONCILIAÇÃO (pedido de 21/12/2026)
+   ------------------------------------------------------------
+   O master precisa CONFERIR antes de homologar: ver o comprovante
+   anexado (foto ou PDF) e todos os dados do recebimento/pagamento,
+   sem sair da tela de conciliação.
+
+   Antes: a linha mostrava só data, tipo, valor e autor. O comprovante
+   ficava escondido nos lançamentos de origem — o master homologava
+   sem ver a prova.
+   ============================================================ */
+
+/* acha o registro pela origem — usa a mesma coleta da conciliação */
+function regDaConciliacao(tipo, id){
+  const itens = (typeof itensConciliacao === 'function') ? itensConciliacao() : [];
+  return itens.find(x => x.tipo === tipo && x.id === id) || null;
+}
+
+/* quantos comprovantes o movimento tem */
+function comprovantesDoItem(item){
+  if(!item || !item.reg) return [];
+  return item.reg.comprovantes || [];
+}
+
+/* selo 📎 n na linha — abre os comprovantes direto */
+function seloComprovanteConc(item){
+  const lista = comprovantesDoItem(item);
+  if(!lista.length) return '';
+  return `<span class="tag t-aberto" style="cursor:pointer" title="${lista.length} comprovante(s) anexado(s) — clique para ver"
+    onclick="event.stopPropagation();verComprovantesConc('${item.tipo}','${item.id}')">📎 ${lista.length}</span>`;
+}
+
+/* ---------- janela: ver os comprovantes ---------- */
+function verComprovantesConc(tipo, id){
+  const item = regDaConciliacao(tipo, id);
+  if(!item) return alert('Este movimento não está mais disponível.');
+  const lista = comprovantesDoItem(item);
+  if(!lista.length) return alert('Este movimento não tem comprovante anexado.');
+
+  const cartoes = lista.map((c,i)=>`
+    <div style="border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--panel2)">
+      ${c.tipo === 'pdf'
+        ? `<button class="b sec sm" onclick="verComprovanteConc('${tipo}','${id}',${i})">📄 PDF · ${c.kb||0} KB</button>`
+        : `<img data-anexo="${esc(c.path||'')}" src="${c.dataUrl||''}"
+             style="width:170px;height:170px;object-fit:cover;border-radius:6px;cursor:pointer"
+             onclick="verComprovanteConc('${tipo}','${id}',${i})">`}
+      <div class="hint" style="margin:4px 0 0;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+        title="${esc(c.nome||'')}">${esc(c.nome||'arquivo')}</div>
+    </div>`).join('');
+
+  document.getElementById('mbox-in').className = 'modal wide';
+  document.getElementById('mbox-body').innerHTML = `
+    <h2>Comprovantes · ${item.tipo==='recebimento'?'recebimento':'pagamento'} de ${brl(item.valor)}</h2>
+    <div class="hint" style="margin:0 0 12px">${fmt(item.data)} · ${esc(item.desc||'')}${
+      item.chassi? ' · '+esc(item.chassi):'' }${item.cliente? ' · '+esc(item.cliente):'' }</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">${cartoes}</div>
+    <div class="mfoot">
+      <button class="b sec" onclick="verDetalheConc('${tipo}','${id}')">📋 Ver todos os dados</button>
+      <button class="b sec" onclick="fechar()">Fechar</button>
+    </div>`;
+  document.getElementById('mbox').classList.add('on');
+}
+
+/* ---------- janela: um comprovante grande ---------- */
+function verComprovanteConc(tipo, id, i){
+  const item = regDaConciliacao(tipo, id);
+  if(!item) return;
+  const c = comprovantesDoItem(item)[i];
+  if(!c) return alert('Arquivo indisponível.');
+
+  const desenhar = (src)=>{
+    if(!src) return alert('Não foi possível carregar este arquivo.');
+    const corpo = c.tipo === 'pdf'
+      ? `<iframe src="${src}" style="width:100%;height:72vh;border:1px solid var(--line);border-radius:8px"></iframe>`
+      : `<img src="${src}" style="width:100%;max-height:74vh;object-fit:contain;border-radius:8px;background:#fff">`;
+    document.getElementById('mbox-in').className = 'modal wide';
+    document.getElementById('mbox-body').innerHTML = `<h2>${esc(c.nome||'Comprovante')}</h2>${corpo}
+      <div class="mfoot">
+        <a class="b sec" href="${src}" download="${esc(c.nome||'comprovante')}" style="text-decoration:none">⬇️ Baixar</a>
+        <button class="b sec" onclick="verComprovantesConc('${tipo}','${id}')">← Voltar</button>
+        <button class="b sec" onclick="fechar()">Fechar</button>
+      </div>`;
+    document.getElementById('mbox').classList.add('on');
+  };
+  if(c.dataUrl) return desenhar(c.dataUrl);
+  if(typeof srcDoAnexo==='function') return srcDoAnexo(c).then(desenhar).catch(()=>desenhar(null));
+  desenhar(null);
+}
+
+/* ---------- janela: todos os dados do movimento ---------- */
+function verDetalheConc(tipo, id){
+  const item = regDaConciliacao(tipo, id);
+  if(!item) return alert('Este movimento não está mais disponível.');
+  const r = item.reg || {};
+
+  /* dados específicos de cada origem */
+  let extra = [];
+  if(tipo === 'recebimento'){
+    const t = (typeof titulo === 'function') ? (titulo(r.tituloId) || {}) : {};
+    const v = (typeof venda === 'function') ? (venda(t.vendaId) || {}) : {};
+    extra = [
+      ['Título', t.id ? (t.tipoNome||'título') + ' · ' + brl(+t.valor||0) : '—'],
+      ['Vencimento do título', t.vencimento ? fmt(t.vencimento) : '—'],
+      ['Veículo', v.chassi ? esc(v.chassi) + ' · ' + esc(veicRotulo(v)||'') : '—'],
+      ['Cliente', v.cliente ? esc(v.cliente) : (t.pagador ? esc(t.pagador) : '—')],
+      ['Forma', r.forma ? esc(r.forma) : '—'],
+      ['Banco / conta', r.conta ? esc(r.conta) : '—'],
+      ['Juros / multa / desconto', r.acrescimo ? brl(+r.acrescimo) : '—'],
+      ['Motivo do ajuste', r.motivoAjuste ? esc(r.motivoAjuste) : '—']
+    ];
+  } else {
+    const veic = (DB.veiculos||[]).find(x => x.chassi === r.chassi) || {};
+    extra = [
+      ['Chassi', r.chassi ? esc(r.chassi) : '—'],
+      ['Veículo', veic.chassi ? esc(veicRotulo(veic)||'') : '—'],
+      ['Forma', r.forma ? esc(r.forma) : '—'],
+      ['Conta / banco', r.conta ? esc(r.conta) : '—'],
+      ['Nº do boleto / doc', r.numero ? esc(r.numero) : '—'],
+      ['Juros do pagamento', (r.jurosInformado !== undefined && r.jurosInformado !== '') ? brl(+r.jurosInformado) : '—'],
+      ['Motivo do ajuste', r.jurosMotivo ? esc(r.jurosMotivo) : '—']
+    ];
+  }
+
+  const linha = (rot, val) => `<tr><td style="width:38%"><b>${rot}</b></td><td>${val}</td></tr>`;
+  const comp = comprovantesDoItem(item);
+
+  document.getElementById('mbox-in').className = 'modal wide';
+  document.getElementById('mbox-body').innerHTML = `
+    <h2>Consulta do movimento</h2>
+    <table class="tbl"><tbody>
+      ${linha('Tipo', item.tipo==='recebimento' ? 'Recebimento' : 'Pagamento')}
+      ${linha('Data', fmt(item.data))}
+      ${linha('Valor', '<b>'+brl(item.valor)+'</b>')}
+      ${linha('Descrição', esc(item.desc||'—'))}
+      ${linha('Lançado por', esc(item.quem||'—'))}
+      ${linha('Situação da conciliação', badgeConc(item.conc))}
+      ${r.concEm? linha('Conferido em', new Date(r.concEm).toLocaleString('pt-BR') + (r.concPor? ' · '+esc(r.concPor):'')) : ''}
+      ${r.concObs? linha('Observação', esc(r.concObs)) : ''}
+      ${extra.map(e=>linha(e[0], e[1]||'—')).join('')}
+      ${r.obs? linha('Observação do lançamento', esc(r.obs)) : ''}
+    </tbody></table>
+    <div class="sect">Comprovantes</div>
+    ${comp.length ? `<div style="display:flex;gap:10px;flex-wrap:wrap">
+      ${comp.map((c,i)=>`
+        <div style="border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--panel2)">
+          ${c.tipo==='pdf'
+            ? `<button class="b sec sm" onclick="verComprovanteConc('${tipo}','${id}',${i})">📄 PDF · ${c.kb||0} KB</button>`
+            : `<img data-anexo="${esc(c.path||'')}" src="${c.dataUrl||''}"
+                 style="width:140px;height:140px;object-fit:cover;border-radius:6px;cursor:pointer"
+                 title="${esc(c.nome||'')}"
+                 onclick="verComprovanteConc('${tipo}','${id}',${i})">`}
+          <div class="hint" style="margin:4px 0 0;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+            title="${esc(c.nome||'')}">${esc(c.nome||'arquivo')}</div>
+        </div>`).join('')}
+    </div>`
+    : '<div class="hint" style="margin:0">Nenhum comprovante anexado a este movimento.</div>'}
+    <div class="mfoot">
+      <button class="b sec" onclick="fechar()">Fechar</button>
+    </div>`;
+  document.getElementById('mbox').classList.add('on');
 }
 
 /* ============================================================
@@ -5066,7 +5264,7 @@ function formBaixa(tituloId, vendaId){
     <div class="fld full"><label>Observação</label><input id="m-obs" placeholder="parcela, referência…"></div>
     <div class="fld full"><div id="m-preview" class="hint"></div></div>
     ${typeof blocoComprovante==='function' ? blocoComprovante(null) : ''}
-  </div>`, ()=>{
+  </div>`, async ()=>{
     const id = val('m-titulo'), v = valorMoeda('m-valor');
     if(!id) return alert('Escolha o título.');
     if(!v || v <= 0) return alert('Informe o valor recebido.');
@@ -5081,7 +5279,9 @@ function formBaixa(tituloId, vendaId){
     const novoRec = {id:uid(), tituloId:id, data:val('m-data'), valor:v, forma:val('m-forma'), conta:val('m-conta').trim(), obs:val('m-obs').trim(),
       criadoEm: new Date().toISOString(),
       acrescimo: Math.round(acrescimo*100)/100, motivoAjuste: (val('m-motivo')||'').trim(),
-      comprovantes: (typeof comprovantesDoForm==='function' ? comprovantesDoForm() : [])};
+      comprovantes: (typeof comprovantesDoForm==='function'
+        ? await anexosParaSalvar('comprovantes-cliente', (document.getElementById('m-titulo')?val('m-titulo'):uid()), comprovantesDoForm())
+        : [])};
     if(Math.abs(acrescimo) > 0.005){
       t.acrescimoTotal = Math.round(((+t.acrescimoTotal||0) + acrescimo)*100)/100;
       logAcao('Ajustou recebimento', 'titulos', (t.tipoNome||'') + ' · ' + (acrescimo>0?'juros/multa ':'desconto ') + brl(Math.abs(acrescimo)) + (novoRec.motivoAjuste?' · '+novoRec.motivoAjuste:''));
@@ -5166,7 +5366,7 @@ function formEditarBaixa(id){
     <div class="fld full"><label>Observação</label><input id="m-obs" value="${esc(r.obs||'')}"></div>
     <div class="fld full"><div id="m-edprev" class="hint"></div></div>
     ${typeof blocoComprovante==='function' ? blocoComprovante(r) : ''}
-  </div>`, ()=>{
+  </div>`, async ()=>{
     const valor = valorMoeda('m-valor'); if(!valor) return alert('Informe o valor.');
     const ac = valorMoeda('m-acrescimo') || 0;
     const outros = DB.recebimentos.filter(x=>x.tituloId===r.tituloId && x.id!==id).reduce((s,x)=>s+(+x.valor||0),0);
@@ -5183,7 +5383,9 @@ function formEditarBaixa(id){
 
     Object.assign(r, {data:val('m-data'), valor, forma:val('m-forma'), conta:val('m-conta'), obs:val('m-obs'),
       acrescimo: Math.round(ac*100)/100, motivoAjuste:(val('m-motivo')||'').trim(),
-      comprovantes: (typeof comprovantesDoForm==='function' ? comprovantesDoForm() : (r.comprovantes||[]))});
+      comprovantes: (typeof comprovantesDoForm==='function'
+        ? await anexosParaSalvar('comprovantes-cliente', r.id, comprovantesDoForm())
+        : (r.comprovantes||[]))});
 
     if(!isMaster()){ r.conc = 'pendente'; r.concPor=''; r.concEm=''; r.concObs='Alterado pelo financeiro — aguarda nova conciliação'; }
     logAcao('Alterou recebimento', 'titulos', (t.tipoNome||'') + ' · ' + brl(valor) + (Math.abs(ac)>0.005? ' · ajuste '+brl(ac):''));
@@ -5565,7 +5767,7 @@ function relExtrato(){
       linhas.push([r.data,v.chassi,v.cliente,t.tipoNome,t.pagador,r.forma,r.conta,(+r.valor).toFixed(2),r.obs]);
       return `<tr><td>${fmt(r.data)}</td><td>${esc(v.chassi||'—')}<div class="hint" style="margin:0">${esc(v.cliente||'')}</div></td>
       <td>${esc(t.tipoNome||'—')}</td><td>${esc(t.pagador||'—')}</td><td>${esc(r.forma||'—')}</td><td>${esc(r.conta||'—')}</td>
-      <td class="num"><b>${brl(r.valor)}</b>${seloConc(r)}</td>
+      <td class="num"><b>${brl(r.valor)}</b>${seloConc(r)}${typeof seloComprovante==='function'?seloComprovante(r):''}</td>
       <td>${pode('titulos','edit')?`<button class="b sm sec" onclick="formEditarBaixa('${r.id}')">✏️</button>`:''}</td></tr>`;}).join('')}
     </tbody><tfoot><tr style="background:var(--panel2);font-weight:700"><td colspan="6">Total recebido</td><td class="num">${brl(rs.reduce((s,r)=>s+r.valor,0))}</td><td></td></tr></tfoot></table>`;
     const porForma = {};
@@ -5861,6 +6063,21 @@ function zerar(){
 }
 
 /* ================= RENDER ALL ================= */
+/* Cada tabela precisa de uma identidade para a ordenação sobreviver ao
+   redesenho (o app se redesenha a cada sincronização). Poucas tabelas têm
+   id: aqui a identidade é o caminho da tabela na página, que é estável. */
+function caminhoDaTabela(t){
+  const partes = [];
+  let el = t;
+  while(el && el !== document.body){
+    const pai = el.parentNode;
+    if(!pai) break;
+    const irmaos = Array.prototype.filter.call(pai.children, x=>x.tagName === el.tagName);
+    partes.unshift(el.tagName.toLowerCase() + ':' + irmaos.indexOf(el));
+    el = pai;
+  }
+  return partes.join('>');
+}
 function renderAll(){
   renderDash(); renderVendas(); renderTitulos();
   renderTipos(); renderPagadores(); renderClientes(); renderVendedores(); renderDados();
@@ -5878,10 +6095,15 @@ function renderAll(){
   if(typeof renderConciliacao==='function'){ renderConciliacao(); atualizarBadgeConc(); }
   if(typeof renderUsuarios==='function') renderUsuarios();
   renderPeriodoHint();
+  /* a ordem das colunas é reaplicada sozinha (cre-ordenacao) */
 }
 document.querySelectorAll('#rep-ini,#rep-fim').forEach(i=>i.addEventListener('change', renderPeriodoHint));
 /* máscaras de moeda, CPF/CNPJ e telefone em todos os campos */
 if(typeof ligarMascarasAutomaticas==='function') setTimeout(ligarMascarasAutomaticas, 100);
+/* clicar no título da coluna ordena a tabela (todas as telas) */
+if(typeof ligarOrdenacaoPorColuna==='function') setTimeout(ligarOrdenacaoPorColuna, 100);
+/* miniaturas guardadas no bucket: pede a URL assinada e preenche */
+if(typeof ligarMiniaturasAutomaticas==='function') setTimeout(ligarMiniaturasAutomaticas, 150);
 periodoPadrao();
 iniciarSessao();
 
@@ -6027,15 +6249,29 @@ function removerFoto(id){
 }
 function verFoto(id){
   const todas = [...FOTOS_TMP, ...DB.veiculos.flatMap(v=>v.fotos||[]), ...DB.clientes.flatMap(c=>c.fotos||[])];
-  const f = todas.find(x=>x.id === id); if(!f) return;
-  modal('Foto · '+esc(f.nome||''), `<img src="${f.dataUrl}" style="width:100%;border-radius:10px">
-    <div class="mfoot"><button class="b sec" onclick="fechar()">Fechar</button></div>`, null, true);
+  const f = todas.find(x=>x.id===id); if(!f) return;
+  const desenhar = (src)=>{
+    if(!src) return alert('Não foi possível carregar esta foto.');
+    const corpo = `<img src="${src}" style="width:100%;border-radius:8px">`;
+    document.getElementById('mbox-in').className = 'modal wide';
+    document.getElementById('mbox-body').innerHTML = `<h2>${esc(f.nome||'Foto')}</h2>${corpo}
+      <div class="mfoot">
+        <a class="b sec" href="${src}" download="${esc(f.nome||'foto')}" style="text-decoration:none">⬇️ Baixar</a>
+        <button class="b sec" onclick="fechar()">Fechar</button></div>`;
+    document.getElementById('mbox').classList.add('on');
+  };
+  /* foto antiga: já tem a imagem. Foto nova: precisa assinar a URL. */
+  if(f.dataUrl) return desenhar(f.dataUrl);
+  if(typeof srcDoAnexo==='function'){
+    srcDoAnexo(f).then(desenhar).catch(()=>desenhar(null));
+  } else desenhar(null);
 }
 function galeriaMini(fotos, max){
   if(!fotos || !fotos.length) return '<span class="hint" style="margin:0">—</span>';
   const n = max || 3;
   return `<div style="display:flex;gap:4px">${fotos.slice(0,n).map(f=>
-    `<img src="${f.dataUrl}" onclick="verFoto('${f.id}')" title="${esc(f.nome||'')}"
+    `<img src="${f.dataUrl||''}" data-anexo="${esc(f.path||'')}" data-foto="${f.id}"
+      onclick="verFoto('${f.id}')" title="${esc(f.nome||'')}"
       style="width:34px;height:26px;object-fit:cover;border-radius:5px;border:1px solid var(--line);cursor:pointer">`).join('')}
     ${fotos.length>n?`<span class="hint" style="margin:0;align-self:center">+${fotos.length-n}</span>`:''}</div>`;
 }
@@ -6208,7 +6444,7 @@ function formVeiculo(chassi){
     <div class="fld"><label>Início dos juros</label><input id="v-inij" type="date" value="${v.inicioJuros||''}"></div>
     <div class="fld full"><label>Opcionais</label><input id="v-opic" value="${esc(v.opcionais||'')}"></div>
     ${fotosEditorHTML()}
-  </div>`, ()=>{
+  </div>`, async ()=>{
     const ch = (chassi || val('v-chassi')).trim().toUpperCase();
     if(!ch) return alert('Informe o chassi.');
     const dup = DB.veiculos.find(x=>x.chassi===ch && x.chassi!==chassi);
@@ -6221,7 +6457,12 @@ function formVeiculo(chassi){
       peNF: valorMoeda('v-pen')||0, descontoNF: valorMoeda('v-desc')||0, bonusFabrica: valorMoeda('v-bonus')||0,
       condicao: cond,
       inicioJuros: val('v-inij') || inicioJurosCond(cond, val('v-fat')),
-      opcionais: val('v-opic').trim(), fotos: FOTOS_TMP.slice()
+      opcionais: val('v-opic').trim(),
+      /* fotos: quem está no bucket fica com o caminho; quem é novo sobe agora
+         e, se o envio falhar, continua dentro do banco (nada se perde) */
+      fotos: (typeof anexosParaSalvar==='function')
+        ? await anexosParaSalvar('veiculos', (chassi || uid()), FOTOS_TMP)
+        : FOTOS_TMP.slice()
     };
     if(chassi){ Object.assign(v, dados); }
     else DB.veiculos.push(Object.assign({id:uid()}, dados));
@@ -6824,10 +7065,13 @@ function formCliente(i){
     <div class="fld full"><label>E-mail</label><input id="m-mail" type="email" value="${esc(c.mail||'')}"></div>
     <div class="fld full"><label>Endereço</label><input id="m-end" value="${esc(c.end||'')}"></div>
     ${fotosEditorHTML()}
-  </div>`, ()=>{
+  </div>`, async ()=>{
     const nome = val('m-nome').trim(); if(!nome) return alert('Informe o nome.');
     const dados = {nome, doc:val('m-doc').trim(), tel:val('m-tel').trim(), mail:val('m-mail').trim(),
-      end:val('m-end').trim(), fotos:FOTOS_TMP.slice()};
+      end:val('m-end').trim(),
+      fotos: (typeof anexosParaSalvar==='function')
+        ? await anexosParaSalvar('clientes', (i!=null && i>=0 ? (DB.clientes[i].id||uid()) : uid()), FOTOS_TMP)
+        : FOTOS_TMP.slice()};
     if(i!=null && i>=0) Object.assign(DB.clientes[i], dados);
     else DB.clientes.push(Object.assign({id:uid()}, dados));
     save(); fechar(); renderAll();
@@ -8640,7 +8884,7 @@ function formAntecipacao(pedidoId){
       <div class="fld full"><label>Observação</label><input id="an-obs" placeholder="sinal, parcela, referência…"></div>
       <div class="fld full"><div id="an-prev" class="hint"></div></div>
       ${typeof blocoComprovante==='function' ? blocoComprovante(null) : ''}
-    </div>`, ()=>{
+    </div>`, async ()=>{
     const v = +val('an-valor')||0;
     if(v <= 0) return alert('Informe o valor antecipado.');
     if(v > saldo + 0.01){
@@ -8650,7 +8894,9 @@ function formAntecipacao(pedidoId){
     DB.recebimentosPedido = DB.recebimentosPedido || [];
     const novo = {id:uid(), pedidoId, data:val('an-data'), valor:v,
       forma:val('an-forma'), conta:val('an-conta').trim(), obs:val('an-obs').trim(),
-      comprovantes: (typeof comprovantesDoForm==='function' ? comprovantesDoForm() : []),
+      comprovantes: (typeof comprovantesDoForm==='function'
+        ? await anexosParaSalvar('comprovantes-pedidos', (pedidoId||uid()), comprovantesDoForm())
+        : []),
       criadoPor:(usuarioAtual()||{}).nome||''};
     novo.conc = isMaster() ? 'conciliado' : 'pendente';
     if(novo.conc === 'conciliado'){ novo.concPor = novo.criadoPor; novo.concEm = new Date().toISOString(); }
@@ -9095,17 +9341,23 @@ function verComprovanteTmp(i){
 
 /* ---------- visualizar ---------- */
 function verComprovante(c){
-  if(!c || !c.dataUrl) return;
-  const corpo = c.tipo === 'pdf'
-    ? `<iframe src="${c.dataUrl}" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:8px"></iframe>`
-    : `<img src="${c.dataUrl}" style="width:100%;border-radius:8px">`;
-  document.getElementById('mbox-in').className = 'modal wide';
-  document.getElementById('mbox-body').innerHTML = `<h2>${esc(c.nome||'Comprovante')}</h2>${corpo}
-    <div class="mfoot">
-      <a class="b sec" href="${c.dataUrl}" download="${esc(c.nome||'comprovante')}" style="text-decoration:none">⬇️ Baixar</a>
-      <button class="b sec" onclick="fechar()">Fechar</button>
-    </div>`;
-  document.getElementById('mbox').classList.add('on');
+  if(!c) return;
+  const desenhar = (src)=>{
+    if(!src) return alert('Não foi possível carregar este arquivo.');
+    const corpo = c.tipo === 'pdf'
+      ? `<iframe src="${src}" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:8px"></iframe>`
+      : `<img src="${src}" style="width:100%;border-radius:8px">`;
+    document.getElementById('mbox-in').className = 'modal wide';
+    document.getElementById('mbox-body').innerHTML = `<h2>${esc(c.nome||'Comprovante')}</h2>${corpo}
+      <div class="mfoot">
+        <a class="b sec" href="${src}" download="${esc(c.nome||'comprovante')}" style="text-decoration:none">⬇️ Baixar</a>
+        <button class="b sec" onclick="fechar()">Fechar</button>
+      </div>`;
+    document.getElementById('mbox').classList.add('on');
+  };
+  if(c.dataUrl) return desenhar(c.dataUrl);
+  if(typeof srcDoAnexo==='function') return srcDoAnexo(c).then(desenhar).catch(()=>desenhar(null));
+  desenhar(null);
 }
 
 /* ---------- bloco do formulário ---------- */
@@ -9132,30 +9384,81 @@ function seloComprovante(reg){
   return ` <span class="tag t-aberto" style="cursor:pointer" title="${n} comprovante(s)"
     onclick="event.stopPropagation();verComprovantes('${reg.id}')">📎 ${n}</span>`;
 }
+/* todas as coleções que podem guardar comprovante */
+function registrosComComprovante(){
+  return [].concat(
+    DB.recebimentos||[], DB.pagamentosFabrica||[], DB.recebimentosPedido||[],
+    DB.pagamentosDiversos||[], DB.recebimentosDiversos||[]);
+}
+/* Monta as miniaturas resolvendo o src de cada anexo: no bucket é preciso
+   assinar a URL; nos lançamentos antigos o próprio dataUrl já serve. */
+function monteComprovantesHTML(lista, id){
+  return `<div style="display:flex;gap:10px;flex-wrap:wrap">
+    ${lista.map((c,i)=>`
+      <div style="border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--panel2)">
+        ${c.tipo==='pdf'
+          ? `<button class="b sec sm" onclick="verComprovante(DBcomprovante('${id}',${i}))">📄 PDF · ${c.kb||0} KB</button>`
+          : `<img data-anexo="${esc(c.path||'')}" data-src-old="${c.dataUrl?'1':''}"
+               src="${c.dataUrl||''}" style="width:150px;height:150px;object-fit:cover;border-radius:6px;cursor:pointer"
+               onclick="verComprovante(DBcomprovante('${id}',${i}))">`}
+        <div class="hint" style="margin:4px 0 0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+          title="${esc(c.nome||'')}">${esc(c.nome||'')}</div>
+      </div>`).join('')}
+  </div>`;
+}
+
 function verComprovantes(id){
-  const regs = [].concat(DB.recebimentos||[], DB.pagamentosFabrica||[], DB.recebimentosPedido||[]);
+  const regs = registrosComComprovante();
   const reg = regs.find(x=>x.id===id); if(!reg) return;
   const lista = reg.comprovantes||[];
-  if(!lista.length) return verComprovante(null);
-  const corpo = `
-    <div style="display:flex;gap:10px;flex-wrap:wrap">
-      ${lista.map((c,i)=>`
-        <div style="border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--panel2)">
-          ${c.tipo==='pdf'
-            ? `<button class="b sec sm" onclick="verComprovante(DBcomprovante('${id}',${i}))">PDF · ${c.kb} KB</button>`
-            : `<img src="${c.dataUrl}" style="width:150px;height:150px;object-fit:cover;border-radius:6px;cursor:pointer"
-                 onclick="verComprovante(DBcomprovante('${id}',${i}))">`}
-          <div class="hint" style="margin:4px 0 0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.nome||'')}</div>
-        </div>`).join('')}
-    </div>`;
+  if(!lista.length) return alert('Este lançamento não tem comprovante anexado.');
+  const corpo = monteComprovantesHTML(lista, id);
   document.getElementById('mbox-in').className = 'modal wide';
   document.getElementById('mbox-body').innerHTML = `<h2>Comprovantes do lançamento</h2>${corpo}
     <div class="mfoot"><button class="b sec" onclick="fechar()">Fechar</button></div>`;
   document.getElementById('mbox').classList.add('on');
 }
+/* ---------- conta diversa: os comprovantes estão nos PAGAMENTOS dela ----------
+   O selo aqui NÃO pode olhar a conta: quem guarda o comprovante é cada
+   pagamento/recebimento lançado contra ela. Antes o 📎 nunca aparecia. */
+function pagamentosDaContaDiversa(contaId, tipo){
+  const lista = tipo === 'pagar' ? (DB.pagamentosDiversos||[]) : (DB.recebimentosDiversos||[]);
+  return lista.filter(p => p.contaId === contaId);
+}
+function seloComprovantesConta(contaId, tipo){
+  const regs = pagamentosDaContaDiversa(contaId, tipo);
+  const n = regs.reduce((s,p)=>s+((p.comprovantes||[]).length), 0);
+  if(!n) return '';
+  return ` <span class="tag t-aberto" style="cursor:pointer" title="${n} comprovante(s) nos pagamentos desta conta"
+    onclick="event.stopPropagation();verComprovantesConta('${contaId}','${tipo}')">📎 ${n}</span>`;
+}
+function verComprovantesConta(contaId, tipo){
+  const regs = pagamentosDaContaDiversa(contaId, tipo).filter(p=>(p.comprovantes||[]).length);
+  if(!regs.length) return alert('Nenhum pagamento desta conta tem comprovante anexado.');
+  const blocos = regs.map(p=>`
+    <div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:10px;background:var(--panel2)">
+      <div style="font-size:12px;margin-bottom:6px">
+        <b>${fmt(p.data)}</b> · ${brl(p.valor)} · ${esc(p.forma||'—')}${p.conta?' · '+esc(p.conta):''}
+        <span class="hint" style="margin:0"> — ${(p.comprovantes||[]).length} arquivo(s)</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${(p.comprovantes||[]).map((c,i)=>`
+          <div style="border:1px solid var(--line);border-radius:6px;padding:5px;background:var(--panel)">
+            ${c.tipo==='pdf'
+              ? `<button class="b sec sm" onclick="verComprovante(DBcomprovante('${p.id}',${i}))">📄 PDF · ${c.kb||0} KB</button>`
+              : `<img src="${c.dataUrl}" style="width:120px;height:120px;object-fit:cover;border-radius:5px;cursor:pointer"
+                   title="${esc(c.nome||'')}" onclick="verComprovante(DBcomprovante('${p.id}',${i}))">`}
+            <div class="hint" style="margin:3px 0 0;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.nome||'')}</div>
+          </div>`).join('')}
+      </div>
+    </div>`).join('');
+  document.getElementById('mbox-in').className = 'modal wide';
+  document.getElementById('mbox-body').innerHTML = `<h2>Comprovantes dos pagamentos</h2>${blocos}
+    <div class="mfoot"><button class="b sec" onclick="fechar()">Fechar</button></div>`;
+  document.getElementById('mbox').classList.add('on');
+}
+
 function DBcomprovante(id, i){
-  const regs = [].concat(DB.recebimentos||[], DB.pagamentosFabrica||[], DB.recebimentosPedido||[]);
-  const reg = regs.find(x=>x.id===id);
+  const reg = registrosComComprovante().find(x=>x.id===id);
   return reg && reg.comprovantes ? reg.comprovantes[i] : null;
 }
 
@@ -9456,7 +9759,7 @@ function renderDiversos(){
         <td>${esc(r.fornecedor||'—')}<div class="hint" style="margin:0">${esc(r.descricao||'')}</div></td>
         <td>${esc(r.categoria||'—')}</td>
         <td class="num">${brl(r.valor)}</td>
-        <td class="num pos">${brl(pago)}${seloComprovante(r)||''}</td>
+        <td class="num pos">${brl(pago)}${(typeof seloComprovantesConta==='function'?seloComprovantesConta(r.id,'pagar'):'')}</td>
         <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b></td>
         <td><span class="tag t-${s.k}">${s.l}</span> ${typeof seloJanela==='function'?seloJanela(r):''}</td>
         <td style="white-space:nowrap">
@@ -9542,7 +9845,7 @@ function formPagarDiverso(id){
       <div class="fld"><label>Banco / conta</label><input id="dv-pconta" placeholder="ex.: Itaú c/ 1234-5"></div>
       <div class="fld full"><label>Observação</label><input id="dv-pobs" placeholder="referência, parcela…"></div>
       ${typeof blocoComprovante==='function' ? blocoComprovante(null) : ''}
-    </div>`, ()=>{
+    </div>`, async ()=>{
     const v = valorMoeda('dv-pvalor')||0;
     if(v <= 0) return alert('Informe o valor pago.');
     if(v > saldo + 0.01){
@@ -9551,7 +9854,9 @@ function formPagarDiverso(id){
     DB.pagamentosDiversos = DB.pagamentosDiversos || [];
     const novo = {id:uid(), contaId:id, data:val('dv-pdata'), valor:v,
       forma:val('dv-pforma'), conta:val('dv-pconta').trim(), obs:val('dv-pobs').trim(),
-      comprovantes: (typeof comprovantesDoForm==='function' ? comprovantesDoForm() : []),
+      comprovantes: (typeof comprovantesDoForm==='function'
+        ? await anexosParaSalvar('comprovantes-diversos', (contaId||uid()), comprovantesDoForm())
+        : []),
       criadoPor:(usuarioAtual()||{}).nome||''};
     /* o pagamento é EFETIVADO agora: baixa a conta na hora.
        O master confere depois, na conciliação. */
@@ -9735,7 +10040,7 @@ function renderReceitas(){
         <td>${esc(r.cliente||'—')}<div class="hint" style="margin:0">${esc(r.descricao||'')}</div></td>
         <td>${esc(r.categoria||'—')}</td>
         <td class="num">${brl(r.valor)}</td>
-        <td class="num pos">${brl(rec)}${seloComprovante(r)||''}</td>
+        <td class="num pos">${brl(rec)}${(typeof seloComprovantesConta==='function'?seloComprovantesConta(r.id,'receber'):'')}</td>
         <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b></td>
         <td><span class="tag t-${s.k}">${s.l}</span> ${typeof seloJanela==='function'?seloJanela(r):''}</td>
         <td style="white-space:nowrap">
@@ -10014,14 +10319,16 @@ function formReceberDiverso(id){
       <div class="fld"><label>Banco / conta</label><input id="dr-pconta" placeholder="ex.: Itaú c/ 1234-5"></div>
       <div class="fld full"><label>Observação</label><input id="dr-pobs" placeholder="referência…"></div>
       ${typeof blocoComprovante==='function' ? blocoComprovante(null) : ''}
-    </div>`, ()=>{
+    </div>`, async ()=>{
     const v = valorMoeda('dr-pvalor')||0;
     if(v <= 0) return alert('Informe o valor recebido.');
     if(v > saldo + 0.01 && !confirm('O valor ('+brl(v)+') é maior que o saldo ('+brl(saldo)+'). Registrar assim mesmo?')) return;
     DB.recebimentosDiversos = DB.recebimentosDiversos || [];
     const novo = {id:uid(), contaId:id, data:val('dr-pdata'), valor:v,
       forma:val('dr-pforma'), conta:val('dr-pconta').trim(), obs:val('dr-pobs').trim(),
-      comprovantes: (typeof comprovantesDoForm==='function' ? comprovantesDoForm() : []),
+      comprovantes: (typeof comprovantesDoForm==='function'
+        ? await anexosParaSalvar('comprovantes-diversos', (contaId||uid()), comprovantesDoForm())
+        : []),
       criadoPor:(usuarioAtual()||{}).nome||''};
     novo.conc = isMaster() ? 'conciliado' : 'pendente';
     if(novo.conc === 'conciliado'){ novo.concPor = novo.criadoPor; novo.concEm = new Date().toISOString(); }
@@ -10819,6 +11126,121 @@ async function apagarPendente(email, id){
 /* ============================================================
    O QUE PRECISA SER INSTALADO (o Dr. Frank roda uma vez)
    ============================================================ */
+const SUPABASE_PROJ = 'ukwfouwxhpxotrwwxxre';
+
+/* abre a lista de usuários do Auth: é lá que o e-mail fica guardado.
+   Serve de plano B quando a função ainda não está instalada. */
+function abrirUsuariosDoAuth(){
+  const url = 'https://supabase.com/dashboard/project/' + SUPABASE_PROJ + '/auth/users';
+  window.open(url, '_blank');
+}
+
+/* abre o SQL Editor do projeto JÁ COM O SQL DENTRO.
+   O Supabase aceita o parâmetro ?content= (documentado em supabase.com/docs):
+   a pessoa só precisa clicar em Run. Sem copiar, sem colar, sem risco de
+   levar metade do texto — foi o que impedia a função de ser instalada. */
+
+/* ---------- o SQL de proteção do banco (artifacts/seguranca-e-banco.sql) ---------- */
+function sqlSegurancaEBanco(){
+  return `-- ============================================================
+-- ENDURECIMENTO DE SEGURANÇA E BANCO — 21/12/2026
+-- Rode uma vez no SQL Editor do Supabase.
+-- Tudo aqui é aditivo: nada é apagado.
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 1. SEGURANÇA: ninguém altera o PRÓPRIO perfil por conta própria
+-- ------------------------------------------------------------
+-- Antes: a policy usuarios_alterar permitia (id = auth.uid()), então
+-- qualquer pessoa logada podia, pela API, marcar ativo=true e trocar as
+-- próprias permissões. As permissões de tela são só de interface — o
+-- banco é que precisa barrar. Exceção: a troca da própria senha no
+-- primeiro acesso grava apenas permissoes.deveTrocarSenha e
+-- senhaPadraoTrocadaEm, e isso continua permitido.
+create or replace function public.protege_perfil() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  -- o master manda em tudo
+  if public.sou_master() then
+    return new;
+  end if;
+
+  -- ninguém se torna master, nem se reativa sozinho
+  new.master := old.master;
+  new.ativo  := old.ativo;
+  new.id     := old.id;
+  new.email  := old.email;   -- o e-mail do perfil é amarrado ao Auth
+
+  -- permissões: só pode mexer nas duas chaves que o próprio app grava
+  -- no primeiro acesso; qualquer outra alteração é descartada.
+  if new.permissoes is distinct from old.permissoes then
+    if (new.permissoes - 'deveTrocarSenha' - 'senhaPadraoTrocadaEm')
+       is distinct from
+       (old.permissoes - 'deveTrocarSenha' - 'senhaPadraoTrocadaEm') then
+      new.permissoes := old.permissoes;
+    end if;
+  end if;
+
+  return new;
+end $$;
+
+drop trigger if exists trg_protege_perfil on public.usuarios;
+create trigger trg_protege_perfil
+  before update on public.usuarios
+  for each row execute function public.protege_perfil();
+
+-- ------------------------------------------------------------
+-- 2. BANCO: o payload que só cresce
+-- ------------------------------------------------------------
+-- Cada linha de \`registros\` guarda o objeto inteiro. O que mais pesa são
+-- as fotos em base64 dentro do veículo. Aqui fica registrado, para
+-- conferência, quanto cada coleção ocupa. Se alguma passar de ~50 MB,
+-- vale mover para o Storage (o app já está preparado para as duas formas).
+create or replace view public.v_peso_registros as
+select tabela,
+       count(*)                                        as registros,
+       pg_size_pretty(sum(pg_column_size(payload))::bigint) as tamanho,
+       sum(pg_column_size(payload))::bigint            as bytes
+  from public.registros
+ group by tabela
+ order by bytes desc;
+
+-- ------------------------------------------------------------
+-- 3. BANCO: índices que faltavam
+-- ------------------------------------------------------------
+-- A sincronização consulta por atualizado_em a cada 12s; já existe índice.
+-- Busca por id (para apagar um registro específico) e a ordenação da
+-- auditoria por data precisam do seu.
+create index if not exists registros_id_idx        on public.registros (id);
+create index if not exists auditoria_ts_desc_idx   on public.auditoria (ts desc);
+create index if not exists usuarios_email_idx      on public.usuarios (lower(email));
+
+-- ------------------------------------------------------------
+-- 4. CONFERÊNCIA
+-- ------------------------------------------------------------
+-- select * from public.v_peso_registros;
+-- select tgname from pg_trigger where tgrelid = 'public.usuarios'::regclass;
+`;
+}
+
+/* instala de uma vez a função de apagar usuário E as proteções do banco */
+function sqlCompletoDoProjeto(){
+  const sep = '\n\n-- ============================================================\n\n';
+  return instrucoesFuncaoExcluirUsuario() + sep + sqlSegurancaEBanco();
+}
+function abrirSqlEditorCompleto(){
+  const url = 'https://supabase.com/dashboard/project/' + SUPABASE_PROJ +
+              '/sql/new?content=' + encodeURIComponent(sqlCompletoDoProjeto());
+  window.open(url, '_blank');
+}
+
+function abrirSqlEditorSupabase(){
+  const sql = instrucoesFuncaoExcluirUsuario();
+  const url = 'https://supabase.com/dashboard/project/' + SUPABASE_PROJ +
+              '/sql/new?content=' + encodeURIComponent(sql);
+  window.open(url, '_blank');
+}
+
 function instrucoesFuncaoExcluirUsuario(){
   const sql = `-- Apagar a conta de login (o e-mail) junto com o usuário.
 -- Rode uma vez no SQL Editor do Supabase. Só o master consegue apagar.
@@ -10877,12 +11299,15 @@ function abrirInstrucoesExclusaoUsuario(){
       Sem ela o sistema apaga só o cadastro e o e-mail continua ocupado no Auth do Supabase.
       É <b>uma vez só</b>.
     </div>
-    <div class="sect">1 · Abrir o SQL Editor</div>
-    <div class="hint" style="margin:0 0 12px">
-      <b>supabase.com/dashboard</b> → projeto <b>ukwfouwxhpxotrwwxxre</b> → menu <b>SQL Editor</b> →
-      <b>New query</b>.
+    <div class="sect">1 · Abrir o SQL Editor com o SQL já pronto</div>
+    <div class="bar" style="margin:0 0 10px">
+      <button class="b" onclick="abrirSqlEditorSupabase()">🔗 Abrir o SQL Editor já preenchido</button>
     </div>
-    <div class="sect">2 · Colar e rodar</div>
+    <div class="hint" style="margin:0 0 14px">
+      O botão abre o Supabase com o SQL <b>já digitado na tela</b> — você não precisa copiar nem colar nada.
+      Confira que o projeto é <b>ukwfouwxhpxotrwwxxre</b> e clique em <b>Run</b> (canto superior direito).
+    </div>
+    <div class="sect">2 · Se preferir copiar (o SQL é este)</div>
     <textarea id="m-sql" rows="14" readonly style="width:100%;font-family:ui-monospace,monospace;font-size:11px"
       onclick="this.select()">${esc(sql)}</textarea>
     <div class="bar" style="margin-top:8px">
@@ -10890,7 +11315,15 @@ function abrirInstrucoesExclusaoUsuario(){
       <button class="b sec" onclick="testarFuncaoExcluirUsuario()">🔍 Testar se já está instalada</button>
     </div>
     <div id="m-teste" class="hint" style="margin-top:8px;min-height:16px"></div>
-    <div class="sect">3 · Conferir</div>
+    <div class="sect">3 · Enquanto a função não estiver instalada</div>
+    <div class="bar" style="margin:0 0 10px">
+      <button class="b sec" onclick="abrirUsuariosDoAuth()">🗂 Abrir a lista de e-mails no Supabase</button>
+    </div>
+    <div class="hint" style="margin:0 0 14px">
+      Dá para apagar o e-mail por lá, sem SQL: na lista, ache o e-mail, clique nos <b>três pontinhos</b>
+      da linha → <b>Delete user</b>. É o mesmo efeito do 🗑, só que na mão.
+    </div>
+    <div class="sect">4 · Conferir</div>
     <div class="hint" style="margin:0">
       Clique em <b>Run</b>. Deve responder <b>Success. No rows returned</b>.
       Depois disso o <b>🗑</b> da lista de usuários e o <b>🗑</b> da lista de cadastros
@@ -13447,6 +13880,615 @@ function ligarMascarasAutomaticas(){
   aplicarMascaras(document);
   const mo = new MutationObserver(()=>{ aplicarMascaras(document); });
   mo.observe(document.body, {childList:true, subtree:true});
+}
+
+/* ============================================================
+   ORDENAR POR COLUNA — clicar no título da coluna
+   ------------------------------------------------------------
+   Funciona em TODA tabela do sistema: um único listener no documento
+   (o evento sobe do <th>), então não é preciso tocar em nenhuma das
+   71 tabelas.
+
+   Como decide a ordem:
+     · data      — reconhece dd/mm/aaaa e aaaa-mm-dd (ordena por tempo)
+     · dinheiro  — R$ 1.234,56 / 1234.56 (ordena por valor)
+     · número    — 12 · 3,5 · 45 dias · 82%
+     · texto     — ordem alfabética em português, ignorando acento e caixa
+     · vazio     — vai sempre para o fim, em qualquer direção
+
+   O que NÃO ordena: a coluna de marcar (checkbox), a de ações (só
+   ícones) e linhas de total (tfoot), que ficam sempre no rodapé.
+   ============================================================ */
+
+/* ordem escolhida por tabela: sobrevive a QUALQUER redesenho, inclusive
+   quando outra função recria a tabela no meio do render (era o que fazia a
+   ordem se perder: renderAll não é o único caminho). */
+const ORDENS = {};
+
+/* identidade estável: a tela + os títulos das colunas. Não depende da
+   posição da tabela no DOM, que muda quando algo é inserido acima dela. */
+function chaveDaTabela(t){
+  /* A identidade fica gravada no próprio elemento. Recontar iguais a cada
+     chamada era instável: outra tela podia desenhar uma tabela de títulos
+     parecidos e mudar o sufixo da chave — a tabela então perdia a ordem. */
+  if(t.dataset.ordKey) return t.dataset.ordKey;
+  let view = t.closest ? t.closest('.view') : null;
+  const vid = view && view.id ? view.id : 'raiz';
+  const cab = t.tHead && t.tHead.rows[0]
+    ? Array.prototype.map.call(t.tHead.rows[0].children, h=>chaveTexto(h.textContent)).join(',')
+    : '';
+  const base = vid + '|' + cab;
+  let k = base, n = 0;
+  while(document.querySelector('table.tbl[data-ord-key="'+k.replace(/"/g,'')+'"]')){ n++; k = base + '#' + n; }
+  t.dataset.ordKey = k;
+  return k;
+}
+
+/* ---------- leitura do valor de cada célula ---------- */
+function valorParaOrdenar(td){
+  /* o data-sort manda, se existir (quem quiser forçar um valor) */
+  if(td.dataset && td.dataset.sort !== undefined) return {tipo:'txt', v:td.dataset.sort};
+
+  const txt = (td.textContent || '').replace(/\u00a0/g,' ').trim();
+  if(!txt || txt === '—' || txt === '-') return {tipo:'vazio', v:''};
+
+  /* dinheiro: R$ 1.234,56 */
+  const din = txt.replace(/R\$\s?/g,'').trim();
+  if(/^-?\d{1,3}(\.\d{3})*(,\d+)?$/.test(din) || /^-?\d+,\d+$/.test(din)){
+    const n = parseFloat(din.replace(/\./g,'').replace(',','.'));
+    if(isFinite(n)) return {tipo:'num', v:n};
+  }
+
+  /* data: dd/mm/aaaa  ou  aaaa-mm-dd */
+  let m = txt.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if(m) return {tipo:'num', v:+(m[3]+m[2].padStart(2,'0')+m[1].padStart(2,'0'))};
+  m = txt.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(m) return {tipo:'num', v:+(m[1]+m[2]+m[3])};
+
+  /* número solto, inclusive com sufixo (dias, %, kg) */
+  m = txt.match(/^-?[\d.]+(,\d+)?/);
+  if(m && /^-?\d/.test(txt)){
+    const base = m[0].replace(/\./g,'').replace(',','.');
+    const n = parseFloat(base);
+    if(isFinite(n)) return {tipo:'num', v:n};
+  }
+
+  return {tipo:'txt', v:txt};
+}
+
+/* comparação em português, sem acento e sem caixa */
+function chaveTexto(s){
+  try{ return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
+  catch(e){ return String(s).toLowerCase(); }
+}
+
+/* ---------- corpo ordenável (pula a linha de "nenhum registro") ---------- */
+function linhasOrdenaveis(tbody){
+  return Array.prototype.filter.call(tbody.rows, tr => tr.cells.length > 1);
+}
+
+/* impressão digital da ordem atual na coluna: se ela não mudou, não reordena
+   (evita laço com o observador); se as linhas foram refeitas, muda e ordena. */
+function assinaturaOrdem(table, col){
+  const tb = table.tBodies[0];
+  if(!tb) return '';
+  return linhasOrdenaveis(tb).map(tr=>{
+    const c = tr.cells[col];
+    return c ? (c.textContent||'').replace(/\s+/g,' ').trim() : '';
+  }).join('|');
+}
+
+/* ---------- aplica a ordem ---------- */
+function ordenarTabelaPor(th){
+  const table = th.closest('table');
+  if(!table) return;
+  const tbody = table.tBodies[0];
+  if(!tbody) return;
+
+  const ths = Array.prototype.slice.call(th.parentNode.children);
+  const col  = ths.indexOf(th);
+  if(col < 0) return;
+
+  /* direção: mandato explícito (reaplicação depois de redesenhar) vence;
+     senão, mesma coluna inverte e coluna nova começa crescente. */
+  const forcada = th.dataset && th.dataset.ordForcar;
+  const mesma = table.dataset.ordCol === String(col);
+  const dir = forcada || (mesma && table.dataset.ordDir === 'asc' ? 'desc' : 'asc');
+  table.dataset.ordCol = String(col);
+  table.dataset.ordDir = dir;
+  try{ ORDENS[chaveDaTabela(table)] = {col:String(col), dir:dir}; }catch(e){}
+
+  const linhas = linhasOrdenaveis(tbody);
+  if(linhas.length < 2){ marcarSeta(th, dir); return; }
+
+  /* guarda o índice original: empate mantém a ordem que a tela montou */
+  const comValor = linhas.map((tr,i)=>({
+    tr, i,
+    val: tr.cells[col] ? valorParaOrdenar(tr.cells[col]) : {tipo:'vazio', v:''}
+  }));
+
+  comValor.sort((a,b)=>{
+    const A = a.val, B = b.val;
+    /* vazio sempre no fim, nas duas direções */
+    if(A.tipo === 'vazio' && B.tipo !== 'vazio') return 1;
+    if(B.tipo === 'vazio' && A.tipo !== 'vazio') return -1;
+    if(A.tipo === 'vazio' && B.tipo === 'vazio') return a.i - b.i;
+
+    let r;
+    if(A.tipo === 'num' && B.tipo === 'num') r = A.v - B.v;
+    else r = chaveTexto(A.v).localeCompare(chaveTexto(B.v), 'pt-BR', {numeric:true});
+
+    if(r === 0) return a.i - b.i;          /* empate: não bagunça */
+    return dir === 'asc' ? r : -r;
+  });
+
+  /* reordena de fato, reaproveitando os mesmos <tr> */
+  const frag = document.createDocumentFragment();
+  comValor.forEach(x => frag.appendChild(x.tr));
+  /* linhas que não são registros (ex.: "nenhum") ficam no fim */
+  Array.prototype.slice.call(tbody.rows).forEach(tr=>{
+    if(tr.cells.length <= 1) frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+
+  table.dataset.ordAssin = assinaturaOrdem(table, col);
+  marcarSeta(th, dir);
+}
+
+/* seta no título + aria para leitor de tela */
+function marcarSeta(th, dir){
+  const table = th.closest('table');
+  Array.prototype.slice.call(th.parentNode.children).forEach(h=>{
+    h.classList.remove('ord-asc','ord-desc');
+    const s = h.querySelector('.ord-seta');
+    if(s) s.remove();
+    h.removeAttribute('aria-sort');
+  });
+  th.classList.add(dir === 'asc' ? 'ord-asc' : 'ord-desc');
+  th.setAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending');
+  const seta = document.createElement('span');
+  seta.className = 'ord-seta';
+  seta.textContent = dir === 'asc' ? '▲' : '▼';
+  th.appendChild(seta);
+}
+
+/* ---------- o cabeçalho é clicável? ---------- */
+function thOrdenavel(th){
+  if(!th || th.tagName !== 'TH') return false;
+  if(th.dataset && th.dataset.noSort !== undefined) return false;
+  if(th.classList.contains('acts-th')) return false;         /* só ícones */
+  if(th.querySelector('input[type=checkbox]')) return false; /* marcar todos */
+  if(!th.textContent.trim()) return false;                   /* coluna vazia */
+  return true;
+}
+
+/* ---------- liga tudo (uma vez) ---------- */
+function ligarOrdenacaoPorColuna(){
+  if(window.__ORD_LIGADO) return;
+  window.__ORD_LIGADO = true;
+
+  document.addEventListener('click', function(ev){
+    const th = ev.target.closest && ev.target.closest('th');
+    if(!th || !thOrdenavel(th)) return;
+    /* se o clique foi num botão/checkbox dentro do th, respeita */
+    if(ev.target.closest('button, a, input, select')) return;
+    ev.preventDefault();
+    try{ ordenarTabelaPor(th); }catch(e){ console.warn('ordenar:', e.message); }
+  }, false);
+
+  /* Qualquer redesenho de tabela (por qualquer função) reaplica a ordem.
+     É agrupado num tick para não rodar dezenas de vezes por render. */
+  let agendado = false;
+  const observar = ()=>{
+    if(agendado) return;
+    agendado = true;
+    setTimeout(()=>{ agendado = false; try{ reaplicarOrdensGuardadas(); }catch(e){} }, 0);
+  };
+  const mo = new MutationObserver(observar);
+  try{ mo.observe(document.body, {childList:true, subtree:true}); }catch(e){}
+
+  /* dica visual: cursor de mão no título */
+  const estilo = document.createElement('style');
+  estilo.textContent = `
+    .tbl thead th{cursor:pointer; user-select:none}
+    .tbl thead th.acts-th, .tbl thead th:has(input[type=checkbox]){cursor:default}
+    .tbl thead th.ord-asc, .tbl thead th.ord-desc{color:#9dc4ff}
+    .ord-seta{font-size:8px; margin-left:3px; opacity:.9; vertical-align:1px}
+    .tbl thead th:hover{color:#cfe2ff}
+  `;
+  document.head.appendChild(estilo);
+}
+
+/* Reaplica a ordem guardada nas tabelas que não a têm aplicada.
+   Chamado por um observador: não importa quem redesenhou. */
+let ORD_APLICANDO = false;
+function reaplicarOrdensGuardadas(){
+  if(ORD_APLICANDO) return;
+  if(!Object.keys(ORDENS).length) return;
+  ORD_APLICANDO = true;
+  try{
+    document.querySelectorAll('table.tbl').forEach(t=>{
+      let k;
+      try{ k = chaveDaTabela(t); }catch(e){ return; }
+      const o = ORDENS[k];
+      if(!o) return;
+      if(!t.tHead || !t.tHead.rows[0]) return;
+      const th = t.tHead.rows[0].children[+o.col];
+      if(!th || !thOrdenavel(th)) return;
+      /* Sem pelo menos DUAS linhas de dados não há o que ordenar: a tabela
+         pode estar sendo montada agora (tHead já existe, tbody ainda vazio).
+         Era este o furo — ela era marcada como "ordenada" vazia e nunca mais
+         era tocada. Deixando passar, o próximo aviso do observador ordena. */
+      const nL = t.tBodies[0] ? linhasOrdenaveis(t.tBodies[0]).length : -1;
+      if(nL < 2) return;
+      /* as linhas continuam exatamente na ordem que apliquei? então nada a fazer. */
+      if(t.dataset.ordAssin !== undefined && t.dataset.ordAssin === assinaturaOrdem(t, +o.col)) return;
+      th.dataset.ordForcar = o.dir;                   /* direção vem do mapa */
+      try{ ordenarTabelaPor(th); }catch(e){}
+      delete th.dataset.ordForcar;
+    });
+  } finally { ORD_APLICANDO = false; }
+}
+
+/* mantém a ordem escolhida quando a tabela é redesenhada */
+function reaplicarOrdem(tableId){
+  const table = document.getElementById(tableId);
+  if(!table || !table.tBodies[0]) return;
+  if(table.dataset.ordCol === undefined) return;
+  const th = table.tHead && table.tHead.rows[0] ? table.tHead.rows[0].children[+table.dataset.ordCol] : null;
+  if(th && thOrdenavel(th)) ordenarTabelaPor(th);
+}
+
+/* ============================================================
+   ARMAZENAMENTO DE ARQUIVOS (Supabase Storage) — 21/12/2026
+   ------------------------------------------------------------
+   Até aqui, TODA foto de veículo e todo comprovante viajavam dentro do
+   JSON do registro, em base64. Medido: uma foto de 140 KB ocupa 191 KB
+   no banco (base64 infla ~37%), e 300 carros com 6 fotos davam 337 MB.
+
+   Agora o arquivo vai para um BUCKET e o registro guarda só o caminho
+   (~100 bytes). Redução de ~1.900x por foto.
+
+   REGRA DE OURO — NADA QUEBRA:
+   · Anexo novo  → vai para o bucket, o registro guarda `path`.
+   · Anexo antigo → continua com `dataUrl` e é exibido como sempre foi.
+   · Sem bucket / sem internet → cai no dataUrl (nunca perde o arquivo).
+   Ou seja: as duas formas convivem, e a migração pode ser feita aos poucos.
+
+   PRIVACIDADE: o bucket é PRIVADO. Ver a imagem exige sessão válida
+   (o Storage respeita as políticas do banco).
+   ============================================================ */
+
+const BUCKET = 'icavel';
+const STORAGE_URL = () => (typeof SUPA_URL === 'string' ? SUPA_URL : '') + '/storage/v1';
+const STORAGE_CACHE_H = 8;          /* horas que a URL assinada vale */
+
+/* cache em memória: caminho -> URL assinada (evita pedir de novo a cada render) */
+const URLS_ASSINADAS = {};
+
+function storageDisponivel(){
+  return typeof SUPA_URL === 'string' && SUPA_URL && typeof CLOUD !== 'undefined' && CLOUD.sessao;
+}
+
+/* ---------- grava um arquivo no bucket ---------- */
+/* devolve {path} ou {erro} — nunca lança, para não travar o lançamento */
+async function enviarArquivoStorage(caminho, dataUrl, tipo){
+  if(!storageDisponivel()) return {erro:'sem-nuvem'};
+  if(!dataUrl || dataUrl.indexOf('data:') !== 0) return {erro:'sem-arquivo'};
+
+  try{
+    const blob = await (await fetch(dataUrl)).blob();
+    const mime = tipo === 'pdf' ? 'application/pdf' : 'image/jpeg';
+    const r = await fetch(`${STORAGE_URL()}/object/${BUCKET}/${encodeURI(caminho)}`, {
+      method:'POST',
+      headers:{
+        'apikey': SUPA_KEY,
+        'Authorization': 'Bearer ' + CLOUD.sessao.access_token,
+        'Content-Type': mime,
+        'x-upsert': 'true'
+      },
+      body: blob
+    });
+    const txt = await r.text();
+    if(!r.ok){
+      let j = {}; try{ j = JSON.parse(txt||'{}'); }catch(e){}
+      return {erro: (j.message || j.error || ('HTTP '+r.status))};
+    }
+    delete URLS_ASSINADAS[caminho];      /* assinatura antiga não vale */
+    return {path: caminho};
+  }catch(e){
+    return {erro: e.message};
+  }
+}
+
+/* ---------- URL para EXIBIR um arquivo do bucket ---------- */
+async function urlDoArquivo(caminho){
+  if(!caminho) return null;
+  const cache = URLS_ASSINADAS[caminho];
+  if(cache && cache.exp > Date.now()) return cache.url;
+
+  if(!storageDisponivel()) return null;
+  try{
+    const r = await fetch(`${STORAGE_URL()}/object/sign/${BUCKET}/${encodeURI(caminho)}`, {
+      method:'POST',
+      headers:{
+        'apikey': SUPA_KEY,
+        'Authorization': 'Bearer ' + CLOUD.sessao.access_token,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({expiresIn: STORAGE_CACHE_H*3600})
+    });
+    const j = await r.json();
+    if(!r.ok) return null;
+    const u = j.signedURL || j.signedUrl;
+    if(!u) return null;
+    const full = u.indexOf('http') === 0 ? u : (SUPA_URL + '/storage/v1' + u);
+    URLS_ASSINADAS[caminho] = {url: full, exp: Date.now() + (STORAGE_CACHE_H*3600*1000) - 60000};
+    return full;
+  }catch(e){ return null; }
+}
+
+/* ---------- resolve a imagem de um anexo (nova ou antiga) ---------- */
+/* Devolve uma URL pronta para <img src>. Se for anexo antigo, é o dataUrl. */
+async function srcDoAnexo(a){
+  if(!a) return null;
+  if(a.dataUrl) return a.dataUrl;               /* forma antiga: já é a imagem */
+  if(a.path) return await urlDoArquivo(a.path); /* forma nova: precisa assinar */
+  return null;
+}
+
+/* ---------- caminho do arquivo, com pasta por origem ---------- */
+function caminhoDoAnexo(pasta, dono, anexo){
+  const nome = String(anexo.nome || 'arquivo').replace(/[^\w.\-]+/g,'_').slice(-40);
+  const ext  = anexo.tipo === 'pdf' ? 'pdf' : 'jpg';
+  const id   = anexo.id || (Date.now() + '-' + Math.random().toString(36).slice(2,8));
+  const donoLimpo = String(dono || 'geral').replace(/[^\w.\-]+/g,'_').slice(0,40);
+  return `${pasta}/${donoLimpo}/${id}.${ext}`;
+}
+
+/* ============================================================
+   TROCA: dados de um anexo já comprimido para o formato do banco
+   ------------------------------------------------------------
+   Chamado no momento de gravar. Se o upload der certo, o registro
+   fica com `path` e SEM o dataUrl. Se falhar, mantém o dataUrl —
+   o anexo nunca é perdido; só não economiza espaço.
+   ============================================================ */
+async function anexoParaSalvar(pasta, dono, anexo){
+  const base = {id:anexo.id, nome:anexo.nome, tipo:anexo.tipo, kb:anexo.kb,
+                categoria:anexo.categoria};
+  if(!anexo.dataUrl){                             /* já está no bucket */
+    if(anexo.path) base.path = anexo.path;
+    return base;
+  }
+  if(!storageDisponivel()){ base.dataUrl = anexo.dataUrl; return base; }
+
+  const caminho = caminhoDoAnexo(pasta, dono, anexo);
+  const r = await enviarArquivoStorage(caminho, anexo.dataUrl, anexo.tipo);
+  if(r && r.path) base.path = r.path;
+  else base.dataUrl = anexo.dataUrl;               /* plano B: não perde nada */
+  return base;
+}
+
+/* processa uma lista de anexos em série (o bucket agradece) */
+async function anexosParaSalvar(pasta, dono, lista){
+  const out = [];
+  for(const a of (lista||[])){
+    try{ out.push(await anexoParaSalvar(pasta, dono, a)); }
+    catch(e){ out.push(a); }
+  }
+  return out;
+}
+
+/* ============================================================
+   MIGRAÇÃO DO QUE JÁ EXISTE (opcional, sob demanda)
+   ------------------------------------------------------------
+   Pega o que ainda tem dataUrl no banco, sobe e substitui pelo path.
+   Roda em blocos para não travar a tela nem a conexão.
+   ============================================================ */
+async function migrarAnexosAntigos(aviso){
+  if(!storageDisponivel()){
+    if(aviso) alert('Sem conexão com a nuvem: entre no sistema e tente de novo.');
+    return {ok:false, motivo:'sem-nuvem'};
+  }
+
+  const trabalho = [];
+  /* fotos de veículos e de clientes */
+  (DB.veiculos||[]).forEach(v=>{
+    (v.fotos||[]).forEach((f,i)=>{ if(f.dataUrl) trabalho.push({tipo:'fotos', reg:v, i, f, pasta:'veiculos', dono:v.chassi}); });
+  });
+  (DB.clientes||[]).forEach(c=>{
+    (c.fotos||[]).forEach((f,i)=>{ if(f.dataUrl) trabalho.push({tipo:'fotos', reg:c, i, f, pasta:'clientes', dono:c.id}); });
+  });
+  /* comprovantes de todas as origens */
+  const colecoes = [
+    ['DB.recebimentos', DB.recebimentos, 'comprovantes-cliente'],
+    ['DB.pagamentosFabrica', DB.pagamentosFabrica, 'comprovantes-fabrica'],
+    ['DB.pagamentosDiversos', DB.pagamentosDiversos, 'comprovantes-diversos'],
+    ['DB.recebimentosDiversos', DB.recebimentosDiversos, 'comprovantes-diversos'],
+    ['DB.recebimentosPedido', DB.recebimentosPedido, 'comprovantes-pedidos']
+  ];
+  colecoes.forEach(([nome, arr, pasta])=>{
+    (arr||[]).forEach(reg=>{
+      (reg.comprovantes||[]).forEach((c,i)=>{ if(c.dataUrl) trabalho.push({tipo:'comprovantes', reg, i, f:c, pasta, dono:reg.id}); });
+    });
+  });
+  /* documentos dos pedidos */
+  (DB.pedidos||[]).forEach(p=>{
+    (p.documentos||[]).forEach((d,i)=>{ if(d.dataUrl) trabalho.push({tipo:'documentos', reg:p, i, f:d, pasta:'documentos-pedidos', dono:p.id}); });
+  });
+
+  if(!trabalho.length) return {ok:true, migrados:0, falhas:0};
+
+  if(aviso && !confirm('Encontrei '+trabalho.length+' arquivo(s) ainda guardados dentro do banco.\n\n' +
+      'Vou enviar cada um para o armazenamento de arquivos e deixar no banco apenas o caminho.\n' +
+      'As imagens continuam aparecendo igual. Pode levar alguns minutos.\n\n' +
+      'Começar agora?')) return {ok:false, motivo:'cancelado'};
+
+  let migrados = 0, falhas = 0;
+  for(const t of trabalho){
+    const r = await anexoParaSalvar(t.pasta, t.dono, t.f);
+    if(r && r.path){ t.reg[t.tipo][t.i] = r; migrados++; }
+    else falhas++;
+    if(aviso && (migrados+falhas) % 10 === 0) console.log('migrando…', migrados+falhas, 'de', trabalho.length);
+  }
+  if(migrados){
+    try{ save(); }catch(e){}
+    try{ renderAll(); }catch(e){}
+  }
+  if(aviso) alert('Pronto.\n\n' + migrados + ' arquivo(s) movido(s) para o armazenamento.' +
+    (falhas? '\n' + falhas + ' não puderam ser enviados e continuam no banco.' : ''));
+  return {ok:true, migrados, falhas, total:trabalho.length};
+}
+
+/* quantos arquivos ainda estão dentro do banco (para o botão da tela) */
+function anexosNoBanco(){
+  let n = 0, bytes = 0;
+  const conta = l => (l||[]).forEach(a=>{ if(a.dataUrl){ n++; bytes += a.dataUrl.length; } });
+  (DB.veiculos||[]).forEach(v=>conta(v.fotos));
+  (DB.clientes||[]).forEach(c=>conta(c.fotos));
+  [DB.recebimentos, DB.pagamentosFabrica, DB.pagamentosDiversos,
+   DB.recebimentosDiversos, DB.recebimentosPedido].forEach(arr=>
+    (arr||[]).forEach(r=>conta(r.comprovantes)));
+  (DB.pedidos||[]).forEach(p=>conta(p.documentos));
+  return {n, mb: Math.round(bytes/1024/1024*10)/10};
+}
+
+/* ============================================================
+   PREENCHIMENTO DAS MINIATURAS
+   ------------------------------------------------------------
+   As telas desenham o HTML na hora; a URL assinada do bucket só chega
+   depois. Então cada miniatura sai com data-anexo="caminho" e esta
+   função vai lá e coloca o src quando a URL chega. Anexo antigo
+   (dataUrl) não é tocado — já vem com a imagem.
+   ============================================================ */
+let PREENCHENDO = false;
+async function preencherMiniaturas(){
+  if(PREENCHENDO) return;
+  PREENCHENDO = true;
+  try{
+    const pendentes = Array.prototype.filter.call(
+      document.querySelectorAll('img[data-anexo]'),
+      img => img.dataset.anexo && !img.dataset.pronto
+    );
+    for(const img of pendentes){
+      const caminho = img.dataset.anexo;
+      img.dataset.pronto = '1';                 /* não tenta duas vezes */
+      try{
+        const url = await urlDoArquivo(caminho);
+        if(url) img.src = url;
+      }catch(e){ /* fica sem imagem; o clique ainda tenta de novo */ }
+    }
+  } finally { PREENCHENDO = false; }
+}
+
+/* liga junto com a ordenação das colunas (uma vez) */
+function ligarMiniaturasAutomaticas(){
+  if(window.__MINI_LIGADO) return;
+  window.__MINI_LIGADO = true;
+  let agendado = false;
+  const observar = ()=>{
+    if(agendado) return;
+    agendado = true;
+    setTimeout(()=>{ agendado = false; try{ preencherMiniaturas(); }catch(e){} }, 60);
+  };
+  try{ new MutationObserver(observar).observe(document.body, {childList:true, subtree:true}); }catch(e){}
+  observar();
+}
+
+/* ============================================================
+   CONFERÊNCIA DA BASE — "sumiu alguma coisa?"
+   ------------------------------------------------------------
+   Roda DENTRO do sistema, com a sessão de quem está logado, e compara
+   o que está na NUVEM com o que apareceu na tela. Serve para responder,
+   com números em vez de impressão:
+
+     · quantos registros existem na nuvem, por coleção
+     · quantos foram carregados na máquina (o login carrega só o ANO)
+     · quais registros estão na nuvem e NÃO apareceram (por período)
+
+   Não apaga e não altera nada: só lê e informa.
+   ============================================================ */
+
+async function conferirBase(aviso){
+  const caixa = document.getElementById('m-base');
+  const escrever = (html)=>{ if(caixa) caixa.innerHTML = html; };
+
+  if(!(typeof CLOUD !== 'undefined' && CLOUD.pronto)){
+    const msg = '<div class="hint neg">Entre no sistema (modo nuvem) para conferir a base.</div>';
+    if(aviso) return modal('Conferência da base', msg, null, true), escrever(msg);
+    return;
+  }
+  escrever('<div class="hint">Lendo a nuvem…</div>');
+
+  try{
+    /* 1) o que existe na nuvem, coleção por coleção (contagem real) */
+    const naNuvem = {};
+    for(const tab of COLS){
+      try{
+        const r = await fetch(`${SUPA_URL}/rest/v1/registros?select=id&tabela=eq.${tab}`,
+          { method:'HEAD', headers:{ 'apikey':SUPA_KEY, 'Authorization':'Bearer '+CLOUD.sessao.access_token, 'Prefer':'count=exact' } });
+        const cr = r.headers.get('content-range') || '';
+        const n = +(cr.split('/')[1] || 0);
+        naNuvem[tab] = n;
+      }catch(e){ naNuvem[tab] = -1; }
+    }
+
+    /* 2) o que está carregado na máquina */
+    const naMaquina = {};
+    COLS.forEach(t => naMaquina[t] = (DB[t]||[]).length);
+
+    /* 3) registros da nuvem que NÃO apareceram na tela (só os que têm data) */
+    const sobra = [];
+    for(const tab of COLS){
+      if((naNuvem[tab]||0) <= (naMaquina[tab]||0)) continue;
+      try{
+        const rows = await apiRest(`registros?select=id,payload&tabela=eq.${tab}&limit=1000`);
+        (rows||[]).forEach(r=>{
+          if(!(DB[tab]||[]).some(x=>String(x.id)===String(r.id))){
+            const p = r.payload || {};
+            sobra.push({ tab, id:r.id, chassi:p.chassi||'', data:p.data||p.vencimento||p.dataFaturamento||'',
+                         cliente:p.cliente||p.nome||'', valor:p.valorVenda||p.valor||p.peNF||0 });
+          }
+        });
+      }catch(e){}
+    }
+
+    const linhas = COLS.filter(t=>naNuvem[t]!==0 || naMaquina[t]!==0).map(t=>{
+      const n = naNuvem[t], m = naMaquina[t];
+      const classe = (n>m) ? 'amb' : '';
+      return `<tr><td>${t}</td><td class="num">${n<0?'?':n}</td><td class="num ${classe}">${m}</td>
+        <td>${n>m ? '<span class="tag t-parcial">'+(n-m)+' fora da tela</span>' : (n===m?'ok':'—')}</td></tr>`;
+    }).join('');
+
+    const blocos = sobra.length ? `
+      <div class="sect">Registros na nuvem que não estão na tela (${sobra.length})</div>
+      <div class="hint" style="margin:0 0 8px">Quase sempre é <b>período</b>: o login abre no ano corrente e os anteriores só entram ao trocar o ano no topo. Confira a data antes de concluir que sumiu.</div>
+      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th></tr></thead><tbody>
+      ${sobra.slice(0,60).map(s=>`<tr><td>${s.tab}</td><td>${esc(s.chassi||'—')}</td><td>${esc(String(s.data).slice(0,10))}</td>
+        <td>${esc(s.cliente||'—')}</td><td class="num">${s.valor?brl(+s.valor):'—'}</td></tr>`).join('')}
+      </tbody></table>
+      ${sobra.length>60?`<div class="hint">Mostrando 60 de ${sobra.length}.</div>`:''}`
+      : '<div class="hint" style="margin:10px 0 0">✔ Nada na nuvem ficou fora da tela.</div>';
+
+    escrever(`
+      <table class="tbl"><thead><tr><th>Coleção</th><th class="num">Na nuvem</th><th class="num">Na tela</th><th></th></tr></thead>
+      <tbody>${linhas}</tbody></table>
+      <div class="hint" style="margin-top:8px">Período carregado agora: <b>${CLOUD.ano||'todos'}</b> · A coluna “Na tela” conta o que está na memória desta sessão.</div>
+      ${blocos}`);
+  }catch(e){
+    escrever('<div class="hint neg">Não consegui ler a nuvem: '+esc(e.message)+'</div>');
+  }
+}
+
+function abrirConferenciaBase(){
+  modal('Conferência da base · nada foi apagado?', `
+    <div class="hint" style="margin:0 0 12px">
+      Confere, na nuvem, quantos registros existem de cada coleção e compara com o que está na tela.
+      <b>Não altera nada.</b>
+    </div>
+    <div id="m-base"></div>
+    <div class="mfoot"><button class="b sec" onclick="fechar()">Fechar</button></div>`, null, true);
+  conferirBase(false);
 }
 
 </script>
