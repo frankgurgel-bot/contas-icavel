@@ -468,7 +468,7 @@
     Para vender, clique em <b>💰 Vender</b> no carro: a ficha já vem preenchida e você monta o plano de recebimento na mesma tela.</p>
     <div class="cards" id="est-kpis"></div>
     <div class="bar">
-      <button class="b ok" data-perm="estoque:edit" onclick="abrirImportPlanilha()">📊 Atualizar pela planilha Estoque</button>
+
       <button class="b sec" data-perm="estoque:edit" onclick="abrirImportFabricante()">📥 Importar faturamento da fábrica</button>
       <button class="b sec" data-perm="estoque:edit" onclick="abrirImportDVE()">🎁 Bônus de fábrica (DVE)</button>
       <button class="b" data-perm="estoque:edit" onclick="formVeiculo()">＋ Novo veículo</button>
@@ -4774,13 +4774,21 @@ function renderDash(){
   const vencidoFab = DB.veiculos.filter(v=>atrasoFabrica(v)>0).reduce((s,v)=>s+saldoFabrica(v),0);
 
   document.getElementById('dash-kpis').innerHTML = `
+    ${(typeof cartoesDoPainel==='function') ? cartoesDoPainel() : ''}
     <div class="kpi"><div class="l">A receber (clientes)</div><div class="v inf">${brl0(aberto)}</div><div class="s">${todos.filter(t=>saldoTitulo(t)>0.005).length} título(s) em aberto</div></div>
     <div class="kpi"><div class="l">Recebido vencido</div><div class="v neg">${brl0(vencido)}</div><div class="s">${vencidosCount} título(s) em atraso</div></div>
-    <div class="kpi"><div class="l">A pagar à fábrica (carro)</div><div class="v amb">${brl0(saldoCarroFab)}</div>
-      <div class="s">${DB.veiculos.filter(v=>saldoCarrosFabrica(v)>0.005).length} veículo(s) com saldo<br>+ juros ${brl0(saldoJurosFab)}</div></div>
+    <div class="kpi"><div class="l">Juros à fábrica em aberto</div><div class="v ${saldoJurosFab>0.005?'amb':''}">${brl0(saldoJurosFab)}</div>
+      <div class="s">juros que ainda faltam pagar (à parte do carro)</div></div>
     <div class="kpi"><div class="l">Pago vencido à fábrica</div><div class="v neg">${brl0(vencidoFab)}</div><div class="s">${DB.veiculos.filter(v=>atrasoFabrica(v)>0).length} veículo(s) em atraso</div></div>
     <div class="kpi"><div class="l">Recebido no mês</div><div class="v pos">${brl0(recMes)}</div><div class="s">${new Date().toLocaleDateString('pt-BR',{month:'long', year:'numeric'})}</div></div>
-    <div class="kpi"><div class="l">Carros vendidos</div><div class="v">${carros}</div><div class="s"><span class="pos">${quitados} quit.</span> · <span class="amb">${parciais} parc.</span> · <span class="inf">${abertos} abertos</span></div></div>`;
+    ${(()=>{
+      /* O número grande é a QUANTIDADE DE VENDAS. Antes somava só as
+         situações (quitado/parcial/aberto) e uma venda sem plano de títulos
+         caía em nenhuma delas — o cartão mostrava 0 com carro vendido. */
+      const semPlano = Math.max(0, carros - (quitados+parciais+abertos));
+      return `<div class="kpi"><div class="l">Carros vendidos</div><div class="v">${carros}</div>
+        <div class="s"><span class="pos">${quitados} quitado(s)</span> · <span class="amb">${parciais} parcial(is)</span> · <span class="inf">${abertos} em aberto</span>${semPlano? ' · <span class="hint" style="margin:0">'+semPlano+' sem plano de títulos</span>':''}</div></div>`;
+    })()}`;
 
   // por tipo
   const porTipo = {};
@@ -7993,253 +8001,6 @@ function extrairVeiculos(aba){
 return {abrirArquivo, lerAbaEstoque, extrairVeiculos, dataExcel, numBR, semAcento};
 
 })();
-
-/* ============================================================
-   IMPORTAR A ABA "ESTOQUE" DA PLANILHA .XLSX
-   Atualiza o estoque do sistema com o que está na planilha:
-     · veículo que não existe  → entra no estoque
-     · veículo que já existe   → atualiza custo, condição, datas
-   O chassi é a chave. A planilha traz o chassi curto (7–8 dígitos,
-   o final do chassi completo), então o casamento aceita isso.
-   Preserva sempre: fotos, boletos, vendas, desconto e juros manuais.
-   ============================================================ */
-
-/* mesma identidade de chassi: igual ou um é o final do outro */
-function mesmoChassi(a, b){
-  const x = String(a||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-  const y = String(b||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-  if(!x || !y) return false;
-  if(x === y) return true;
-  const menor = x.length <= y.length ? x : y;
-  const maior = x.length <= y.length ? y : x;
-  if(menor.length < 6) return false;
-  return maior.endsWith(menor);
-}
-function acharVeiculoChassi(cod){
-  return DB.veiculos.find(v => mesmoChassi(v.chassi, cod)) || null;
-}
-
-let IP = {arq:null, lista:[], sel:new Set(), avisos:[], aba:'', soma:0, outros:[]};
-
-function abrirImportPlanilha(){
-  if(!precisaPermissao('estoque','edit')) return;
-  IP = {arq:null, lista:[], sel:new Set(), avisos:[], aba:'', soma:0, outros:[]};
-  modal('Importar planilha de estoque', `
-    <p class="hint" style="margin:0 0 12px">Leia direto a planilha do Icavel (<b>.xlsx</b>). A aba <b>Estoque</b> é localizada sozinha,
-    e a leitura acontece dentro do seu computador — o arquivo não é enviado para lugar nenhum.</p>
-    <div class="fld full"><label>Planilha</label>
-      <input type="file" id="ip-file" accept=".xlsx,.xlsm" onchange="lerPlanilhaEstoque(this.files)">
-    </div>
-    <div class="fld full"><label>Senha da planilha</label>
-      <input id="ip-senha" type="password" placeholder="deixe em branco se a planilha não tiver senha">
-      <div class="hint" style="margin:2px 0 0">A mesma senha com que o arquivo abre no Excel. Ela não fica guardada.</div>
-    </div>
-    <div class="full" style="margin:6px 0 0">
-      <label style="display:flex;gap:8px;align-items:center;font-weight:600">
-        <input type="checkbox" id="ip-atualizar" checked style="width:16px;height:16px">
-        Atualizar também os veículos que já estão cadastrados
-      </label>
-      <div class="hint" style="margin:2px 0 0 24px">Desmarcado, o sistema só inclui os veículos novos e não mexe em nenhum existente.</div>
-    </div>
-    <div id="ip-preview" class="full" style="margin-top:14px"></div>`, null, true);
-}
-
-function relerPlanilhaEstoque(){
-  if(IP.arq) processarPlanilhaEstoque(IP.arq);
-  else alert('Escolha a planilha primeiro.');
-}
-
-async function lerPlanilhaEstoque(files){
-  const f = (files||[])[0];
-  if(!f) return;
-  IP.arq = f;
-  await processarPlanilhaEstoque(f);
-}
-
-async function processarPlanilhaEstoque(f){
-  const el = document.getElementById('ip-preview');
-  if(!el) return;
-  el.innerHTML = '<div class="hint" style="margin:0">Lendo a planilha… isso pode levar alguns segundos.</div>';
-  try{
-    const buf = await f.arrayBuffer();
-    const senha = (val('ip-senha')||'').trim();
-    const aba  = await XLSX_ICA.lerAbaEstoque(buf, senha);
-    const r    = XLSX_ICA.extrairVeiculos(aba);
-    if(!r.veiculos.length){
-      el.innerHTML = '<div class="empty">Nenhum veículo encontrado na aba “'+esc(aba.nomeAba)+'”. Confira se a planilha é a do Icavel.</div>';
-      return;
-    }
-    IP.lista  = r.veiculos;
-    IP.avisos = r.avisos || [];
-    IP.aba    = aba.nomeAba;
-    IP.soma   = r.soma;
-    IP.sel    = new Set(r.veiculos.map((_,i)=>i));
-    IP.arquivoNome = f.name;
-    pintarPreviewPlanilha();
-  }catch(e){
-    const msg = String(e && e.message || e);
-    el.innerHTML = `<div class="empty" style="border-color:var(--danger)">
-      <b>Não consegui ler a planilha.</b><br>${esc(msg)}
-      ${/senha/i.test(msg) ? '<div class="hint" style="margin-top:8px">Digite a senha no campo acima e use “Ler de novo”.</div>' : ''}
-    </div>
-    <div class="bar" style="margin-top:10px"><button class="b sec" onclick="relerPlanilhaEstoque()">Ler de novo</button></div>`;
-  }
-}
-
-/* campos que este importador usa para comparar/atualizar */
-const CAMPOS_PLANILHA = [
-  {k:'modelo',          l:'Veículo'},
-  {k:'cor',             l:'Cor'},
-  {k:'opcionais',       l:'Opcionais'},
-  {k:'anoModelo',       l:'Ano/modelo'},
-  {k:'peNF',            l:'Custo',        num:true},
-  {k:'bonusFabrica',    l:'Bônus',        num:true},
-  {k:'condicao',        l:'Condição'},
-  {k:'dataFaturamento', l:'Faturamento'},
-  {k:'vencPagamento',   l:'Vencimento'}
-];
-const nomeCond = c => (COND_PAG[c] ? COND_PAG[c].rotulo : '—');
-
-function diferencasPlanilha(ex, v){
-  const mud = [];
-  CAMPOS_PLANILHA.forEach(c=>{
-    const novo = v[c.k];
-    if(novo === '' || novo == null || (c.num && !+novo)) return;   // planilha vazia não apaga nada
-    const atual = ex[c.k];
-    if(c.num){ if(Math.abs((+atual||0) - (+novo||0)) > 0.005) mud.push(c.l); }
-    else if(String(atual||'').trim().toUpperCase() !== String(novo||'').trim().toUpperCase()) mud.push(c.l);
-  });
-  return mud;
-}
-
-/* a planilha marca alguns carros como PAGO à fábrica: lança a baixa
-   correspondente, para o saldo e o status não ficarem errados.
-   Só lança o que ainda falta — reimportar não duplica. */
-function garantirPagamentoPlanilha(veic, dataRef){
-  if(!veic || !veic.chassi) return false;
-  const quando = dataRef || veic.dataFaturamento || hoje();
-  /* marca a data de pagamento antes, para os juros pararem nela */
-  if(!veic.dataPagamentoFabrica) veic.dataPagamentoFabrica = quando;
-  const custo  = typeof custoFabrica === 'function' ? custoFabrica(veic) : (+veic.peNF||0);
-  const jaPago = typeof pagoFabricaBruto === 'function' ? pagoFabricaBruto(veic.chassi) : 0;
-  const falta  = (+custo||0) - jaPago;
-  if(falta <= 0.005) return false;
-  DB.pagamentosFabrica = DB.pagamentosFabrica || [];
-  DB.pagamentosFabrica.push({
-    id: uid(), chassi: veic.chassi, valor: Math.round(falta*100)/100,
-    vencimento: quando, pago: true, dataPagamento: quando,
-    numero: 'Baixa pela planilha', conc: 'conciliado',
-    criadoPor: (usuarioAtual()||{}).nome || '',
-    obs: 'Carro marcado como PAGO na planilha de estoque'
-  });
-  return true;
-}
-
-function pintarPreviewPlanilha(){
-  const el = document.getElementById('ip-preview'); if(!el) return;
-  const novos = IP.lista.filter(v=>!acharVeiculoChassi(v.chassi)).length;
-  const exist = IP.lista.length - novos;
-
-  el.innerHTML = `
-    <div class="bar" style="margin:0 0 10px;padding:10px 12px;background:var(--bg2);border-radius:10px">
-      <b>${esc(IP.arquivoNome||'')}</b>
-      <span class="hint" style="margin:0">aba <b>${esc(IP.aba)}</b> · <b>${IP.lista.length}</b> veículo(s) ·
-        <b class="pos">${novos} novo(s)</b>${exist?` · <b class="amb">${exist} já cadastrado(s)</b>`:''} ·
-        soma dos custos <b>${brl(IP.soma)}</b></span>
-    </div>
-    ${IP.avisos.length ? `<div class="hint" style="color:var(--warn);margin:0 0 8px">${IP.avisos.map(a=>esc(a)).join('<br>')}</div>`:''}
-    <div style="max-height:46vh;overflow:auto">
-    <table class="tbl"><thead><tr>
-      <th style="width:34px"><input type="checkbox" checked onchange="selTodosPlanilha(this.checked)" style="width:16px;height:16px"></th>
-      <th>Chassi</th><th>Veículo</th><th>Cor</th><th>Ano</th><th>Condição</th>
-      <th class="num">Custo</th><th>Faturamento</th><th>Situação</th></tr></thead><tbody>
-      ${IP.lista.map((v,i)=>{
-        const ex = acharVeiculoChassi(v.chassi);
-        const mud = ex ? diferencasPlanilha(ex, v) : [];
-        const sit = !ex ? '<span class="tag t-quitado">novo</span>'
-          : mud.length ? `<span class="tag t-parcial">atualiza</span><div class="hint" style="margin:0">${esc(mud.join(', '))}</div>`
-          : '<span class="tag t-aberto">igual</span>';
-        return `<tr style="opacity:${IP.sel.has(i)?1:.45}">
-          <td><input type="checkbox" ${IP.sel.has(i)?'checked':''} onchange="selPlanilha(${i},this.checked)" style="width:16px;height:16px"></td>
-          <td><b>${esc(v.chassi)}</b>${ex?`<div class="hint" style="margin:0">${esc(ex.chassi)}</div>`:''}</td>
-          <td>${esc(v.modelo)}<div class="hint" style="margin:0">${esc(v.opcionais||'')}</div></td>
-          <td>${esc(v.cor||'—')}</td>
-          <td>${esc(v.anoModelo||'—')}</td>
-          <td>${esc(nomeCond(v.condicao))}${v.pagoNaPlanilha?' <span class="tag t-quitado">pago</span>':''}${v.condicaoTxt && !v.condicao?`<div class="hint" style="margin:0">${esc(v.condicaoTxt)}</div>`:''}</td>
-          <td class="num">${brl(v.peNF)}${v.custoEstimado?'<div class="hint" style="margin:0">ajustado</div>':''}</td>
-          <td>${fmt(v.dataFaturamento)}</td>
-          <td>${sit}</td></tr>`;
-      }).join('')}
-    </tbody></table></div>
-    <div class="bar" style="margin-top:12px">
-      <button class="b ok" onclick="confirmarImportPlanilha()">✅ Importar ${IP.sel.size} selecionado(s)</button>
-      <button class="b sec" onclick="relerPlanilhaEstoque()">🔄 Ler de novo</button>
-      <span class="hint" style="margin:0">O chassi é a chave: reimportar a mesma planilha atualiza, não duplica.</span>
-    </div>`;
-}
-function selPlanilha(i, on){ on ? IP.sel.add(i) : IP.sel.delete(i); pintarPreviewPlanilha(); }
-function selTodosPlanilha(on){ IP.sel = on ? new Set(IP.lista.map((_,i)=>i)) : new Set(); pintarPreviewPlanilha(); }
-
-function confirmarImportPlanilha(){
-  if(!precisaPermissao('estoque','edit')) return;
-  const sel = IP.lista.filter((_,i)=>IP.sel.has(i));
-  if(!sel.length) return alert('Selecione ao menos um veículo.');
-  const caixa = document.getElementById('ip-atualizar');
-  const atualizar = caixa ? caixa.checked : true;
-
-  let novos = 0, atualizados = 0, iguais = 0, baixas = 0;
-  sel.forEach(v=>{
-    const ex = acharVeiculoChassi(v.chassi);
-    if(ex){
-      if(!atualizar){ iguais++; return; }
-      const mud = diferencasPlanilha(ex, v);
-      if(!mud.length){ iguais++; return; }
-      CAMPOS_PLANILHA.forEach(c=>{
-        const novo = v[c.k];
-        if(novo === '' || novo == null || (c.num && !+novo)) return;
-        if(c.num){ if(Math.abs((+ex[c.k]||0) - (+novo||0)) <= 0.005) return; }
-        else if(String(ex[c.k]||'').trim().toUpperCase() === String(novo||'').trim().toUpperCase()) return;
-        ex[c.k] = novo;
-      });
-      ex.loja = v.loja || ex.loja || '';
-      if(v.diasEstoque != null) ex.diasEstoque = v.diasEstoque;
-      if(v.custoEstimado) ex.custoEstimado = true;
-      if(v.condicao){
-        ex.condicao = v.condicao;
-        if(!ex.inicioJuros) ex.inicioJuros = inicioJurosCond(ex.condicao, ex.dataFaturamento);
-      }
-      if(v.pagoNaPlanilha && garantirPagamentoPlanilha(ex, ex.dataFaturamento)) baixas++;
-      atualizados++;
-      return;
-    }
-    /* novo veículo */
-    const novo = {
-      id: uid(), chassi: v.chassi, natureza: 'estoque',
-      modelo: v.modelo, cor: v.cor, opcionais: v.opcionais, anoModelo: v.anoModelo,
-      peNF: v.peNF, descontoNF: 0, bonusFabrica: v.bonusFabrica || 0,
-      condicao: v.condicao || '',
-      dataFaturamento: v.dataFaturamento || '',
-      vencPagamento: v.vencPagamento || '',
-      inicioJuros: v.inicioJurosExcel || inicioJurosCond(v.condicao, v.dataFaturamento),
-      diasEstoque: v.diasEstoque || null,
-      loja: v.loja || '',
-      origem: 'planilha estoque',
-      fotos: []
-    };
-    if(v.custoEstimado) novo.custoEstimado = true;
-    DB.veiculos.push(novo);
-    if(v.pagoNaPlanilha && garantirPagamentoPlanilha(novo, novo.dataFaturamento)) baixas++;
-    novos++;
-  });
-
-  save();
-  logAcao('Importou planilha de estoque', 'estoque',
-    (IP.arquivoNome||'') + ' · ' + novos + ' novo(s) · ' + atualizados + ' atualizado(s)');
-  renderAll();
-  fechar();
-  alert(`Planilha importada.\n\n${novos} veículo(s) novo(s) no estoque\n${atualizados} atualizado(s)\n${iguais} sem diferença`
-    + (baixas? `\n${baixas} baixa(s) à fábrica lançada(s) (carros marcados como PAGO na planilha)`:''));
-}
 
 /* ============================================================
    VENDER VEÍCULO — a venda nasce do próprio estoque
@@ -14489,6 +14250,139 @@ function abrirConferenciaBase(){
     <div id="m-base"></div>
     <div class="mfoot"><button class="b sec" onclick="fechar()">Fechar</button></div>`, null, true);
   conferirBase(false);
+}
+
+/* ============================================================
+   NÚMEROS DO PAINEL — pedido do Dr. Frank (22/12/2026)
+   ------------------------------------------------------------
+   Seis informações na tela inicial, cada uma com uma definição única
+   (para não acontecer de o mesmo nome dar número diferente em telas
+   diferentes, como já aconteceu com "a pagar à fábrica"):
+
+   1. Total estoque          — valor de venda dos carros disponíveis
+                               (soma do pé da NF; carro já vendido não entra)
+   2. Total FDIC             — carros no estoque comprados em FDIC
+   3. Total Floor Plan       — carros no estoque comprados em Floor Plan
+   4. A pagar de veículos vendidos — carros JÁ vendidos e ainda não pagos
+                               à fábrica (saíram do estoque, a conta ficou)
+   5. A pagar à fábrica (estoque)  — carros AINDA no estoque, não pagos
+   6. Carros novos no estoque      — quantidade de carros disponíveis
+   ============================================================ */
+
+/* valor de um carro para o painel: o que ele vale hoje (pé da NF) */
+const valorDoCarro = v => (+v.peNF || 0) + ((typeof descontoNFde==='function') ? descontoNFde(v) : 0);
+
+/* condição de compra do carro, tolerando as duas formas de gravar
+   (id do cadastro novo e a chave antiga 'fdic'/'floorPlan') */
+function modalidadeDoCarro(v){
+  const bruto = String(v.condicao || v.condicaoCompra || '').toLowerCase();
+  if(!bruto) return '';
+  if(bruto === 'fdic' || bruto.indexOf('fdic') >= 0) return 'fdic';
+  if(bruto === 'floorplan' || bruto.replace(/\s|-/g,'').indexOf('floorplan') >= 0) return 'floorPlan';
+  const c = (typeof condCompra === 'function') ? condCompra(v.condicao) : null;
+  if(c){
+    const nome = String(c.nome||'').toLowerCase();
+    if(c.juros === 'fdic' || nome.indexOf('fdic')>=0) return 'fdic';
+    if(c.juros === 'floorPlan' || nome.replace(/\s|-/g,'').indexOf('floorplan')>=0) return 'floorPlan';
+  }
+  return '';
+}
+
+function numerosDoPainel(){
+  const todos = DB.veiculos || [];
+  const isVend = (typeof veicVendido === 'function') ? veicVendido : (()=>false);
+  const isDisp = v => !isVend(v);
+
+  const disp = todos.filter(isDisp);
+  const vend = todos.filter(isVend);
+
+  /* 1. total do estoque (valor dos carros disponíveis) */
+  const totalEstoque = disp.reduce((s,v)=>s + valorDoCarro(v), 0);
+
+  /* 2/3/4. por modalidade de compra, só o que está no estoque.
+   OUTROS existe porque nem todo carro tem a modalidade preenchida: quando
+   a fábrica fatura e a informação de FDIC/Floor Plan ainda não chegou (ou
+   veio em branco por erro), o carro não pode simplesmente desaparecer da
+   soma — senão o estoque não fecha com FDIC + Floor Plan + Outros. */
+  const fdic  = disp.filter(v => modalidadeDoCarro(v) === 'fdic');
+  const floor = disp.filter(v => modalidadeDoCarro(v) === 'floorPlan');
+  const outros = disp.filter(v => !modalidadeDoCarro(v));
+
+  /* 4. vendidos e ainda não pagos à fábrica */
+  const aPagarVendidos = vend.reduce((s,v)=>{
+    const saldo = (typeof saldoFabrica === 'function') ? saldoFabrica(v) : 0;
+    return s + (saldo > 0.005 ? saldo : 0);
+  }, 0);
+  const vendidosComSaldo = vend.filter(v=>{
+    const saldo = (typeof saldoFabrica === 'function') ? saldoFabrica(v) : 0;
+    return saldo > 0.005;
+  }).length;
+
+  /* 5. no estoque e ainda não pago à fábrica */
+  const aPagarEstoque = disp.reduce((s,v)=>{
+    const saldo = (typeof saldoFabrica === 'function') ? saldoFabrica(v) : 0;
+    /* carro comprado à vista e sem juros não tem conta aberta */
+    if((v.condicao||'') === 'avista' && saldo <= 0.005) return s;
+    return s + (saldo > 0.005 ? saldo : 0);
+  }, 0);
+  const estoqueComSaldo = disp.filter(v=>{
+    const saldo = (typeof saldoFabrica === 'function') ? saldoFabrica(v) : 0;
+    return saldo > 0.005;
+  }).length;
+
+  /* 6. quantidade de carros novos no estoque */
+  const novos = disp.length;
+
+  /* nada pago no estoque = o saldo é igual ao valor dos carros. Serve para
+     o cartão explicar em vez de repetir o mesmo número do Total estoque. */
+  const nadaPagoNoEstoque = Math.abs(aPagarEstoque - totalEstoque) < 0.01 && totalEstoque > 0;
+
+  const somaFdic = fdic.reduce((s,v)=>s + valorDoCarro(v), 0);
+  const somaFloor = floor.reduce((s,v)=>s + valorDoCarro(v), 0);
+
+  return {
+    totalEstoque,
+    fdic: {valor: somaFdic, n: fdic.length},
+    floor: {valor: somaFloor, n: floor.length},
+    outros: {valor: disp.filter(v=>!modalidadeDoCarro(v)).reduce((a,v)=>a+valorDoCarro(v),0),
+             n: outros.length},
+    aPagarVendidos, vendidosComSaldo,
+    aPagarEstoque, estoqueComSaldo, nadaPagoNoEstoque,
+    novos,
+    /* carros sem modalidade identificada — mostra no rodapé do cartão de
+       quantidade, esteja ele no estoque ou já vendido (senão o total de
+       FDIC + Floor Plan não fecha com o estoque e o número parece errado) */
+    semModalidade: outros.length,          /* no estoque, sem modalidade */
+  };
+}
+
+/* HTML dos cartões — usado pelo Dashboard */
+function cartoesDoPainel(){
+  const n = numerosDoPainel();
+  return `
+    <div class="kpi"><div class="l">Total estoque</div>
+      <div class="v inf">${brl0(n.totalEstoque)}</div>
+      <div class="s">valor de venda dos carros disponíveis</div></div>
+    <div class="kpi"><div class="l">Total FDIC</div>
+      <div class="v amb">${brl0(n.fdic.valor)}</div>
+      <div class="s">${n.fdic.n} carro(s) comprado(s) em FDIC</div></div>
+    <div class="kpi"><div class="l">Total Floor Plan</div>
+      <div class="v amb">${brl0(n.floor.valor)}</div>
+      <div class="s">${n.floor.n} carro(s) comprado(s) em Floor Plan</div></div>
+    <div class="kpi"><div class="l">Total Outros</div>
+      <div class="v">${brl0(n.outros.valor)}</div>
+      <div class="s">${n.outros.n} carro(s) ainda <b>sem FDIC/Floor Plan</b> informado</div></div>
+    <div class="kpi"><div class="l">A pagar de veículos vendidos</div>
+      <div class="v neg">${brl0(n.aPagarVendidos)}</div>
+      <div class="s">${n.vendidosComSaldo} carro(s) vendido(s) e ainda não pago(s) à fábrica</div></div>
+    <div class="kpi"><div class="l">A pagar à fábrica (estoque)</div>
+      <div class="v">${brl0(n.aPagarEstoque)}</div>
+      <div class="s">${n.nadaPagoNoEstoque
+        ? 'nenhum pagamento à fábrica lançado ainda'
+        : n.estoqueComSaldo + ' de ' + n.novos + ' carro(s) com conta em aberto'}</div></div>
+    <div class="kpi"><div class="l">Carros novos no estoque</div>
+      <div class="v pos">${n.novos}</div>
+      <div class="s">disponíveis agora</div></div>`;
 }
 
 </script>
