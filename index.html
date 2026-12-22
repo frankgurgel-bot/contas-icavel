@@ -987,6 +987,7 @@ function dataValidaParaFiltro(d){ return anoDaData(d) !== null; }
 /* corrige as datas impossíveis usando o que o registro já sabe:
    - venda: a data do faturamento do veículo (dataFaturamento)
    - registro com data e vencimento: se uma está boa, a outra é igual */
+let DATAS_CORRIGIDAS = [];
 function consertarDatasInvalidas(aviso){
   const consertados = [];
   const fix = (reg, campo, alternativa)=>{
@@ -1001,8 +1002,18 @@ function consertarDatasInvalidas(aviso){
   };
 
   (DB.vendas||[]).forEach(vd=>{
-    const veic = (DB.veiculos||[]).find(x=>x.chassi===vd.chassi) || {};
-    fix(vd, 'data', veic.dataFaturamento);
+    /* o chassi da venda pode ser o curto e o do veículo o VIN completo.
+       mesmoChassi() vive em cre-estoque-planilha.js, que SAIU do build
+       (o botão da planilha foi removido) — no navegador ela não existe.
+       mesmoChassiGlobal() é de cre-pedidos.js, que está no build. */
+    const acha = (typeof mesmoChassiGlobal === 'function')
+      ? x => mesmoChassiGlobal(x.chassi, vd.chassi)
+      : x => String(x.chassi||'').toUpperCase() === String(vd.chassi||'').toUpperCase();
+    const veic = (DB.veiculos||[]).find(acha) || {};
+    /* alternativas em ordem: faturamento do veículo, compra do veículo,
+       e a emissão dos títulos da venda (quando existe plano de títulos) */
+    const tit = (DB.titulos||[]).find(t=>t.vendaId === vd.id) || {};
+    fix(vd, 'data', veic.dataFaturamento || veic.dataCompra || tit.emissao);
   });
   (DB.titulos||[]).forEach(t=>{
     fix(t, 'vencimento', t.emissao);
@@ -1015,12 +1026,41 @@ function consertarDatasInvalidas(aviso){
   (DB.recebimentos||[]).forEach(r=>{ fix(r, 'data', r.criadoEm); });
   (DB.pagamentosFabrica||[]).forEach(p=>{ fix(p, 'data', p.criadoEm); });
 
+  /* NÃO grava aqui: esta função roda DENTRO de baixarTudo(), antes do
+     tiraSnapshot(). Chamar save() neste ponto disparava enviarMudancas()
+     com o SNAP do período ANTERIOR — tudo o que saiu da memória ao trocar
+     de ano contava como excluído e era APAGADO do banco.
+     Aqui só corrige em memória; quem chama guarda a lista e grava depois
+     do snapshot (aplicarConsertosDeData). */
   if(consertados.length){
-    try{ save(); }catch(e){}
-    try{ logAcao('Corrigiu data inválida','dados', consertados.map(c=>c.reg.chassi||c.reg.id||'').join(', ')); }catch(e){}
+    DATAS_CORRIGIDAS = DATAS_CORRIGIDAS.concat(consertados);
     if(aviso) console.log('datas corrigidas:', consertados.length);
   }
   return consertados;
+}
+/* chamada DEPOIS de tiraSnapshot(): aí o SNAP já é o deste período */
+function aplicarConsertosDeData(){
+  if(!DATAS_CORRIGIDAS.length) return 0;
+  const lista = DATAS_CORRIGIDAS; DATAS_CORRIGIDAS = [];
+  /* o tiraSnapshot() roda DEPOIS do conserto em memória, então o SNAP já
+     tem a data nova e o envio não veria diferença (a data voltaria a
+     quebrar no próximo login). Aqui o SNAP do registro é posto como era
+     na nuvem (com a data antiga) para o diff pegar a correção. */
+  if(typeof SNAP === 'object' && SNAP){
+    lista.forEach(c=>{
+      const reg = c.reg || {};
+      for(const tab of COLS){
+        if((DB[tab]||[]).some(x=>x.id === reg.id)){
+          const antigo = Object.assign({}, reg); antigo[c.campo] = c.de;
+          SNAP[tab + ':' + reg.id] = JSON.stringify(antigo);
+          break;
+        }
+      }
+    });
+  }
+  try{ save(); }catch(e){}
+  try{ logAcao('Corrigiu data inválida','dados', lista.map(c=>(c.reg.chassi||c.reg.id||'')).join(', ')); }catch(e){}
+  return lista.length;
 }
 
 function filtroAno(ano){
@@ -1088,11 +1128,14 @@ async function lerPorPeriodo(ano){
      nuvem e nunca chega. Sem carregar, não há como consertar. Aqui ela
      vem, e consertarDatasInvalidas() usa o faturamento do veículo. */
   try{
+    /* a lista tem de ser PLANA: `or=(a,b,c)`; um parêntese de grupo dentro
+       de outro or faz o PostgREST devolver HTTP 400 PGRST100 ("unexpected (")
+       — e o catch engolia, então a leitura parecia funcionar e não trazia nada. */
     const orInv = CAMPOS_DATA.map(c =>
-      '(payload->>' + c + '.lt.1990-01-01,payload->>' + c + '.gt.2100-12-31)').join(',');
+      'payload->>' + c + '.lt.1990-01-01,payload->>' + c + '.gt.2100-12-31').join(',');
     const invalidas = await lerTudo(base + '&or=(' + orInv + ')');
     rows = rows.concat(invalidas || []);
-  }catch(e){ /* se falhar, segue com o que já foi carregado */ }
+  }catch(e){ console.log('leitura de datas inválidas falhou:', e.message); }
 
   return {rows, truncado:false};
 }
@@ -1415,6 +1458,7 @@ async function trocarAno(ano){
           senão os registros do ano anterior, que saíram da memória,
           seriam interpretados como excluídos e apagados do banco. */
     tiraSnapshot();
+    if(typeof aplicarConsertosDeData === 'function') aplicarConsertosDeData();
     if(typeof renderAll === 'function') renderAll();
     pintarSeletorAno();
   }catch(e){
@@ -1903,6 +1947,7 @@ async function iniciarAppNuvem(){
      próximo login os perde de novo. */
   await enviarMudancas();
   tiraSnapshot();
+  if(typeof aplicarConsertosDeData === 'function') aplicarConsertosDeData();
   aplicarPermissoes();
   periodoPadrao();
   renderAll();
@@ -14366,6 +14411,24 @@ async function conferirBase(aviso){
       }catch(e){}
     }
 
+    /* registros que JÁ estão na tela mas com data impossível (o conserto
+       automático não achou de onde tirar a data: veículo sem faturamento) */
+    const invalidasNaTela = [];
+    const camposData = (typeof CAMPOS_DATA !== 'undefined') ? CAMPOS_DATA : ['data'];
+    COLS.forEach(t=>{
+      (DB[t]||[]).forEach(r=>{
+        for(const c of camposData){
+          const d = r[c];
+          if(d && typeof d === 'string' && d.length >= 10 && typeof dataValidaParaFiltro === 'function'
+             && !dataValidaParaFiltro(d)){
+            invalidasNaTela.push({tab:t, id:r.id, chassi:r.chassi||'', data:d,
+              cliente:r.cliente||r.nome||'', valor:r.valorVenda||r.valor||r.peNF||0});
+            break;
+          }
+        }
+      });
+    });
+
     const linhas = COLS.filter(t=>naNuvem[t]!==0 || naMaquina[t]!==0).map(t=>{
       const n = naNuvem[t], m = naMaquina[t];
       const classe = (n>m) ? 'amb' : '';
@@ -14393,26 +14456,47 @@ async function conferirBase(aviso){
     const nInv = sobra.filter(x=>x.causa==='invalida').length;
     const nPer = sobra.filter(x=>x.causa==='periodo').length;
 
-    const blocos = sobra.length ? `
+    const blocoTela = invalidasNaTela.length ? `
+      <div class="sect">Na tela, mas com data inválida (${invalidasNaTela.length})</div>
+      <div class="hint neg" style="margin:0 0 8px">
+        Estes já foram carregados, mas a data continua impossível porque o <b>veículo não tem
+        faturamento</b> para o sistema copiar. Use o <b>✏️ Corrigir</b> e digite a data certa.</div>
+      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th><th></th></tr></thead><tbody>
+      ${invalidasNaTela.slice(0,60).map(s=>{
+        const veic = (s.tab==='vendas') ? (DB.veiculos||[]).find(v=>
+          (typeof mesmoChassiGlobal==='function' ? mesmoChassiGlobal(v.chassi, s.chassi) : v.chassi===s.chassi)) : null;
+        return `<tr><td>${s.tab}</td><td>${esc(s.chassi||'—')}</td>
+        <td style="white-space:nowrap">${esc(String(s.data).slice(0,10))}</td>
+        <td>${esc(s.cliente||'—')}</td><td class="num">${s.valor?brl(+s.valor):'—'}</td>
+        <td><span class="tag t-vencido">DATA INVÁLIDA</span></td>
+        <td><div class="acts">
+          ${s.tab==='vendas' ? `<button class="b sm wide" onclick="fechar();formVenda('${esc(s.id)}')" title="Abrir a venda e ajustar a data">✏️ Corrigir</button>` : ''}
+          ${s.tab==='vendas' ? `<button class="b sm dang" onclick="conferenciaExcluir('venda','${esc(s.id)}','${esc(s.chassi||'')}')" title="Excluir esta venda e os títulos dela">🗑</button>` : ''}
+          ${veic ? `<button class="b sm dang wide" onclick="conferenciaExcluir('veiculo','${esc(veic.chassi)}','${esc(s.chassi||'')}')" title="Excluir o veículo e os boletos dele">🗑 veículo</button>` : ''}
+        </div></td></tr>`; }).join('')}
+      </tbody></table>` : '';
+
+    const blocos = (sobra.length ? `
       <div class="sect">Registros na nuvem que não estão na tela (${sobra.length})</div>
       ${nInv ? `<div class="hint neg" style="margin:0 0 8px">
         <b>${nInv} com DATA INVÁLIDA.</b> A data foi digitada com o ano errado (ex.: <code>0026-02-25</code>):
         ela não entra em nenhum filtro de ano, por isso o registro existe e nunca aparece.
         O sistema conserta pelo faturamento do veículo ao carregar — se continuar aqui, é porque o veículo
-        também está sem data. Clique na venda e ajuste a data.</div>` : ''}
+        também está sem data. Use o <b>✏️ Corrigir</b> na linha para abrir a venda e ajustar a data.</div>` : ''}
       ${nPer ? `<div class="hint" style="margin:0 0 8px">
         <b>${nPer} de outro ano.</b> É <b>período</b>, não perda: troque o ano no topo para vê-los.</div>` : ''}
       <div class="hint" style="margin:0 0 8px">As linhas marcadas com um selo são as que você precisa olhar primeiro.</div>
-      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th></tr></thead><tbody>
+      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th><th></th></tr></thead><tbody>
       ${sobra.slice(0,60).map(s=>`<tr><td>${s.tab}</td><td>${esc(s.chassi||'—')}</td>
         <td style="white-space:nowrap">${esc(String(s.data).slice(0,10) || '—')}</td>
         <td>${esc(s.cliente||'—')}</td><td class="num">${s.valor?brl(+s.valor):'—'}</td>
         <td>${s.causa==='invalida' ? `<span class="tag t-vencido">${rotulo[s.causa]}</span>`
              : s.causa==='periodo' ? `<span class="tag t-parcial">${rotulo[s.causa]}</span>`
-             : s.causa==='cadastro' ? `<span class="tag t-aberto">${rotulo[s.causa]}</span>` : ''}</td></tr>`).join('')}
+             : s.causa==='cadastro' ? `<span class="tag t-aberto">${rotulo[s.causa]}</span>` : ''}</td>
+        <td>${s.causa==='invalida' && s.tab==='vendas' ? `<div class="acts"><button class="b sm wide" onclick="fechar();formVenda('${esc(s.id)}')" title="Abrir a venda e ajustar a data">✏️ Corrigir</button></div>` : ''}</td></tr>`).join('')}
       </tbody></table>
       ${sobra.length>60?`<div class="hint">Mostrando 60 de ${sobra.length}.</div>`:''}`
-      : '<div class="hint" style="margin:10px 0 0">✔ Nada na nuvem ficou fora da tela.</div>';
+      : '<div class="hint" style="margin:10px 0 0">✔ Nada na nuvem ficou fora da tela.</div>') + blocoTela;
 
     escrever(`
       <table class="tbl"><thead><tr><th>Coleção</th><th class="num">Na nuvem</th><th class="num">Na tela</th><th></th></tr></thead>
@@ -14430,9 +14514,34 @@ function abrirConferenciaBase(){
       Confere, na nuvem, quantos registros existem de cada coleção e compara com o que está na tela.
       <b>Não altera nada.</b>
     </div>
-    <div id="m-base"></div>
-    <div class="mfoot"><button class="b sec" onclick="fechar()">Fechar</button></div>`, null, true);
+    <div id="m-base"></div>`, null, true);
   conferirBase(false);
+}
+
+/* ============================================================
+   EXCLUIR PELA CONFERÊNCIA (22/12/2026)
+   ------------------------------------------------------------
+   Pedido do Dr. Frank: mostrando a venda do Joviliano (data
+   0026-02-25), poder cancelar a venda e até o veículo e cadastrar
+   tudo de novo, sem ter que caçar o registro em outra tela.
+
+   É a MESMA exclusão das telas normais (excluirVenda/excluirVeiculo):
+   apaga também títulos, recebimentos e boletos vinculados e o envio
+   à nuvem segue o caminho de sempre (save()).
+   ============================================================ */
+function conferenciaExcluir(tipo, idOuChassi, chassiVenda){
+  if(tipo === 'venda'){
+    const v = (DB.vendas||[]).find(x=>String(x.id) === String(idOuChassi));
+    if(!v) return alert('Venda não encontrada.');
+    if(typeof excluirVenda === 'function') excluirVenda(v.id);
+  } else if(tipo === 'veiculo'){
+    const v = (DB.veiculos||[]).find(x=>String(x.chassi) === String(idOuChassi));
+    if(!v) return alert('Veículo não encontrado.');
+    if(typeof excluirVeiculo === 'function') excluirVeiculo(v.chassi);
+  }
+  /* recarrega a conferência depois da exclusão (com uma pausa para o
+     envio à nuvem sair primeiro) */
+  setTimeout(()=>{ try{ conferirBase(false); }catch(e){} }, 900);
 }
 
 /* ============================================================
