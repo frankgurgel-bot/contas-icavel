@@ -955,7 +955,11 @@ const PAGINA = 1000;
 
 /* campos de data que identificam o período de um registro */
 const CAMPOS_DATA = ['data','vencimento','emissao','dataFaturamento','competencia','dataPagamento','dataCompra',
-  'faturadoEm','canceladoEm','criadoEm','atualizadoEm','inicioJuros','previsao','dataPagamentoFabrica','desde','ate'];
+  'faturadoEm','canceladoEm','criadoEm','atualizadoEm','inicioJuros','previsao','dataPagamentoFabrica','desde','ate',
+  /* log e concLog guardam a data em 'ts' (ISO com hora). Sem ele na lista,
+     essas duas coleções nunca passavam pelo filtro do ano e nunca carregavam
+     — foi o que a Conferência mostrou (log 76 x 1, concLog 18 x 0). */
+  'ts'];
 
 /* ============================================================
    DATA INVÁLIDA — o registro some de TODO filtro de ano
@@ -1078,6 +1082,18 @@ async function lerPorPeriodo(ano){
     const semData = await lerTudo(base + '&tabela=in.(' + TABELAS_SEM_DATA.join(',') + ')');
     rows = rows.concat(semData || []);
   }catch(e){ /* se falhar, o resto ainda foi carregado */ }
+
+  /* 3) DATAS IMPOSSÍVEIS (ano fora de 1990–2100, ex.: 0026-02-25).
+     Uma data assim não casa com NENHUM filtro de ano — a venda fica na
+     nuvem e nunca chega. Sem carregar, não há como consertar. Aqui ela
+     vem, e consertarDatasInvalidas() usa o faturamento do veículo. */
+  try{
+    const orInv = CAMPOS_DATA.map(c =>
+      '(payload->>' + c + '.lt.1990-01-01,payload->>' + c + '.gt.2100-12-31)').join(',');
+    const invalidas = await lerTudo(base + '&or=(' + orInv + ')');
+    rows = rows.concat(invalidas || []);
+  }catch(e){ /* se falhar, segue com o que já foi carregado */ }
+
   return {rows, truncado:false};
 }
 
@@ -1255,8 +1271,14 @@ async function baixarTudo(ano){
 
   /* os CADASTROS vêm sempre inteiros (não têm data de período) */
   const cadastros = ['tipos','tiposPagar','pagadores','clientes','vendedores','fornecedores','usuarios','juros','dveArquivos'];
+  /* a leitura por período é feita em blocos (com data, cadastros e datas
+     impossíveis): o mesmo registro pode vir em dois. Aqui ele entra uma vez. */
+  const vistos = {};
   (rows||[]).forEach(r=>{
     if(r.tabela === 'juros'){ DB.juros = r.payload || {}; return; }
+    const k = r.tabela + ':' + r.id;
+    if(vistos[k]) return;
+    vistos[k] = 1;
     if(!DB[r.tabela]) DB[r.tabela] = [];
     DB[r.tabela].push(r.payload);
   });
