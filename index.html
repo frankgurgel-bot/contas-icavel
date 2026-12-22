@@ -664,13 +664,13 @@
 
   <section class="view" id="v-conciliacao">
     <h1>Conciliação de movimentações</h1>
-    <p class="sub">Todo recebimento e todo pagamento lançado pelo financeiro entra aqui como <b>aguardando conciliação</b>. O master confere e confirma — só depois do "ok" a movimentação passa a contar nos saldos. Cada decisão fica registrada com data, hora e autor.</p>
+    <p class="sub">Todo recebimento e todo pagamento lançado pelo financeiro entra aqui como <b>a conciliar</b>. Só o <b>master</b> ou quem ele autorizar concilia. O usuário seleciona os movimentos e usa um dos dois botões: <b>Conciliar</b> — que abre a conferência obrigatória, item por item, com o comprovante, e só confirma quando todos estiverem conferidos — ou <b>Cancelar</b>. Cada decisão fica registrada com data, hora e autor.</p>
     <div class="cards" id="conc-kpis"></div>
     <div class="bar">
       <select id="f-conc-status" onchange="renderConciliacao()">
-        <option value="pendente">Aguardando conciliação</option>
+        <option value="pendente">A conciliar</option>
         <option value="conciliado">Conciliados</option>
-        <option value="rejeitado">Rejeitados</option>
+        <option value="rejeitado">Cancelados</option>
         <option value="todos">Todos</option>
       </select>
       <select id="f-conc-tipo" onchange="renderConciliacao()">
@@ -906,7 +906,7 @@ const PERMS = [
   {k:'titulos',    l:'Títulos a receber',       d:'Criar títulos, lançar recebimentos, editar e excluir'},
   {k:'pagamentos', l:'Pagamento à fábrica',     d:'Custo do veículo, condição, juros e pagamentos ao fornecedor'},
   {k:'diversos',   l:'Pagamentos diversos',     d:'Despesas por centro de custo: oficina, funilaria, peças, novos, usados e F&I'},
-  {k:'conciliacao',l:'Conciliação',             d:'Confirmar ou devolver os recebimentos e pagamentos lançados'},
+  {k:'conciliacao',l:'Conciliação',             d:'Autorizar a conciliar: conferir os comprovantes e confirmar (só o master ou quem ele autorizar)'},
   {k:'relatorios', l:'Relatórios',              d:'Carteira, tipo de recebimento, extrato, aging, cliente'},
   {k:'cadastros',  l:'Cadastros',               d:'Tipos de recebimento, pagadores, clientes, vendedores'},
   {k:'dados',      l:'Dados / backup',          d:'Backup, restauração, importação e zerar base'}
@@ -1529,6 +1529,8 @@ function aplicarPermissoes(){
     let ok = true;
     if(item === 'usuarios') ok = isMaster();
     else if(PERMS.some(p=>p.k===mod)) ok = pode(mod,'ver');
+    /* Conciliação: quem o master autorizou (permissão de conciliar) também vê o menu */
+    if(item === 'conciliacao' && typeof podeConciliar === 'function' && podeConciliar()) ok = true;
     b.style.display = ok ? '' : 'none';
   });
   const visiveis = [...document.querySelectorAll('nav button[data-v]')].filter(b=>b.style.display !== 'none');
@@ -2280,7 +2282,7 @@ function formUsuario(id){
           <option value="pagar" ${u.areaConc==='pagar'?'selected':''}>Contas a pagar</option>
           <option value="ambos" ${u.areaConc==='ambos'?'selected':''}>Receber e pagar</option>
         </select>
-        <div class="hint" style="margin:2px 0 0">O gerente confere os movimentos da área dele; a homologação final é do master.</div></div>
+        <div class="hint" style="margin:2px 0 0">Escolher uma área aqui <b>autoriza o usuário a conciliar</b> os movimentos dela. Sem isso, só o master concilia.</div></div>
       <div class="fld full sect">Permissões por módulo</div>
       <div class="fld full">
         <table class="tbl"><thead><tr><th>Módulo</th>${ACOES.map(a=>`<th style="text-align:center">${a.l}</th>`).join('')}</tr></thead>
@@ -3830,25 +3832,36 @@ function formPrazoFab(){
 }
 
 /* ============================================================
-   CONCILIAÇÃO EM DOIS NÍVEIS
-   NÍVEL 1 — GERENTE: concilia os movimentos da SUA área
-             (Flaviane · contas a receber · Orlete · contas a pagar)
-             O movimento passa a "Conferido pelo gerente".
-   NÍVEL 2 — MASTER: concilia a conciliação do gerente.
-             Só depois disso o valor entra nos saldos.
-   Registro sem o campo "conc" é histórico e conta como conciliado.
+   CONCILIAÇÃO — CONFERÊNCIA OBRIGATÓRIA (recriada em 22/12/2026)
+   ------------------------------------------------------------
+   PEDIDO DO DR. FRANK:
+     1) só pode conciliar o MASTER ou um usuário que o master
+        autorizar (permissão "Conciliação" marcada por ele);
+     2) a tela antiga (um ✅ e um ✖ em cada linha) tinha alto risco
+        de manuseio errado. Agora são DOIS BOTÕES: CONCILIAR e
+        CANCELAR, valendo para os movimentos selecionados;
+     3) ao clicar em CONCILIAR o usuário é OBRIGADO a conferir cada
+        recebimento: abrir o comprovante, ver os dados e MARCAR como
+        conferido. Só quando TODOS estiverem marcados o sistema pede
+        a confirmação e então concilia.
+
+   A conciliação passou a ser de UM nível: quem concilia (master ou
+   autorizado) CONCLUI. O status antigo "conferido" (gerente) passa a
+   ser tratado como "aguardando confirmação".
    ============================================================ */
 
 /* Regra (12/11/2026): o pagamento/recebimento EFETIVADO já baixa a conta.
-   A conciliação é a CONFERÊNCIA posterior do master — ela não segura mais
-   o saldo. Por isso 'pendente', 'conferido' e 'conciliado' contam igual
-   para efeito de saldo; só 'rejeitado' sai do cálculo. */
+   A conciliação é a CONFERÊNCIA posterior — ela não segura mais o saldo.
+   Por isso 'pendente', 'conferido' e 'conciliado' contam igual para efeito
+   de saldo; só 'rejeitado' sai do cálculo. */
 const concOk = reg => !!reg && reg.conc !== 'rejeitado';
 const estaPendente   = reg => !!(reg && reg.conc === 'pendente');
 const estaConferido  = reg => !!(reg && reg.conc === 'conferido');
 const estaRejeitado  = reg => !!(reg && reg.conc === 'rejeitado');
+/* aguardando conciliação = 'pendente' ou o antigo 'conferido' */
+const concAguardando = reg => !!reg && (reg.conc === 'pendente' || reg.conc === 'conferido');
 
-/* ---------- área de cada gerente ---------- */
+/* ---------- área de cada um ---------- */
 const areaDoTipo = tipo => tipo === 'recebimento' ? 'receber' : 'pagar';
 const AREA_ROTULO = {
   receber: {l:'Contas a receber', t:'aberto'},
@@ -3859,44 +3872,49 @@ function areaConcDoUsuario(u){
   if(!u) return '';
   return u.areaConc || '';
 }
-/* o gerente da área pode agir sobre este tipo de movimento? */
+
+/* ---------- QUEM PODE CONCILIAR ----------
+   Só o master ou quem ele autorizar: a autorização é a permissão
+   "Conciliação · Criar/Editar" no cadastro do usuário (marcar a área
+   de conciliação já liga essa permissão). */
+function podeConciliar(){
+  try{ if(isMaster()) return true; }catch(e){}
+  const u = (typeof usuarioAtual === 'function') ? usuarioAtual() : null;
+  if(!u) return false;
+  const p = (u.permissoes||{}).conciliacao || {};
+  /* a autorização é a permissão "Conciliação · Criar/Editar", que o master
+     marca no cadastro do usuário. Escolher uma área de conciliação já liga
+     essa permissão (ver formUsuario). Sem ela: não concilia. */
+  return !!p.edit;
+}
 function gerenteDaArea(tipo){
-  const u = usuarioAtual();
+  if(!podeConciliar()) return false;
+  const u = (typeof usuarioAtual === 'function') ? usuarioAtual() : null;
   if(!u || u.master) return false;
-  if(!pode('conciliacao','edit')) return false;
   const a = areaConcDoUsuario(u);
+  if(!a) return true;
   return a === 'ambos' || a === areaDoTipo(tipo);
 }
 /* o que ESTE usuário pode fazer neste movimento */
 function acoesDoUsuario(tipo, status){
-  const master = isMaster();
-  const gerente = gerenteDaArea(tipo);
-  const st = status || 'pendente';
-  if(master){
-    if(st === 'conciliado') return {conciliar:false, rejeitar:false, reabrir:true, rotulo:'master'};
-    return {conciliar:true, rejeitar:true, reabrir:false, rotulo:'master'};
-  }
-  if(gerente){
-    if(st === 'pendente' || st === 'rejeitado') return {conciliar:true, rejeitar:true, reabrir:false, rotulo:'gerente'};
-    return {conciliar:false, rejeitar:false, reabrir:false, rotulo:'gerente'};
-  }
-  return {conciliar:false, rejeitar:false, reabrir:false, rotulo:''};
+  const pode = podeConciliar() && (isMaster() || gerenteDaArea(tipo));
+  return {conciliar: pode, cancelar: pode, reabrir: false, rotulo: isMaster() ? 'master' : (pode ? 'autorizado' : '')};
 }
 
 /* ---------- selo do lançamento ---------- */
 function seloConc(reg){
   if(!reg) return '';
-  if(reg.conc === 'pendente')  return ' <span class="tag t-parcial" title="Aguardando o gerente da área">a conciliar</span>';
-  if(reg.conc === 'conferido') return ' <span class="tag t-aberto" title="Conferido pelo gerente, aguardando o master">aguarda master</span>';
-  if(reg.conc === 'rejeitado') return ' <span class="tag t-vencido" title="Devolvido">rejeitado</span>';
+  if(reg.conc === 'pendente')  return ' <span class="tag t-parcial" title="Aguardando conciliação">a conciliar</span>';
+  if(reg.conc === 'conferido') return ' <span class="tag t-parcial" title="Aguardando confirmação">a confirmar</span>';
+  if(reg.conc === 'rejeitado') return ' <span class="tag t-vencido" title="Cancelado/devolvido">cancelado</span>';
   return '';
 }
 
 const CONC_ROTULO = {
-  pendente:   {l:'Aguardando gerente',        t:'parcial'},
-  conferido:  {l:'Conferido pelo gerente',    t:'aberto'},
-  conciliado: {l:'Conciliado pelo master',    t:'quitado'},
-  rejeitado:  {l:'Rejeitado',                 t:'vencido'}
+  pendente:   {l:'A conciliar',            t:'parcial'},
+  conferido:  {l:'A confirmar',            t:'parcial'},
+  conciliado: {l:'Conciliado',             t:'quitado'},
+  rejeitado:  {l:'Cancelado',              t:'vencido'}
 };
 const badgeConc = st => {
   const c = CONC_ROTULO[st || 'conciliado'] || CONC_ROTULO.conciliado;
@@ -3946,9 +3964,13 @@ const somarConc = arr => arr.reduce((s,x)=>s+x.valor, 0);
 /* filtra pelo escopo de quem está logado */
 function escopoConc(lista){
   if(isMaster()) return lista;
-  const u = usuarioAtual(); if(!u) return [];
+  const u = (typeof usuarioAtual === 'function') ? usuarioAtual() : null;
+  if(!u) return [];
   const a = areaConcDoUsuario(u);
-  if(!a) return [];
+  if(!a){
+    /* tem a permissão de conciliar mas sem área: vê tudo */
+    return podeConciliar() ? lista : [];
+  }
   if(a === 'ambos') return lista;
   return lista.filter(x=>areaDoTipo(x.tipo) === a);
 }
@@ -3957,90 +3979,68 @@ function escopoConc(lista){
 function renderConciliacao(){
   if(!document.getElementById('conc-tabela')) return;
   const todos = escopoConc(itensConciliacao());
-  const pend = todos.filter(x=>x.conc==='pendente');
-  const conf = todos.filter(x=>x.conc==='conferido');
+  const podeFazer = podeConciliar();
+  const pend = todos.filter(x=>x.conc==='pendente' || x.conc==='conferido');
   const rej  = todos.filter(x=>x.conc==='rejeitado');
   const mes  = hoje().slice(0,7);
   const concMes = todos.filter(x=>x.conc==='conciliado' && String(x.reg.concEm||'').slice(0,7)===mes);
-  const master = isMaster();
 
   const kpi = document.getElementById('conc-kpis');
-  if(kpi) kpi.innerHTML = master ? `
-    <div class="kpi"><div class="l">Conferidos pelos gerentes</div><div class="v amb">${brl0(somarConc(conf))}</div>
-      <div class="s">${conf.length} movimento(s) aguardando VOCÊ</div></div>
-    <div class="kpi"><div class="l">Aguardando gerente</div><div class="v inf">${brl0(somarConc(pend))}</div>
-      <div class="s">${pend.length} movimento(s) ainda no nível 1</div></div>
+  if(kpi) kpi.innerHTML = `
+    <div class="kpi"><div class="l">A conciliar</div><div class="v amb">${brl0(somarConc(pend))}</div>
+      <div class="s">${pend.length} movimento(s) aguardando conferência</div></div>
     <div class="kpi"><div class="l">Conciliado no mês</div><div class="v pos">${brl0(somarConc(concMes))}</div>
       <div class="s">${concMes.length} movimento(s) confirmado(s)</div></div>
-    <div class="kpi"><div class="l">Rejeitados</div><div class="v ${rej.length?'neg':''}">${rej.length}</div>
-      <div class="s">${brl0(somarConc(rej))} devolvido(s)</div></div>`
-  : `
-    <div class="kpi"><div class="l">Aguardando minha conciliação</div><div class="v amb">${brl0(somarConc(pend))}</div>
-      <div class="s">${pend.length} movimento(s) da sua área</div></div>
-    <div class="kpi"><div class="l">Conferidos por mim</div><div class="v inf">${brl0(somarConc(conf))}</div>
-      <div class="s">${conf.length} aguardando o master</div></div>
-    <div class="kpi"><div class="l">Conciliado pelo master</div><div class="v pos">${brl0(somarConc(concMes))}</div>
-      <div class="s">${concMes.length} no mês</div></div>
-    <div class="kpi"><div class="l">Rejeitados</div><div class="v ${rej.length?'neg':''}">${rej.length}</div>
-      <div class="s">${brl0(somarConc(rej))} para corrigir</div></div>`;
+    <div class="kpi"><div class="l">Cancelados</div><div class="v ${rej.length?'neg':''}">${rej.length}</div>
+      <div class="s">${brl0(somarConc(rej))} devolvido(s)</div></div>
+    <div class="kpi"><div class="l">Quem concilia</div><div class="v" style="font-size:15px">${podeFazer ? (isMaster() ? 'Master' : 'Autorizado') : '—'}</div>
+      <div class="s">${podeFazer ? 'você pode conciliar' : 'somente o master ou quem ele autorizar'}</div></div>`;
 
-  const st = (val('f-conc-status') || (master ? 'conferido' : 'pendente'));
+  const st = (val('f-conc-status') || 'pendente');
   const tp = (val('f-conc-tipo') || '');
   let lista = todos;
-  if(st !== 'todos') lista = lista.filter(x=>x.conc===st);
+  if(st === 'pendente') lista = lista.filter(x=>x.conc==='pendente' || x.conc==='conferido');
+  else if(st !== 'todos') lista = lista.filter(x=>x.conc===st);
   if(tp) lista = lista.filter(x=>x.tipo===tp);
 
   const corpo = document.getElementById('conc-tabela');
   if(!corpo) return;
   if(!todos.length){
-    corpo.innerHTML = isMaster()
-      ? '<div class="empty">Nenhum recebimento ou pagamento lançado ainda.</div>'
-      : '<div class="empty">Você não tem área de conciliação definida. Peça ao master para indicar se você concilia contas a receber, a pagar, ou ambas.</div>';
+    corpo.innerHTML = 'Você não tem acesso à conciliação. Peça ao master para marcar a permissão de Conciliação no seu usuário.'
+      .replace(/^/, '<div class="empty">') + '</div>';
     return;
   }
   if(!lista.length){
-    /* tela vazia não é bloqueio: dizer QUANTOS movimentos existem e em qual filtro */
-    const porStatus = {pendente:'aguardando conciliação', conferido:'conferidos pelo gerente',
-                       conciliado:'conciliados', rejeitado:'rejeitados'};
     const onde = todos.reduce((m,x)=>{ m[x.conc]=(m[x.conc]||0)+1; return m; }, {});
-    const resumo = Object.keys(onde).map(k=>`${onde[k]} ${porStatus[k]||k}`).join(' · ');
+    const resumo = Object.keys(onde).map(k=>`${onde[k]} ${(CONC_ROTULO[k]||{l:k}).l.toLowerCase()}`).join(' · ');
     corpo.innerHTML = `<div class="empty">
       <b>Nenhum movimento neste filtro.</b><br>
       Existem ${todos.length} movimento(s) no total: ${resumo}.<br>
-      <span class="hint" style="display:block;margin-top:6px">
-        Troque o filtro acima (ou escolha <b>Todos</b>) para ver os outros.</span>
+      <span class="hint" style="display:block;margin-top:6px">Troque o filtro acima (ou escolha <b>Todos</b>) para ver os outros.</span>
     </div>`;
     return;
   }
 
-  const podeAlgum = lista.some(x=>acoesDoUsuario(x.tipo, x.conc).conciliar);
+  const selecionaveis = podeFazer;
 
   corpo.innerHTML = `
-    ${st==='pendente' && podeAlgum ? `<div class="bar">
-      <button class="b ok" onclick="conciliarSelecionados()">✅ Conciliar selecionados</button>
-      <button class="b sec" onclick="marcarTodosConc(true)">Marcar todos</button>
-      <button class="b sec" onclick="marcarTodosConc(false)">Limpar</button>
-      <span class="hint" style="margin:0">Total selecionado: <b id="conc-sel-total">R$ 0,00</b></span>
-    </div>`:''}
-    ${st==='conferido' && master ? `<div class="bar">
-      <button class="b ok" onclick="conciliarSelecionados()">✅ Homologar selecionados (master)</button>
-      <button class="b sec" onclick="marcarTodosConc(true)">Marcar todos</button>
-      <button class="b sec" onclick="marcarTodosConc(false)">Limpar</button>
-      <span class="hint" style="margin:0">Total selecionado: <b id="conc-sel-total">R$ 0,00</b></span>
-    </div>`:''}
+    ${selecionaveis ? `<div class="bar">
+      <button class="b ok" onclick="abrirConciliacaoGuiada()">✅ Conciliar</button>
+      <button class="b dang" onclick="abrirCancelamentoConc()">✖ Cancelar</button>
+      <span class="hint" style="margin:0">Selecione os movimentos na tabela · Total selecionado: <b id="conc-sel-total">R$ 0,00</b></span>
+    </div>` : (podeFazer ? '' : `<div class="hint neg" style="margin:0 0 8px">Só o master ou um usuário autorizado por ele pode conciliar.</div>`)}
     <table class="tbl tbl-conc"><thead><tr>
-      ${(st==='pendente'||st==='conferido') && podeAlgum ? '<th style="width:34px"><input type="checkbox" onchange="marcarTodosConc(this.checked)" style="width:16px;height:16px"></th>' : ''}
+      ${selecionaveis ? '<th style="width:34px"><input type="checkbox" onchange="marcarTodosConc(this.checked)" style="width:16px;height:16px" title="Selecionar todos"></th>' : ''}
       <th style="min-width:84px;white-space:nowrap">Data</th><th>Tipo</th>
       <th style="min-width:112px">Veículo / cliente</th><th>Descrição</th>
       <th class="num" style="min-width:92px">Valor</th>
       <th style="min-width:118px">Situação</th>
-      <th class="acts-th">Comprovante / ações</th></tr></thead><tbody>
+      <th class="acts-th">Comprovante</th></tr></thead><tbody>
     ${lista.map(x=>{
-      const ac = acoesDoUsuario(x.tipo, x.conc);
-      const sel = (st==='pendente'||st==='conferido') && ac.conciliar;
+      const sel = selecionaveis && acoesDoUsuario(x.tipo, x.conc).conciliar;
       return `
       <tr>
-        ${(st==='pendente'||st==='conferido') && podeAlgum ? `<td>${sel?`<input type="checkbox" class="conc-chk" data-tipo="${x.tipo}" data-id="${x.id}"
+        ${selecionaveis ? `<td>${sel?`<input type="checkbox" class="conc-chk" data-tipo="${x.tipo}" data-id="${x.id}"
           data-valor="${x.valor}" onchange="somaSelecionadosConc()" style="width:16px;height:16px">`:''}</td>`:''}
         <td style="white-space:nowrap">${fmt(x.data)}
           <div class="hint" style="margin:0">${esc(x.quem)}</div></td>
@@ -4048,22 +4048,17 @@ function renderConciliacao(){
             ? '<span class="tag t-aberto">Recebimento</span>'
             : '<span class="tag t-div">Pagamento</span>'}</td>
         <td>${esc(x.chassi||'—')}<div class="hint" style="margin:0">${esc(x.cliente || x.carro)}</div></td>
-        <td>${esc(x.desc)}${x.reg.concObs? `<div class="hint neg" style="margin:0">${x.conc==='rejeitado'?'Devolvido':'Obs.'}: ${esc(x.reg.concObs)}</div>`:''}</td>
+        <td>${esc(x.desc)}${x.reg.concObs? `<div class="hint neg" style="margin:0">${x.conc==='rejeitado'?'Cancelado':'Obs.'}: ${esc(x.reg.concObs)}</div>`:''}</td>
         <td class="num"><b>${brl(x.valor)}</b></td>
         <td>${badgeConc(x.conc)}${x.reg.concEm? `<div class="hint" style="margin:0">${new Date(x.reg.concEm).toLocaleDateString('pt-BR')} · ${esc(x.reg.concPor||'')}</div>`:''}</td>
         <td class="acts-col" style="white-space:nowrap">
           ${(typeof seloComprovanteConc==='function') ? seloComprovanteConc(x) : ''}
           ${(typeof verDetalheConc==='function')? `
           <button class="b sm sec" onclick="verDetalheConc('${x.tipo}','${x.id}')" title="Consultar os dados e os comprovantes">🔍</button>`:''}
-          ${ac.conciliar? `
-          <button class="b sm ok" onclick="conciliarItem('${x.tipo}','${x.id}')" title="${ac.rotulo==='master'?'Conciliar como master':('Conferir como gerente')}">✅</button>`:''}
-          ${ac.rejeitar? `<button class="b sm dang" onclick="formRejeitar('${x.tipo}','${x.id}')" title="Devolver">✖</button>`:''}
-          ${ac.reabrir? `<button class="b sm sec" onclick="reabrirConc('${x.tipo}','${x.id}')" title="Reabrir conciliação">↩</button>`:''}
-          ${(!ac.conciliar && !ac.rejeitar && !ac.reabrir)? '<span class="hint" style="margin:0">—</span>':''}
         </td>
       </tr>`;}).join('')}
     </tbody></table>
-    <div class="hint">${lista.length} movimento(s) · ${brl(somarConc(lista))}${master?'':' · sua área: '+esc((AREA_ROTULO[areaConcDoUsuario(usuarioAtual())]||{}).l||'não definida')}</div>`;
+    <div class="hint">${lista.length} movimento(s) · ${brl(somarConc(lista))}</div>`;
 
   const hist = document.getElementById('conc-historico');
   if(hist){
@@ -4071,9 +4066,9 @@ function renderConciliacao(){
     hist.innerHTML = h.length ? `<table class="tbl"><thead><tr>
         <th>Quando</th><th>Quem</th><th>Ação</th><th>Movimento</th><th class="num">Valor</th><th>Observação</th></tr></thead><tbody>
       ${h.map(x=>`<tr><td>${new Date(x.ts).toLocaleString('pt-BR')}</td><td>${esc(x.por)}</td>
-        <td>${x.acao==='conciliado'? '<span class="tag t-quitado">Homologou (master)</span>'
-             : x.acao==='conferido'? '<span class="tag t-aberto">Conferiu (gerente)</span>'
-             : '<span class="tag t-vencido">Rejeitou</span>'}</td>
+        <td>${x.acao==='conciliado'? '<span class="tag t-quitado">Conciliou</span>'
+             : x.acao==='conferido'? '<span class="tag t-parcial">Conferiu (antigo)</span>'
+             : '<span class="tag t-vencido">Cancelou</span>'}</td>
         <td>${esc(x.tipo==='recebimento'?'Recebimento':'Pagamento')} · ${esc(x.chassi||'')}</td>
         <td class="num">${brl(x.valor)}</td><td>${esc(x.obs||'—')}</td></tr>`).join('')}
       </tbody></table><div class="hint">Últimos ${h.length} registros de conciliação.</div>`
@@ -4091,17 +4086,190 @@ function marcarTodosConc(ok){
   document.querySelectorAll('.conc-chk').forEach(c=>{ c.checked = ok; });
   somaSelecionadosConc();
 }
-function conciliarSelecionados(){
-  const chks = [...document.querySelectorAll('.conc-chk:checked')];
-  if(!chks.length) return alert('Selecione ao menos um movimento.');
-  let n = 0, total = 0, negados = 0;
-  chks.forEach(c=>{
-    const r = conciliarItem(c.dataset.tipo, c.dataset.id, true);
-    if(r){ n++; total += +(c.dataset.valor||0); } else negados++;
+function itensSelecionadosConc(){
+  const ids = [...document.querySelectorAll('.conc-chk:checked')].map(c=>c.dataset.tipo+':'+c.dataset.id);
+  if(!ids.length) return [];
+  return itensConciliacao().filter(x=> ids.indexOf(x.tipo+':'+x.id) >= 0);
+}
+
+/* ============================================================
+   CONFERÊNCIA OBRIGATÓRIA (botão ✅ Conciliar)
+   ------------------------------------------------------------
+   O usuário percorre os movimentos selecionados: abre o comprovante
+   e MARCA como conferido. O botão de confirmar só é liberado quando
+   TODOS estiverem marcados. Só então o sistema pede a confirmação.
+   ============================================================ */
+const CONC_WIZ = { itens:[], conf:{}, visto:{} };
+
+function abrirConciliacaoGuiada(){
+  if(!podeConciliar()){
+    return alert('Só o master ou um usuário autorizado por ele pode conciliar.');
+  }
+  let itens = itensSelecionadosConc();
+  if(!itens.length) return alert('Selecione ao menos um movimento para conciliar.');
+  const ja = itens.filter(x=>x.conc==='conciliado');
+  if(ja.length){
+    itens = itens.filter(x=>x.conc!=='conciliado');
+    if(!itens.length) return alert('Os movimentos selecionados já estão conciliados.');
+    alert(ja.length + ' movimento(s) já estão conciliados e saíram da lista.');
+  }
+  CONC_WIZ.itens = itens;
+  CONC_WIZ.conf = {};
+  CONC_WIZ.visto = {};
+  CONC_WIZ.itens.forEach(x=>{
+    const k = x.tipo+':'+x.id;
+    const temComp = (typeof comprovantesDoItem==='function' ? comprovantesDoItem(x).length : 0) > 0;
+    CONC_WIZ.visto[k] = !temComp;      /* sem comprovante não há o que abrir */
   });
-  save(); renderAll();
-  if(n) alert(`${n} movimento(s) conciliado(s) · ${brl(total)}.` + (negados? `\n${negados} sem permissão.`:''));
-  else alert('Nenhum movimento pôde ser conciliado. Verifique sua área de conciliação.');
+
+  document.getElementById('mbox-in').className = 'modal wide';
+  document.getElementById('mbox-body').innerHTML = `
+    <h2>Conciliar · conferência obrigatória</h2>
+    <div class="hint" style="margin:0 0 10px">
+      Confira <b>cada recebimento</b>: abra o comprovante, veja os dados e marque <b>Conferido</b>.
+      O botão de confirmar só é liberado quando <b>todos</b> estiverem marcados.
+    </div>
+    <div id="cwg-lista"></div>
+    <div class="mfoot">
+      <button class="b sec" onclick="fechar()">Fechar sem conciliar</button>
+      <button class="b ok" id="cwg-ok" disabled onclick="confirmarConciliacaoGuiada()">✅ Confirmar conciliação</button>
+    </div>`;
+  document.getElementById('mbox').classList.add('on');
+  pintarConciliacaoGuiada();
+}
+
+function pintarConciliacaoGuiada(){
+  const el = document.getElementById('cwg-lista'); if(!el) return;
+  const itens = CONC_WIZ.itens;
+  const marcados = itens.filter(x=>CONC_WIZ.conf[x.tipo+':'+x.id]).length;
+  el.innerHTML = `
+    <div id="cwg-prog" class="hint" style="margin:0 0 8px">
+      Conferidos: <b>${marcados} de ${itens.length}</b>${marcados===itens.length ? ' — pode confirmar a conciliação' : ' — falta(m) '+(itens.length-marcados)}
+    </div>
+    <table class="tbl tbl-conc"><thead><tr>
+      <th style="width:120px">Conferido</th>
+      <th style="min-width:84px">Data</th><th>Veículo / cliente</th><th>Descrição</th>
+      <th class="num">Valor</th><th>Comprovante</th></tr></thead><tbody>
+    ${itens.map((x,i)=>{
+      const k = x.tipo+':'+x.id;
+      const temComp = (typeof comprovantesDoItem==='function' ? comprovantesDoItem(x).length : 0) > 0;
+      const visto = CONC_WIZ.visto[k];
+      const marcado = CONC_WIZ.conf[k];
+      return `<tr>
+        <td><label style="display:flex;gap:6px;align-items:center;white-space:nowrap">
+          <input type="checkbox" id="cwg-chk-${i}" ${marcado?'checked':''} ${visto?'':'disabled'}
+            onchange="conferirItemConcGuiada(${i}, this.checked)" style="width:17px;height:17px">
+          <span class="hint" style="margin:0">${marcado?'Conferido':'Conferir'}</span></label></td>
+        <td>${fmt(x.data)}</td>
+        <td>${esc(x.chassi||'—')}<div class="hint" style="margin:0">${esc(x.cliente||x.carro||'')}</div></td>
+        <td>${esc(x.desc)}</td>
+        <td class="num"><b>${brl(x.valor)}</b></td>
+        <td>${temComp
+          ? `<button class="b sm wide" onclick="verComprovanteGuiada(${i})">📎 Ver comprovante</button>
+             ${visto ? '<span class="tag t-quitado" title="comprovante aberto e visto">visto</span>' : ''}`
+          : '<span class="tag t-parcial" title="este movimento não tem comprovante anexado">sem comprovante</span>'}</td>
+      </tr>`;}).join('')}
+    </tbody></table>`;
+  const b = document.getElementById('cwg-ok');
+  if(b) b.disabled = marcados !== itens.length;
+}
+function conferirItemConcGuiada(i, marcado){
+  const x = CONC_WIZ.itens[i]; if(!x) return;
+  const k = x.tipo+':'+x.id;
+  const temComp = (typeof comprovantesDoItem==='function' ? comprovantesDoItem(x).length : 0) > 0;
+  if(marcado && temComp && !CONC_WIZ.visto[k]){
+    alert('Abra o comprovante antes de marcar como conferido.');
+    pintarConciliacaoGuiada(); return;
+  }
+  CONC_WIZ.conf[k] = !!marcado;
+  pintarConciliacaoGuiada();
+}
+/* abre o comprovante numa camada acima (a lista não se perde) */
+function verComprovanteGuiada(i, j){
+  const x = CONC_WIZ.itens[i]; if(!x) return;
+  const lista = (typeof comprovantesDoItem==='function') ? comprovantesDoItem(x) : [];
+  if(!lista.length) return alert('Este movimento não tem comprovante anexado.');
+  j = j || 0;
+  const c = lista[j];
+  /* camada própria, LARGA: o camadaAcima() tem 560px e o comprovante fica ilegível */
+  const camada = (html)=>{
+    if(typeof fecharCamadaAcima === 'function') fecharCamadaAcima();
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg on'; bg.id = 'mbox2'; bg.style.zIndex = '60';
+    bg.innerHTML = '<div class="modal wide">' + html + '</div>';
+    document.body.appendChild(bg);
+    bg.addEventListener('click', e=>{ if(e.target.id === 'mbox2') fecharCamadaAcima(); });
+    return bg;
+  };
+  const html = `
+    <h2>Comprovante · ${x.tipo==='recebimento'?'recebimento':'pagamento'} de ${brl(x.valor)}</h2>
+    <div class="hint" style="margin:0 0 10px">${fmt(x.data)} · ${esc(x.desc||'')}${x.chassi? ' · '+esc(x.chassi):''}</div>
+    <div id="cwg-comp-corpo" style="text-align:center"><div class="hint">abrindo…</div></div>
+    <div class="mfoot">
+      ${lista.length>1 ? `<button class="b sec" onclick="verComprovanteGuiada(${i}, ${(j+1)%lista.length})">Próximo (${j+1}/${lista.length})</button>` : ''}
+      <button class="b ok" onclick="comprovanteGuiadaVisto(${i})">✔ Vi o comprovante — voltar</button>
+    </div>`;
+  camada(html);
+
+  const desenhar = (src)=>{
+    const el = document.getElementById('cwg-comp-corpo'); if(!el) return;
+    if(!src){ el.innerHTML = '<div class="hint neg">Não foi possível carregar este arquivo.</div>'; return; }
+    el.innerHTML = (c.tipo === 'pdf')
+      ? `<iframe src="${src}" style="width:100%;height:66vh;border:1px solid var(--line);border-radius:8px"></iframe>`
+      : `<img src="${src}" style="max-width:100%;max-height:66vh;object-fit:contain;border-radius:8px;background:#fff">`;
+  };
+  if(c.dataUrl) return desenhar(c.dataUrl);
+  if(typeof srcDoAnexo==='function') return srcDoAnexo(c).then(desenhar).catch(()=>desenhar(null));
+  desenhar(null);
+}
+function comprovanteGuiadaVisto(i){
+  const x = CONC_WIZ.itens[i]; if(!x) return;
+  CONC_WIZ.visto[x.tipo+':'+x.id] = true;
+  if(typeof fecharCamadaAcima === 'function') fecharCamadaAcima();
+  pintarConciliacaoGuiada();
+  /* já marca o conferido do item que o usuário acabou de ver */
+  const chk = document.getElementById('cwg-chk-'+i);
+  if(chk){ chk.checked = true; conferirItemConcGuiada(i, true); }
+}
+
+function confirmarConciliacaoGuiada(){
+  const itens = CONC_WIZ.itens;
+  if(!itens.length) return;
+  const faltam = itens.filter(x=>!CONC_WIZ.conf[x.tipo+':'+x.id]);
+  if(faltam.length) return alert('Ainda falta conferir ' + faltam.length + ' recebimento(s). Marque todos antes de confirmar.');
+  const total = itens.reduce((s,x)=>s+x.valor,0);
+  if(!confirm('Confirmar a conciliação?\n\n' + itens.length + ' movimento(s) · ' + brl(total) +
+      '.\n\nA conciliação fica registrada com o seu nome e a data.')) return;
+
+  let n = 0, neg = 0;
+  itens.forEach(x=>{ if(aplicarConciliacao(x.tipo, x.id, 'conciliado', 'conferido item a item')) n++; else neg++; });
+  save(); fechar(); renderAll();
+  alert(n + ' movimento(s) conciliado(s) · ' + brl(total) + '.' + (neg ? '\n' + neg + ' não pôde(ram) ser conciliado(s).' : ''));
+}
+
+/* ============================================================
+   CANCELAR (segundo botão) — devolve os selecionados
+   ============================================================ */
+function abrirCancelamentoConc(){
+  if(!podeConciliar()) return alert('Só o master ou um usuário autorizado por ele pode cancelar.');
+  const itens = itensSelecionadosConc();
+  if(!itens.length) return alert('Selecione ao menos um movimento para cancelar.');
+  const total = itens.reduce((s,x)=>s+x.valor,0);
+  modal('Cancelar movimentos', `
+    <p class="hint" style="margin:0 0 12px">
+      <b>${itens.length} movimento(s) · ${brl(total)}</b> voltam para correção e <b>saem dos saldos</b>.
+    </p>
+    <div class="fld"><label>Motivo do cancelamento *</label>
+      <textarea id="m-motivo" rows="3" placeholder="ex.: comprovante não confere com o valor, data errada, título trocado…"></textarea></div>
+  `, ()=>{
+    const motivo = (val('m-motivo')||'').trim();
+    if(!motivo) return alert('Informe o motivo do cancelamento.');
+    if(!confirm('Cancelar ' + itens.length + ' movimento(s) · ' + brl(total) + '?\n\n' + motivo)) return;
+    let n = 0;
+    itens.forEach(x=>{ if(aplicarConciliacao(x.tipo, x.id, 'rejeitado', motivo)) n++; });
+    save(); fechar(); renderAll();
+    alert(n + ' movimento(s) cancelado(s) e devolvido(s) para correção.');
+  });
 }
 
 /* ---------- ações ---------- */
@@ -4111,28 +4279,26 @@ function acharRegistroConc(tipo, id){
     : [...(DB.pagamentosFabrica||[]), ...(DB.pagamentosDiversos||[])];
   return lista.find(r=>r.id===id) || null;
 }
-/* status de destino conforme quem age */
 function destinoConciliacao(tipo){
-  return isMaster() ? 'conciliado' : 'conferido';
+  return 'conciliado';
 }
 function aplicarConciliacao(tipo, id, status, obs){
   const reg = acharRegistroConc(tipo, id);
   if(!reg) return false;
-  const u = usuarioAtual() || {};
+  const u = (typeof usuarioAtual === 'function' ? usuarioAtual() : null) || {};
   reg.conc = status;
   reg.concPor = u.nome || '';
   reg.concEm = new Date().toISOString();
   reg.concObs = obs || '';
-  if(status === 'conferido') reg.concNivel = 1;
-  if(status === 'conciliado'){ reg.concNivel = 2; reg.concMasterPor = u.nome || ''; }
+  if(status === 'conciliado'){ reg.concNivel = 1; reg.concMasterPor = u.nome || ''; }
   DB.concLog = DB.concLog || [];
   DB.concLog.unshift({id:uid(), ts:reg.concEm, tipo, refId:id, chassi: chassiDoRegistro(tipo, reg),
     valor:+reg.valor||0, acao:status, por:u.nome||'', obs:obs||''});
   if(DB.concLog.length > 400) DB.concLog.length = 400;
   if(tipo === 'pagamento') recalcPagFab(reg.chassi);
-  logAcao(status === 'conciliado' ? 'Homologou conciliação (master)'
-        : status === 'conferido'  ? 'Conferiu movimento (gerente)'
-        : 'Rejeitou movimento', tipo,
+  logAcao(status === 'conciliado' ? 'Conciliou movimento'
+        : status === 'conferido'  ? 'Conferiu movimento (antigo)'
+        : 'Cancelou movimento', tipo,
     chassiDoRegistro(tipo, reg) + ' · ' + brl(reg.valor) + (obs? ' · '+obs : ''));
   return true;
 }
@@ -4144,45 +4310,32 @@ function chassiDoRegistro(tipo, reg){
   const v = venda(t.vendaId) || {};
   return v.chassi || '';
 }
-/* conciliar um item; silencioso quando vem do lote */
+/* conciliação de UM item continua existindo para chamadas antigas,
+   mas exige a mesma conferência: preferir abrirConciliacaoGuiada(). */
 function conciliarItem(tipo, id, silencioso){
+  if(!podeConciliar()){ if(!silencioso) alert('Só o master ou um usuário autorizado por ele pode conciliar.'); return false; }
   const reg = acharRegistroConc(tipo, id); if(!reg) return false;
-  const status = reg.conc || 'pendente';
-  const ac = acoesDoUsuario(tipo, status);
-  if(!ac.conciliar){
-    if(!silencioso) alert(isMaster()
-      ? 'Este movimento não está em condição de ser conciliado.'
-      : 'Só o master pode homologar a conciliação do gerente. Você pode conferir movimentos da sua área que estejam aguardando ou rejeitados.');
-    return false;
-  }
-  const destino = destinoConciliacao(tipo);
-  if(!aplicarConciliacao(tipo, id, destino)) return false;
-  if(!silencioso){
-    save(); renderAll();
-    alert(destino === 'conciliado'
-      ? 'Conciliação homologada pelo master. O valor entrou nos saldos.'
-      : 'Movimento conferido. Agora aguarda a homologação do master para entrar nos saldos.');
-  }
+  if(!aplicarConciliacao(tipo, id, 'conciliado')) return false;
+  if(!silencioso){ save(); renderAll(); }
   return true;
 }
 function reabrirConc(tipo, id){
-  if(!isMaster()) return alert('Só o master pode reabrir uma conciliação já homologada.');
-  if(!confirm('Reabrir a conciliação deste movimento? Ele volta para "aguardando gerente" e sai dos saldos até ser confirmado de novo.')) return;
+  if(!isMaster()) return alert('Só o master pode reabrir uma conciliação.');
+  if(!confirm('Reabrir a conciliação deste movimento? Ele volta para "a conciliar" e sai dos saldos até ser confirmado de novo.')) return;
   if(!aplicarConciliacao(tipo, id, 'pendente', 'Conciliação reaberta pelo master')) return;
   save(); renderAll();
 }
 function formRejeitar(tipo, id){
+  if(!podeConciliar()) return alert('Você não pode cancelar este movimento.');
   const reg = acharRegistroConc(tipo, id); if(!reg) return;
-  const ac = acoesDoUsuario(tipo, reg.conc || 'pendente');
-  if(!ac.rejeitar) return alert('Você não pode devolver este movimento.');
-  modal('Devolver movimento', `
+  modal('Cancelar movimento', `
     <p class="hint" style="margin:0 0 12px">Movimento de <b>${brl(reg.valor)}</b> em ${fmt(reg.data||reg.vencimento)}.
-    Ao rejeitar, ele sai dos saldos e volta para correção.</p>
-    <div class="fld"><label>Motivo da devolução *</label>
+    Ao cancelar, ele sai dos saldos e volta para correção.</p>
+    <div class="fld"><label>Motivo do cancelamento *</label>
       <textarea id="m-motivo" rows="3" placeholder="ex.: comprovante não confere com o valor, data errada, título trocado…"></textarea></div>`,
   ()=>{
     const motivo = (val('m-motivo')||'').trim();
-    if(!motivo) return alert('Informe o motivo da devolução.');
+    if(!motivo) return alert('Informe o motivo do cancelamento.');
     if(!aplicarConciliacao(tipo, id, 'rejeitado', motivo)) return;
     save(); fechar(); renderAll();
   });
@@ -4192,8 +4345,7 @@ function formRejeitar(tipo, id){
 function relConciliacoes(){
   const ini = val('rep-ini'), fim = val('rep-fim');
   const todos = escopoConc(itensConciliacao()).filter(x=>noPeriodo(x.data, ini, fim));
-  const pend = todos.filter(x=>x.conc==='pendente');
-  const conf = todos.filter(x=>x.conc==='conferido');
+  const pend = todos.filter(x=>x.conc==='pendente' || x.conc==='conferido');
   const conc = todos.filter(x=>x.conc==='conciliado');
   const rej  = todos.filter(x=>x.conc==='rejeitado');
   repHeader('Conciliações', `Movimentos de ${fmt(ini)} a ${fmt(fim)}${isMaster()?'':' · apenas a sua área'}`);
@@ -4204,10 +4356,9 @@ function relConciliacoes(){
   REP_CSV = {nome:'conciliacoes', linhas};
   document.getElementById('rep-body').innerHTML = `
     <div class="cards">
-      <div class="kpi"><div class="l">Aguardando gerente</div><div class="v amb">${brl0(somarConc(pend))}</div><div class="s">${pend.length} movimento(s)</div></div>
-      <div class="kpi"><div class="l">Conferido pelo gerente</div><div class="v inf">${brl0(somarConc(conf))}</div><div class="s">${conf.length} aguardando master</div></div>
-      <div class="kpi"><div class="l">Conciliado (master)</div><div class="v pos">${brl0(somarConc(conc))}</div><div class="s">${conc.length} movimento(s)</div></div>
-      <div class="kpi"><div class="l">Rejeitado</div><div class="v neg">${brl0(somarConc(rej))}</div><div class="s">${rej.length} movimento(s)</div></div>
+      <div class="kpi"><div class="l">A conciliar</div><div class="v amb">${brl0(somarConc(pend))}</div><div class="s">${pend.length} movimento(s)</div></div>
+      <div class="kpi"><div class="l">Conciliado</div><div class="v pos">${brl0(somarConc(conc))}</div><div class="s">${conc.length} movimento(s)</div></div>
+      <div class="kpi"><div class="l">Cancelado</div><div class="v neg">${brl0(somarConc(rej))}</div><div class="s">${rej.length} movimento(s)</div></div>
     </div>
     <table class="tbl"><thead><tr><th>Data</th><th>Tipo</th><th>Veículo</th><th>Descrição</th>
       <th class="num">Valor</th><th>Lançado por</th><th>Situação</th><th>Conciliado por</th></tr></thead><tbody>
@@ -4230,11 +4381,10 @@ function atualizarBadgeConc(){
   if(!btn) return;
   let n = 0;
   try{
-    const lista = escopoConc(itensConciliacao());
-    n = lista.filter(x=>{
-      const ac = acoesDoUsuario(x.tipo, x.conc);
-      return ac.conciliar && (x.conc==='pendente' || (isMaster() && x.conc==='conferido'));
-    }).length;
+    if(podeConciliar()){
+      const lista = escopoConc(itensConciliacao());
+      n = lista.filter(x=>x.conc==='pendente' || x.conc==='conferido').length;
+    }
   }catch(e){ n = 0; }
   btn.innerHTML = '✅ Conciliação' + (n
     ? ` <span style="background:var(--warn);color:#1a1206;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:800">${n}</span>`
