@@ -441,7 +441,7 @@
     <p class="sub">Carteira de veículos vendidos. Cada valor da venda é um título com seu tipo de recebimento; a baixa pode ser total ou parcial.</p>
     <div class="cards" id="dashd-kpis"></div>
     <div class="charts">
-      <div class="card"><h3>Estoque · valor por natureza</h3><div id="dashd-estoque"></div></div>
+      <div class="card"><h3>Estoque · valor por modalidade de faturamento</h3><div id="dashd-estoque"></div></div>
       <div class="card"><h3>O que falta receber dos vendidos</h3><div id="dashd-receber"></div></div>
     </div>
     <div class="card" style="margin-bottom:18px"><h3>Vendido e ainda não pago à fábrica</h3><div id="dashd-fab-vend"></div></div>
@@ -957,6 +957,68 @@ const PAGINA = 1000;
 const CAMPOS_DATA = ['data','vencimento','emissao','dataFaturamento','competencia','dataPagamento','dataCompra',
   'faturadoEm','canceladoEm','criadoEm','atualizadoEm','inicioJuros','previsao','dataPagamentoFabrica','desde','ate'];
 
+/* ============================================================
+   DATA INVÁLIDA — o registro some de TODO filtro de ano
+   ------------------------------------------------------------
+   O filtro de ano é uma comparação de texto: '0026-02-25' é MAIOR que
+   '2026-01-01'? Não — ele começa com zero, vale menos que '2'. Por isso
+   um ano digitado errado (0026, 0266, 2206…) faz a venda ficar fora do
+   ano dela e de todos os outros: existe na nuvem e nunca aparece.
+   Aqui a data é conferida: ano entre 1990 e 2100. O que não passar é
+   tratado como "sem data" — o registro fica visível e é consertado na
+   mesma hora (a data vai para o cadastro do veículo, que a tem certa).
+   ============================================================ */
+function anoDaData(v){
+  const s = String(v||'');
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(!m) return null;                          /* não é data ISO */
+  const a = +m[1], mes = +m[2], d = +m[3];
+  if(a < 1990 || a > 2100) return null;        /* ano impossível */
+  if(mes < 1 || mes > 12 || d < 1 || d > 31) return null;
+  return a;
+}
+/* a data da venda/vencimento serve para o filtro do ano? */
+function dataValidaParaFiltro(d){ return anoDaData(d) !== null; }
+
+/* corrige as datas impossíveis usando o que o registro já sabe:
+   - venda: a data do faturamento do veículo (dataFaturamento)
+   - registro com data e vencimento: se uma está boa, a outra é igual */
+function consertarDatasInvalidas(aviso){
+  const consertados = [];
+  const fix = (reg, campo, alternativa)=>{
+    const d = reg[campo];
+    if(!d || d === '') return false;
+    if(dataValidaParaFiltro(d)) return false;
+    const novo = (alternativa && dataValidaParaFiltro(alternativa)) ? alternativa : null;
+    if(!novo) return false;
+    consertados.push({reg, campo, de:d, para:novo});
+    reg[campo] = novo;
+    return true;
+  };
+
+  (DB.vendas||[]).forEach(vd=>{
+    const veic = (DB.veiculos||[]).find(x=>x.chassi===vd.chassi) || {};
+    fix(vd, 'data', veic.dataFaturamento);
+  });
+  (DB.titulos||[]).forEach(t=>{
+    fix(t, 'vencimento', t.emissao);
+    fix(t, 'emissao', t.vencimento);
+  });
+  (DB.veiculos||[]).forEach(v=>{
+    fix(v, 'dataFaturamento', v.dataCompra);
+    fix(v, 'dataCompra', v.dataFaturamento);
+  });
+  (DB.recebimentos||[]).forEach(r=>{ fix(r, 'data', r.criadoEm); });
+  (DB.pagamentosFabrica||[]).forEach(p=>{ fix(p, 'data', p.criadoEm); });
+
+  if(consertados.length){
+    try{ save(); }catch(e){}
+    try{ logAcao('Corrigiu data inválida','dados', consertados.map(c=>c.reg.chassi||c.reg.id||'').join(', ')); }catch(e){}
+    if(aviso) console.log('datas corrigidas:', consertados.length);
+  }
+  return consertados;
+}
+
 function filtroAno(ano){
   if(!ano) return '';
   const ini = ano + '-01-01', fim = (Number(ano)+1) + '-01-01';
@@ -981,16 +1043,41 @@ async function lerTudo(base){
   return out;
 }
 
-/* lê por ano, com filtro no servidor quando há muitos registros */
+/* ============================================================
+   CADASTROS QUE NÃO TÊM DATA
+   ------------------------------------------------------------
+   O filtro de ano compara campos de data do payload. Clientes, tipos,
+   pagadores, vendedores e fornecedores NÃO guardam data nenhuma — então
+   o filtro os excluía SEMPRE: eles existiam na nuvem e nunca apareciam
+   na tela (foi o que a "Conferência da base" mostrou: 120 registros,
+   quase todos de cadastros).
+   A lista é a mesma que baixarTudo() trata como "vêm sempre inteiros".
+   ============================================================ */
+const TABELAS_SEM_DATA = ['tipos','tiposPagar','pagadores','clientes','vendedores',
+                          'fornecedores','usuarios','juros','dveArquivos'];
+
+/* lê por ano: com filtro no servidor para o que tem data, e INTEIRO para
+   o que não tem (sem isso os cadastros ficavam de fora) */
 async function lerPorPeriodo(ano){
-  const cols = COLS.filter(c=>c!=='usuarios').join(',');
   const base = 'registros?select=tabela,id,payload,atualizado_em';
   if(!ano){
     return {rows: await lerTudo(base), truncado:false};
   }
-  let rows;
-  try{ rows = await lerTudo(base + filtroAno(ano)); }
-  catch(e){ rows = await lerTudo(base); }
+  let rows = [];
+  /* 1) os que têm data: filtro no servidor pelo ano */
+  try{
+    const comFiltro = await lerTudo(base + filtroAno(ano) +
+      '&tabela=not.in.(' + TABELAS_SEM_DATA.join(',') + ')');
+    rows = rows.concat(comFiltro || []);
+  }catch(e){
+    /* se o servidor recusar o filtro, cai na leitura completa */
+    return {rows: await lerTudo(base), truncado:false};
+  }
+  /* 2) os cadastros: vêm SEMPRE, não têm data para filtrar */
+  try{
+    const semData = await lerTudo(base + '&tabela=in.(' + TABELAS_SEM_DATA.join(',') + ')');
+    rows = rows.concat(semData || []);
+  }catch(e){ /* se falhar, o resto ainda foi carregado */ }
   return {rows, truncado:false};
 }
 
@@ -1180,6 +1267,10 @@ async function baixarTudo(ano){
   CLOUD.ultimaSync = new Date().toISOString();
   CLOUD.pronto = true;
   normalize();
+  /* data com ano impossível (ex.: 0026-02-25) fica fora de TODO filtro de
+     ano: existe na nuvem e nunca aparece. Aqui ela é corrigida pelo
+     faturamento do veículo, e o registro volta a ser encontrado. */
+  try{ if(typeof consertarDatasInvalidas === 'function') consertarDatasInvalidas(true); }catch(e){}
   try{ if(typeof pintarSeletorAno === 'function') pintarSeletorAno(); }catch(e){}
   return DB;
 }
@@ -4685,6 +4776,10 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
     const f0 = ativa ? R0[ativa.dataset.c] : null;
     if(f0 && typeof window[f0]==='function'){ try{ window[f0](); }catch(e){} }
   }
+  /* o painel de estoque por modalidade (cartão "Estoque · valor por natureza")
+     só era desenhado por renderDashDef(), que o menu não chamava: o cartão
+     ficava vazio ao abrir o Dashboard. */
+  if(b.dataset.v === 'dash' && typeof renderDashDef==='function'){ try{ renderDashDef(); }catch(e){} }
   if(b.dataset.v === 'fases' && typeof renderFasesVD==='function') renderFasesVD();
   if(b.dataset.v === 'dados' && typeof conferirDadosAntigos==='function'){ try{ conferirDadosAntigos(); }catch(e){} }
   renderAll();
@@ -6088,6 +6183,7 @@ function caminhoDaTabela(t){
 }
 function renderAll(){
   renderDash(); renderVendas(); renderTitulos();
+  if(typeof renderDashDef==='function'){ try{ renderDashDef(); }catch(e){} }
   renderTipos(); renderPagadores(); renderClientes(); renderVendedores(); renderDados();
   renderPagar(); renderJuros();
   if(typeof renderPrazoFab === 'function') renderPrazoFab();
@@ -7120,18 +7216,52 @@ function renderDashDef(){
     <div class="kpi"><div class="l">Falta receber (vendidos)</div><div class="v inf">${brl0(aReceber)}</div><div class="s">${vendidosEmAberto.length} venda(s) em aberto</div></div>
     <div class="kpi"><div class="l">Recebido no mês</div><div class="v pos">${brl0(recebidoMes)}</div><div class="s">${new Date().toLocaleDateString('pt-BR',{month:'long',year:'numeric'})}</div></div>`;
 
-  // estoque por natureza
+  /* ============================================================
+     ESTOQUE POR MODALIDADE DE FATURAMENTO — pedido de 22/12/2026
+     Antes esta lista agrupava pela NATUREZA do carro (Estoque / Venda
+     direta / Test-drive), que não é o que o Dr. Frank acompanha aqui.
+     Agora são cinco linhas, uma embaixo da outra, sempre todas visíveis
+     (mesmo zeradas — a comparação entre elas é o que ele quer ver):
+       Estoque Total · FDIC · Floor Plan · Outros · Quitados à fábrica
+     As quatro primeiras são os carros AINDA NÃO VENDIDOS. A última é
+     quantos desses já estão quitados com a fábrica (saldo zero).
+     ============================================================ */
   const elNat = document.getElementById('dashd-estoque');
   if(elNat){
-    const g = {};
-    disp.forEach(v=>{ const n = natDe(v); g[n] = g[n] || {n:0,valor:0}; g[n].n++; g[n].valor += (+v.peNF||0); });
-    const arr = Object.entries(g).map(([k,d])=>({k, l:NAT[k].l, c:NAT[k].c, ...d}));
-    const max = Math.max(1, ...arr.map(x=>x.valor));
-    elNat.innerHTML = arr.length ? arr.map(x=>`
-      <div class="hbar"><div class="nm">${x.l}</div>
-        <div class="tr"><div class="fl" style="width:${pct(x.valor,max)}%;background:${x.c}"></div></div>
-        <div class="vl">${brl0(x.valor)} <span class="hint" style="margin:0">(${x.n})</span></div></div>`).join('')
-      : '<div class="empty" style="padding:18px">Nenhum veículo no estoque.</div>';
+    const modal = (typeof modalidadeDoCarro === 'function') ? modalidadeDoCarro : (()=> '');
+    const lista = disp;                       /* disp = só os não vendidos */
+    const grupo = (filtro)=> lista.filter(filtro);
+    const soma  = arr => arr.reduce((s,v)=>s + (typeof valorDoCarro==='function'
+                              ? valorDoCarro(v) : (+v.peNF||0)), 0);
+
+    const fdic  = grupo(v => modal(v)==='fdic');
+    const floor = grupo(v => modal(v)==='floorPlan');
+    const outros= grupo(v => !modal(v));
+    const quitados = grupo(v => (typeof saldoFabrica==='function' ? saldoFabrica(v) : 1) <= 0.005);
+
+    const linhas = [
+      {l:'Estoque Total',        arr:lista,   c:'#3b82f6'},
+      {l:'FDIC',                 arr:fdic,    c:'#f59e0b'},
+      {l:'Floor Plan',           arr:floor,   c:'#a78bfa'},
+      {l:'Outros faturamentos',  arr:outros,  c:'#64748b'},
+      {l:'Quitados à fábrica',   arr:quitados,c:'#22c55e'}
+    ];
+    const max = Math.max(1, ...linhas.map(x=>soma(x.arr)));
+
+    elNat.innerHTML = `
+      <table class="tbl tbl-est-modal"><tbody>
+        ${linhas.map(x=>{
+          const val = soma(x.arr);
+          return `<tr>
+            <td style="white-space:nowrap"><b>${x.l}</b></td>
+            <td class="num"><b>${brl0(val)}</b></td>
+            <td style="width:38%"><div class="tr" style="height:8px;background:var(--panel2);border-radius:5px;overflow:hidden">
+              <div class="fl" style="width:${pct(val,max)}%;height:8px;background:${x.c};border-radius:5px"></div></div></td>
+            <td class="num" style="white-space:nowrap"><span class="hint" style="margin:0">${x.arr.length} carro(s)</span></td>
+          </tr>`;
+        }).join('')}
+      </tbody></table>
+      <div class="hint" style="margin-top:8px">FDIC + Floor Plan + Outros = <b>${brl0(soma(lista))}</b> · os quitados estão dentro desses, não somam de novo.</div>`;
   }
 
   // o que falta receber dos vendidos
@@ -14221,12 +14351,43 @@ async function conferirBase(aviso){
         <td>${n>m ? '<span class="tag t-parcial">'+(n-m)+' fora da tela</span>' : (n===m?'ok':'—')}</td></tr>`;
     }).join('');
 
+    /* classifica o que ficou fora: data impossível, outro período, ou cadastro */
+    const anoAtual = CLOUD.ano || new Date().getFullYear();
+    const semData = (typeof TABELAS_SEM_DATA !== 'undefined') ? TABELAS_SEM_DATA : [];
+    sobra.forEach(s=>{
+      const d = String(s.data||'');
+      if(!d){ s.causa = semData.indexOf(s.tab)>=0 ? 'cadastro' : 'sem-data'; }
+      else{
+        const ano = (d.match(/^(\d{4})/)||[])[1];
+        const mauAno = ano && (+ano < 1990 || +ano > 2100);
+        s.causa = mauAno ? 'invalida' : (ano && +ano !== anoAtual ? 'periodo' : 'outro');
+      }
+    });
+    sobra.sort((a,b)=>({invalida:0,periodo:1,cadastro:2,'sem-data':3,outro:4}[a.causa] -
+                       {invalida:0,periodo:1,cadastro:2,'sem-data':3,outro:4}[b.causa]));
+
+    const rotulo = {invalida:'DATA INVÁLIDA', periodo:'OUTRO ANO', cadastro:'cadastro',
+                    'sem-data':'sem data', outro:'demais'};
+    const nInv = sobra.filter(x=>x.causa==='invalida').length;
+    const nPer = sobra.filter(x=>x.causa==='periodo').length;
+
     const blocos = sobra.length ? `
       <div class="sect">Registros na nuvem que não estão na tela (${sobra.length})</div>
-      <div class="hint" style="margin:0 0 8px">Quase sempre é <b>período</b>: o login abre no ano corrente e os anteriores só entram ao trocar o ano no topo. Confira a data antes de concluir que sumiu.</div>
-      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th></tr></thead><tbody>
-      ${sobra.slice(0,60).map(s=>`<tr><td>${s.tab}</td><td>${esc(s.chassi||'—')}</td><td>${esc(String(s.data).slice(0,10))}</td>
-        <td>${esc(s.cliente||'—')}</td><td class="num">${s.valor?brl(+s.valor):'—'}</td></tr>`).join('')}
+      ${nInv ? `<div class="hint neg" style="margin:0 0 8px">
+        <b>${nInv} com DATA INVÁLIDA.</b> A data foi digitada com o ano errado (ex.: <code>0026-02-25</code>):
+        ela não entra em nenhum filtro de ano, por isso o registro existe e nunca aparece.
+        O sistema conserta pelo faturamento do veículo ao carregar — se continuar aqui, é porque o veículo
+        também está sem data. Clique na venda e ajuste a data.</div>` : ''}
+      ${nPer ? `<div class="hint" style="margin:0 0 8px">
+        <b>${nPer} de outro ano.</b> É <b>período</b>, não perda: troque o ano no topo para vê-los.</div>` : ''}
+      <div class="hint" style="margin:0 0 8px">As linhas marcadas com um selo são as que você precisa olhar primeiro.</div>
+      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th></tr></thead><tbody>
+      ${sobra.slice(0,60).map(s=>`<tr><td>${s.tab}</td><td>${esc(s.chassi||'—')}</td>
+        <td style="white-space:nowrap">${esc(String(s.data).slice(0,10) || '—')}</td>
+        <td>${esc(s.cliente||'—')}</td><td class="num">${s.valor?brl(+s.valor):'—'}</td>
+        <td>${s.causa==='invalida' ? `<span class="tag t-vencido">${rotulo[s.causa]}</span>`
+             : s.causa==='periodo' ? `<span class="tag t-parcial">${rotulo[s.causa]}</span>`
+             : s.causa==='cadastro' ? `<span class="tag t-aberto">${rotulo[s.causa]}</span>` : ''}</td></tr>`).join('')}
       </tbody></table>
       ${sobra.length>60?`<div class="hint">Mostrando 60 de ${sobra.length}.</div>`:''}`
       : '<div class="hint" style="margin:10px 0 0">✔ Nada na nuvem ficou fora da tela.</div>';
