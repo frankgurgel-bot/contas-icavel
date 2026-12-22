@@ -5677,6 +5677,7 @@ function formCliente(i){
     <div class="fld"><label>Telefone</label><input id="m-tel" value="${esc(c.tel||'')}" data-mask="telefone"></div>
   </div>`, ()=>{
     const nome = val('m-nome').trim(); if(!nome) return alert('Informe o nome.');
+    if(typeof clienteValidaDoc === 'function' && !clienteValidaDoc(val('m-doc'), true)) return;
     if(i!=null && i>=0) Object.assign(DB.clientes[i], {nome, doc:val('m-doc'), tel:val('m-tel')});
     else DB.clientes.push({id:uid(), nome, doc:val('m-doc'), tel:val('m-tel')});
     save(); fechar(); renderAll(); renderAbaCadastroAtiva(); renderAbaCadastroAtiva();
@@ -6275,6 +6276,8 @@ if(typeof ligarMascarasAutomaticas==='function') setTimeout(ligarMascarasAutomat
 if(typeof ligarOrdenacaoPorColuna==='function') setTimeout(ligarOrdenacaoPorColuna, 100);
 /* miniaturas guardadas no bucket: pede a URL assinada e preenche */
 if(typeof ligarMiniaturasAutomaticas==='function') setTimeout(ligarMiniaturasAutomaticas, 150);
+/* trava de validação: CPF/CNPJ e data errada não deixam o cadastro fechar */
+if(typeof travarValidacaoDoModal==='function') travarValidacaoDoModal();
 periodoPadrao();
 iniciarSessao();
 
@@ -8259,11 +8262,16 @@ function formVenderVeiculo(chassi){
     if(ja) { dossie(ja.id); return; }
     return alert('Este veículo já está vendido.');
   }
-  const sugestao = Math.round((+v.peNF||0) * 100)/100;
+  /* PEDIDO DE 22/12/2026: o valor da venda nasce ZERADO.
+     Antes vinha com o pé da NF, e o vendedor salvava sem digitar.
+     Agora o campo abre vazio e a 1ª parcela também: quem digita o
+     preço é a pessoa. O pé da NF continua no cartão "Custo à fábrica",
+     à vista, só como referência. */
+  const sugestao = 0;
   VENDA_TMP.chassi = v.chassi;
   VENDA_TMP.clienteId = ''; VENDA_TMP.clienteNome = '';
   VENDA_TMP.clienteConfirmado = false;
-  VENDA_TMP.itens = [{formaId: formaPadraoVenda(), bancoId:'', valor: sugestao, venc: hoje(), pagador:''}];
+  VENDA_TMP.itens = [{formaId: formaPadraoVenda(), bancoId:'', valor: 0, venc: hoje(), pagador:''}];
 
   modal('Vender veículo · '+esc(v.chassi), `
     <div class="cards" style="margin-bottom:14px">
@@ -8277,7 +8285,7 @@ function formVenderVeiculo(chassi){
     <div class="grid">
       <div class="fld"><label>Data da venda</label><input id="vv-data" type="date" value="${hoje()}"></div>
       <div class="fld"><label>Valor total da venda (R$) *</label>
-        <input id="vv-valor" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${sugestao}" oninput="planoAjustarAoTotal()"></div>
+        <input id="vv-valor" type="text" inputmode="decimal" data-mask="moeda" value="" placeholder="digite o valor" oninput="planoAjustarAoTotal()"></div>
       <div class="fld full"><label>Cliente *</label>
         <div style="display:flex; gap:6px; align-items:stretch; flex-wrap:wrap">
           <input id="vv-cliente" list="dl-vv-cli" placeholder="digite o nome ou o CPF/CNPJ"
@@ -8309,7 +8317,8 @@ function formVenderVeiculo(chassi){
   /* o campo do valor tem máscara de moeda: sem isto ele nasce mostrando
      "139566.87" e o cálculo do plano lê o número errado */
   setTimeout(()=>{
-    try{ if(typeof setMoeda==='function') setMoeda('vv-valor', sugestao); }catch(e){}
+    /* valor zerado de propósito: NÃO preencher com o pé da NF */
+    try{ pintarPlanoVenda(); }catch(e){}
     try{ planoAjustarAoTotal(); }catch(e){}
   }, 0);
 }
@@ -12255,6 +12264,8 @@ function cadastroRapido(tipo, campoId, aoSalvar){
     const nome = (val('m-nome')||'').trim();
     if(!nome) return alert('Informe o nome do cliente.');
     const doc = (val('m-doc')||'').trim();
+    /* CPF/CNPJ errado e preenchido não conclui o cadastro (22/12/2026) */
+    if(typeof clienteValidaDoc === 'function' && !clienteValidaDoc(doc, true)) return;
     const mesmoNome = DB.clientes.find(c=>String(c.nome||'').trim().toLowerCase() === nome.toLowerCase());
     const mesmoDoc = doc && DB.clientes.find(c=>String(c.doc||'').replace(/\D/g,'') === doc.replace(/\D/g,''));
     if(mesmoNome || mesmoDoc){
@@ -14461,14 +14472,13 @@ async function conferirBase(aviso){
       <div class="hint neg" style="margin:0 0 8px">
         Estes já foram carregados, mas a data continua impossível porque o <b>veículo não tem
         faturamento</b> para o sistema copiar. Use o <b>✏️ Corrigir</b> e digite a data certa.</div>
-      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th><th></th></tr></thead><tbody>
+      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th></tr></thead><tbody>
       ${invalidasNaTela.slice(0,60).map(s=>{
         const veic = (s.tab==='vendas') ? (DB.veiculos||[]).find(v=>
           (typeof mesmoChassiGlobal==='function' ? mesmoChassiGlobal(v.chassi, s.chassi) : v.chassi===s.chassi)) : null;
         return `<tr><td>${s.tab}</td><td>${esc(s.chassi||'—')}</td>
-        <td style="white-space:nowrap">${esc(String(s.data).slice(0,10))}</td>
+        <td style="white-space:nowrap">${esc(String(s.data).slice(0,10))}<br><span class="tag t-vencido">DATA INVÁLIDA</span></td>
         <td>${esc(s.cliente||'—')}</td><td class="num">${s.valor?brl(+s.valor):'—'}</td>
-        <td><span class="tag t-vencido">DATA INVÁLIDA</span></td>
         <td><div class="acts">
           ${s.tab==='vendas' ? `<button class="b sm wide" onclick="fechar();formVenda('${esc(s.id)}')" title="Abrir a venda e ajustar a data">✏️ Corrigir</button>` : ''}
           ${s.tab==='vendas' ? `<button class="b sm dang" onclick="conferenciaExcluir('venda','${esc(s.id)}','${esc(s.chassi||'')}')" title="Excluir esta venda e os títulos dela">🗑</button>` : ''}
@@ -14486,14 +14496,23 @@ async function conferirBase(aviso){
       ${nPer ? `<div class="hint" style="margin:0 0 8px">
         <b>${nPer} de outro ano.</b> É <b>período</b>, não perda: troque o ano no topo para vê-los.</div>` : ''}
       <div class="hint" style="margin:0 0 8px">As linhas marcadas com um selo são as que você precisa olhar primeiro.</div>
-      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th><th></th></tr></thead><tbody>
-      ${sobra.slice(0,60).map(s=>`<tr><td>${s.tab}</td><td>${esc(s.chassi||'—')}</td>
-        <td style="white-space:nowrap">${esc(String(s.data).slice(0,10) || '—')}</td>
-        <td>${esc(s.cliente||'—')}</td><td class="num">${s.valor?brl(+s.valor):'—'}</td>
-        <td>${s.causa==='invalida' ? `<span class="tag t-vencido">${rotulo[s.causa]}</span>`
+      <table class="tbl"><thead><tr><th>Coleção</th><th>Chassi</th><th>Data</th><th>Cliente</th><th class="num">Valor</th><th></th></tr></thead><tbody>
+      ${sobra.slice(0,60).map(s=>{
+        const selo = s.causa==='invalida' ? `<span class="tag t-vencido">${rotulo[s.causa]}</span>`
              : s.causa==='periodo' ? `<span class="tag t-parcial">${rotulo[s.causa]}</span>`
-             : s.causa==='cadastro' ? `<span class="tag t-aberto">${rotulo[s.causa]}</span>` : ''}</td>
-        <td>${s.causa==='invalida' && s.tab==='vendas' ? `<div class="acts"><button class="b sm wide" onclick="fechar();formVenda('${esc(s.id)}')" title="Abrir a venda e ajustar a data">✏️ Corrigir</button></div>` : ''}</td></tr>`).join('')}
+             : s.causa==='cadastro' ? `<span class="tag t-aberto">${rotulo[s.causa]}</span>` : '';
+        const vd = (s.causa==='invalida' && s.tab==='vendas')
+          ? (DB.vendas||[]).find(x=>String(x.id)===String(s.id)) : null;
+        return `<tr><td>${s.tab}</td><td>${esc(s.chassi||'—')}</td>
+        <td style="white-space:nowrap">${esc(String(s.data).slice(0,10) || '—')}${selo?'<br>'+selo:''}</td>
+        <td>${esc(s.cliente||'—')}</td><td class="num">${s.valor?brl(+s.valor):'—'}</td>
+        <td><div class="acts">
+          ${s.causa==='invalida' && s.tab==='vendas'
+            ? `<button class="b sm wide" onclick="conferenciaCorrigirVenda('${esc(s.id)}','${esc(s.chassi||'')}')" title="Trazer a venda para a tela e abrir para ajustar a data">✏️ Corrigir</button>`
+            : ''}
+          ${s.causa==='invalida' && s.tab==='vendas' && vd
+            ? `<button class="b sm dang" onclick="conferenciaExcluir('venda','${esc(s.id)}','${esc(s.chassi||'')}')" title="Excluir esta venda">🗑</button>` : ''}
+        </div></td></tr>`; }).join('')}
       </tbody></table>
       ${sobra.length>60?`<div class="hint">Mostrando 60 de ${sobra.length}.</div>`:''}`
       : '<div class="hint" style="margin:10px 0 0">✔ Nada na nuvem ficou fora da tela.</div>') + blocoTela;
@@ -14542,6 +14561,35 @@ function conferenciaExcluir(tipo, idOuChassi, chassiVenda){
   /* recarrega a conferência depois da exclusão (com uma pausa para o
      envio à nuvem sair primeiro) */
   setTimeout(()=>{ try{ conferirBase(false); }catch(e){} }, 900);
+}
+
+
+/* ------------------------------------------------------------
+   CORRIGIR UMA VENDA QUE ESTÁ FORA DA TELA (22/12/2026)
+   ------------------------------------------------------------
+   A linha do bloco "na nuvem, mas não está na tela" tem o id da
+   venda, e ela NÃO está em DB.vendas (é justamente o que ficou de
+   fora). formVenda(id) procura em DB.vendas: sem trazer a venda
+   primeiro, o formulário abriria vazio.
+   Aqui a venda é lida da nuvem pelo id, entra em DB.vendas e só então
+   o formulário abre com a data lá dentro para ser corrigida.
+   ------------------------------------------------------------ */
+async function conferenciaCorrigirVenda(id, chassi){
+  try{
+    let vd = (DB.vendas||[]).find(x=>String(x.id)===String(id));
+    if(!vd){
+      const rows = await apiRest(`registros?select=tabela,id,payload&tabela=eq.vendas&id=eq.${encodeURIComponent(id)}`);
+      const r = (rows||[])[0];
+      if(!r || !r.payload){ alert('Não achei esta venda na nuvem.'); return; }
+      vd = r.payload;
+      DB.vendas.push(vd);
+      try{ if(typeof normalize === 'function') normalize(); }catch(e){}
+    }
+    fechar();
+    formVenda(String(id));
+  }catch(e){
+    alert('Não consegui abrir a venda: ' + e.message);
+  }
 }
 
 /* ============================================================
@@ -14675,6 +14723,184 @@ function cartoesDoPainel(){
     <div class="kpi"><div class="l">Carros novos no estoque</div>
       <div class="v pos">${n.novos}</div>
       <div class="s">disponíveis agora</div></div>`;
+}
+
+/* ============================================================
+   VALIDAÇÕES DE CADASTRO (22/12/2026)
+   ------------------------------------------------------------
+   Pedido do Dr. Frank:
+     1) nenhum cadastro pode ser finalizado com data errada
+     2) o cadastro do cliente deve testar se o CPF/CNPJ está correto;
+        se estiver errado e o campo não estiver vazio, não conclui
+   ============================================================ */
+
+/* ---------------- CPF / CNPJ ---------------- */
+function soDigitosDoc(v){ return String(v==null?'':v).replace(/\D/g,''); }
+
+/* CPF: 11 dígitos, dois verificadores (módulo 11) */
+function cpfValido(v){
+  const d = soDigitosDoc(v);
+  if(d.length !== 11) return false;
+  if(/^(\d)\1{10}$/.test(d)) return false;          /* 111.111.111-11 não vale */
+  for(let t = 9; t < 11; t++){
+    let soma = 0;
+    for(let i = 0; i < t; i++) soma += (+d[i]) * ((t + 1) - i);
+    let dv = (soma * 10) % 11;
+    if(dv === 10) dv = 0;
+    if(dv !== +d[t]) return false;
+  }
+  return true;
+}
+
+/* CNPJ: 14 dígitos, dois verificadores */
+function cnpjValido(v){
+  const d = soDigitosDoc(v);
+  if(d.length !== 14) return false;
+  if(/^(\d)\1{13}$/.test(d)) return false;
+  const pesA = [5,4,3,2,9,8,7,6,5,4,3,2];
+  const pesB = [6,5,4,3,2,9,8,7,6,5,4,3,2];
+  for(let t = 0; t < 2; t++){
+    const pes = t === 0 ? pesA : pesB;
+    let soma = 0;
+    const fim = t === 0 ? 12 : 13;
+    for(let i = 0; i < fim; i++) soma += (+d[i]) * pes[i];
+    const resto = soma % 11;
+    const dv = resto < 2 ? 0 : 11 - resto;
+    if(dv !== +d[fim]) return false;
+  }
+  return true;
+}
+
+/* 11 dígitos → CPF, 14 → CNPJ. Outro tamanho: não é documento válido. */
+function docValido(v){
+  const d = soDigitosDoc(v);
+  if(d.length === 11) return cpfValido(d);
+  if(d.length === 14) return cnpjValido(d);
+  return false;
+}
+
+/* Mensagem única para o alerta (diz o QUE está errado) */
+function erroDoDoc(v){
+  const d = soDigitosDoc(v);
+  if(!d) return '';
+  if(d.length === 11) return cpfValido(d) ? '' : 'CPF inválido: os dígitos verificadores não conferem.';
+  if(d.length === 14) return cnpjValido(d) ? '' : 'CNPJ inválido: os dígitos verificadores não conferem.';
+  if(d.length < 11) return 'CPF/CNPJ incompleto: o CPF tem 11 dígitos e o CNPJ tem 14.';
+  if(d.length < 14) return 'CPF/CNPJ incompleto: 11 dígitos é CPF, 14 é CNPJ — este tem ' + d.length + '.';
+  return 'CPF/CNPJ inválido: tem ' + d.length + ' dígitos (CPF = 11, CNPJ = 14).';
+}
+
+/* Campo vazio/zera NÃO é bloqueado (a pedido: "caso não esteja zerado") */
+function docPreenchido(v){
+  const d = soDigitosDoc(v);
+  return !!d && !/^0+$/.test(d);
+}
+
+/* ---------------- DATA ---------------- */
+/* vale como data de verdade: ano entre 1990 e 2100 e dia/mês existindo */
+function dataDeCadastroValida(d){
+  const s = String(d||'').trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(!m) return false;
+  const a = +m[1], mes = +m[2], dia = +m[3];
+  if(a < 1990 || a > 2100) return false;
+  if(mes < 1 || mes > 12) return false;
+  const dt = new Date(Date.UTC(a, mes - 1, dia));
+  return dt.getUTCFullYear() === a && dt.getUTCMonth() === mes - 1 && dt.getUTCDate() === dia;
+}
+
+function erroDaData(v){
+  const s = String(v||'').trim();
+  if(!s) return '';
+  if(dataDeCadastroValida(s)) return '';
+  const m = s.match(/^(\d{4})/);
+  if(m && (+m[1] < 1990 || +m[1] > 2100))
+    return 'Data inválida: o ano está errado (' + s + '). Use o formato dia/mês/ano.';
+  return 'Data inválida (' + s + ').';
+}
+
+/* ============================================================
+   TRAVA GLOBAL DO MODAL
+   ------------------------------------------------------------
+   Todo formulário do sistema abre por modal(). Em vez de caçar
+   dezenas de "se não tiver data, bloqueia", a trava fica aqui:
+   ao clicar Salvar, se houver campo de data ou CPF/CNPJ inválido,
+   o cadastro NÃO é concluído e a tela diz qual campo está errado.
+
+   Vale para TODOS os erros — inclusive as linhas de título dentro
+   de um plano (input type="date" que não tem id, marcado com
+   data-data="1").
+   ============================================================ */
+function validarCamposDoModal(corpo){
+  const raiz = corpo || document.getElementById('mbox-body');
+  if(!raiz) return null;
+  const erros = [];
+
+  /* 1) CPF / CNPJ — só os campos marcados data-mask="doc" */
+  raiz.querySelectorAll('input[data-mask="doc"]').forEach(el=>{
+    const v = el.value;
+    if(!docPreenchido(v)) return;                    /* vazio ou zerado: passa */
+    const e = erroDoDoc(v);
+    if(e){
+      const lab = el.closest('.fld') && el.closest('.fld').querySelector('label');
+      erros.push((lab ? lab.textContent.replace('*','').trim() + ': ' : '') + e);
+    }
+  });
+
+  /* 2) DATAS — todo input de data, inclusive os sem id (linhas do plano) */
+  raiz.querySelectorAll('input[type="date"]').forEach(el=>{
+    const v = el.value;
+    if(!v) return;                                   /* sem data: não bloqueia aqui */
+    const e = erroDaData(v);
+    if(e){
+      const lab = el.closest('.fld') && el.closest('.fld').querySelector('label');
+      erros.push((lab ? lab.textContent.replace('*','').trim() + ': ' : '') + e);
+    }
+  });
+
+  /* 3) campo de texto que guarda data (o "vence em", "data" digitada) */
+  raiz.querySelectorAll('input[data-mask="data"]').forEach(el=>{
+    const v = el.value;
+    if(!v) return;
+    const e = erroDaData(v);
+    if(e) erros.push(e);
+  });
+
+  return erros.length ? erros : null;
+}
+
+/* instala a trava no botão Salvar de qualquer modal que abre */
+function travarValidacaoDoModal(){
+  const orig = window.modal;
+  if(typeof orig !== 'function' || orig.__comValidador) return;
+  window.modal = function(titulo, corpo, onSave, wide){
+    /* só pega formulário: onSave é a ação do botão Salvar */
+    if(typeof onSave === 'function'){
+      const antes = onSave;
+      onSave = function(){
+        const erros = validarCamposDoModal(document.getElementById('mbox-body'));
+        if(erros){
+          alert('Não foi possível salvar:\n\n' + erros.map(x=>'• ' + x).join('\n'));
+          return;
+        }
+        return antes.apply(this, arguments);
+      };
+    }
+    return orig.call(this, titulo, corpo, onSave, wide);
+  };
+  window.modal.__comValidador = true;
+}
+
+/* ============================================================
+   CLIENTE: o mesmo teste nos pontos que salvam cliente
+   por fora do modal (cadastro rápido e a confirmação da venda)
+   ============================================================ */
+function clienteValidaDoc(doc, avisar){
+  if(!docPreenchido(doc)) return true;
+  const e = erroDoDoc(doc);
+  if(!e) return true;
+  if(avisar) alert(e + '\n\nCorrija o CPF/CNPJ ou deixe o campo em branco.');
+  return false;
 }
 
 </script>
