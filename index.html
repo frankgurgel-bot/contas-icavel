@@ -338,6 +338,8 @@
     #topo-user{font-size:11.5px; max-width:150px; overflow:hidden; text-overflow:ellipsis}
     #topbar .b.sm{padding:6px 9px; font-size:11.5px}
     #topbar .lbl-txt{display:none}
+    #topbar #btn-instalar .inst-txt{display:none}
+    #topbar #btn-instalar::after{content:'Instalar'}
     nav{position:fixed; left:0; top:0; bottom:0; height:100%; width:270px; z-index:40;
         transform:translateX(-102%); transition:transform .2s ease; border-right:1px solid var(--line2);
         box-shadow:20px 0 60px rgba(0,0,0,.5)}
@@ -371,6 +373,17 @@
       cursor:pointer; box-shadow:none}
   .linkbtn:hover{color:var(--txt); background:none; border:none}
 </style>
+
+<meta name="theme-color" content="#0d121d">
+<link rel="manifest" href="/app-icone/manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="/app-icone/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="/app-icone/icon-512.png">
+<link rel="icon" href="/app-icone/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" sizes="180x180" href="/app-icone/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Icavel Contas">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
 </head>
 <body>
 
@@ -427,6 +440,7 @@
       </span>
       <span class="verchip" title="versão em uso">v0.2.3</span>
       <span id="topo-user"></span>
+      <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
       <button class="b sec sm" onclick="sair()" title="Sair">↩ <span class="lbl-txt">Sair</span></button>
     </div>
@@ -4055,6 +4069,8 @@ function renderConciliacao(){
           ${(typeof seloComprovanteConc==='function') ? seloComprovanteConc(x) : ''}
           ${(typeof verDetalheConc==='function')? `
           <button class="b sm sec" onclick="verDetalheConc('${x.tipo}','${x.id}')" title="Consultar os dados e os comprovantes">🔍</button>`:''}
+          ${(isMaster() && x.conc==='conciliado')? `
+          <button class="b sm dang" onclick="retirarConciliacaoItem('${x.tipo}','${x.id}')" title="Retirar a conciliação (master) — a venda volta a aceitar alteração">🔓</button>`:''}
         </td>
       </tr>`;}).join('')}
     </tbody></table>
@@ -4068,6 +4084,7 @@ function renderConciliacao(){
       ${h.map(x=>`<tr><td>${new Date(x.ts).toLocaleString('pt-BR')}</td><td>${esc(x.por)}</td>
         <td>${x.acao==='conciliado'? '<span class="tag t-quitado">Conciliou</span>'
              : x.acao==='conferido'? '<span class="tag t-parcial">Conferiu (antigo)</span>'
+             : x.acao==='pendente'? '<span class="tag t-aberto">Retirou (master)</span>'
              : '<span class="tag t-vencido">Cancelou</span>'}</td>
         <td>${esc(x.tipo==='recebimento'?'Recebimento':'Pagamento')} · ${esc(x.chassi||'')}</td>
         <td class="num">${brl(x.valor)}</td><td>${esc(x.obs||'—')}</td></tr>`).join('')}
@@ -4274,6 +4291,66 @@ function abrirCancelamentoConc(){
   });
 }
 
+
+/* ============================================================
+   TRAVA DA VENDA CONCILIADA (22/12/2026 — pedido do Dr. Frank)
+   ------------------------------------------------------------
+   Depois de conciliado, o sistema NÃO aceita nenhuma alteração na
+   venda — dados, títulos, recebimentos e o bônus/F&I dela — até que
+   o MASTER retire a conciliação. Vale para todos, inclusive para o
+   master: ele primeiro retira, depois altera.
+   ============================================================ */
+/* todos os recebimentos de uma venda: os títulos dela + o bônus/F&I
+   lançado no chassi (que mora em receitasDiversas) */
+function recebimentosDaVendaConc(v){
+  if(!v) return [];
+  const idsTit = (DB.titulos||[]).filter(t=>t.vendaId===v.id).map(t=>t.id);
+  const recs = (DB.recebimentos||[]).filter(r=> idsTit.indexOf(r.tituloId) >= 0);
+  const igual = (typeof chassiIgualSimples === 'function')
+    ? (a,b)=>chassiIgualSimples(a,b)
+    : (a,b)=>String(a||'').toUpperCase() === String(b||'').toUpperCase();
+  const contas = (DB.receitasDiversas||[]).filter(r=> r.chassi &&
+      (r.naturezaReceita === 'bonus' || r.origemBonus) && igual(r.chassi, v.chassi)).map(r=>r.id);
+  const recsBonus = (DB.recebimentosDiversos||[]).filter(p=> contas.indexOf(p.contaId) >= 0);
+  return recs.concat(recsBonus);
+}
+/* a venda está travada? devolve {travada, n, total} */
+function vendaTravadaPorConc(v){
+  const recs = recebimentosDaVendaConc(v);
+  const conc = recs.filter(r=> r.conc === 'conciliado' || r.conc === 'conferido');
+  return {travada: conc.length > 0, n: conc.length, total: recs.length};
+}
+/* chamar ANTES de abrir qualquer alteração da venda. true = pode seguir. */
+function exigirVendaEditavel(v){
+  if(!v) return true;
+  const t = vendaTravadaPorConc(v);
+  if(!t.travada) return true;
+  alert('Esta venda está CONCILIADA (' + t.n + ' recebimento(s) conciliado(s) de ' + t.total + ').\n\n' +
+    'Depois da conciliação o sistema não aceita alteração na venda — dados, títulos, ' +
+    'recebimentos e o bônus/F&I.\n\n' +
+    'Para alterar, o MASTER precisa primeiro RETIRAR a conciliação ' +
+    '(Dossiê da venda → 🔓 Retirar conciliação).');
+  return false;
+}
+/* O MASTER retira a conciliação da venda: os recebimentos voltam para "a conciliar" */
+function retirarConciliacaoDaVenda(vendaId){
+  if(!usuarioEhMaster()) return alert('Só o master pode retirar a conciliação.');
+  const v = (typeof venda === 'function') ? venda(vendaId) : null;
+  if(!v) return alert('Venda não encontrada.');
+  const recs = recebimentosDaVendaConc(v).filter(r=> r.conc === 'conciliado' || r.conc === 'conferido');
+  if(!recs.length) return alert('Esta venda não tem recebimento conciliado.');
+  const total = recs.reduce((s,r)=>s+(+r.valor||0), 0);
+  if(!confirm('Retirar a conciliação desta venda?\n\n' + recs.length + ' recebimento(s) · ' + brl(total) +
+      '\n\nEles voltam para "a conciliar" e a venda volta a aceitar alteração.')) return;
+  recs.forEach(r=>{
+    const tipo = (DB.recebimentos||[]).indexOf(r) >= 0 ? 'recebimento' : 'recebimento';
+    aplicarConciliacao(tipo, r.id, 'pendente', 'Conciliação retirada pelo master para alterar a venda');
+  });
+  save(); renderAll();
+  try{ if(typeof dossie === 'function') dossie(vendaId); }catch(e){}
+  alert('Conciliação retirada. A venda voltou a aceitar alteração.');
+}
+
 /* ---------- ações ---------- */
 function acharRegistroConc(tipo, id){
   const lista = tipo === 'recebimento'
@@ -4300,6 +4377,7 @@ function aplicarConciliacao(tipo, id, status, obs){
   if(tipo === 'pagamento') recalcPagFab(reg.chassi);
   logAcao(status === 'conciliado' ? 'Conciliou movimento'
         : status === 'conferido'  ? 'Conferiu movimento (antigo)'
+        : status === 'pendente'   ? 'Retirou conciliação (master)'
         : 'Cancelou movimento', tipo,
     chassiDoRegistro(tipo, reg) + ' · ' + brl(reg.valor) + (obs? ' · '+obs : ''));
   return true;
@@ -4326,6 +4404,16 @@ function reabrirConc(tipo, id){
   if(!confirm('Reabrir a conciliação deste movimento? Ele volta para "a conciliar" e sai dos saldos até ser confirmado de novo.')) return;
   if(!aplicarConciliacao(tipo, id, 'pendente', 'Conciliação reaberta pelo master')) return;
   save(); renderAll();
+}
+/* o master retira a conciliação de UM movimento */
+function retirarConciliacaoItem(tipo, id){
+  if(!isMaster()) return alert('Só o master pode retirar a conciliação.');
+  const reg = acharRegistroConc(tipo, id); if(!reg) return;
+  if(!confirm('Retirar a conciliação deste movimento de ' + brl(reg.valor) + '?\n\n' +
+      'Ele volta para "a conciliar" e a venda volta a aceitar alteração.')) return;
+  if(!aplicarConciliacao(tipo, id, 'pendente', 'Conciliação retirada pelo master')) return;
+  save(); renderAll();
+  alert('Conciliação retirada.');
 }
 function formRejeitar(tipo, id){
   if(!podeConciliar()) return alert('Você não pode cancelar este movimento.');
@@ -5244,7 +5332,9 @@ function renderVendas(){
         : (s.k==='sem-plano') ? 'Sem plano'
         : s.l;
       return `<tr>
-        <td><b style="cursor:pointer" onclick="dossie('${v.id}')">${esc(v.chassi||'—')}</b></td>
+        <td><b style="cursor:pointer" onclick="dossie('${v.id}')">${esc(v.chassi||'—')}</b>${
+          (typeof vendaTravadaPorConc==='function' && vendaTravadaPorConc(v).travada)
+            ? '<div><span class="tag t-quitado" style="margin-top:2px" title="Venda conciliada — não aceita alteração até o master retirar a conciliação">🔒 conciliada</span></div>' : ''}</td>
         <td><b>${esc(v.veiculo||'—')}</b>
           <div class="hint" style="margin:0" title="${esc(v.vendedor||'')}">${esc(v.cliente||'—')}</div></td>
         <td>${fmt(v.data)}</td>
@@ -5283,6 +5373,8 @@ function renderVendas(){
 function formVenda(id){
   if(!precisaPermissao('vendas', id?'edit':'edit')) return;
   const v = id ? venda(id) || {} : {};
+  /* venda conciliada não aceita alteração até o master retirar a conciliação */
+  if(id && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(id))) return;
   modal(id?'Editar venda':'Nova venda', `<div class="grid">
     <div class="fld"><label>Chassi *</label><input id="m-chassi" value="${esc(v.chassi||'')}" placeholder="9BD..." style="text-transform:uppercase"></div>
     <div class="fld"><label>Veículo</label><input id="m-veiculo" value="${esc(v.veiculo||'')}" placeholder="Fiat Argo Drive 1.3" list="dl-carros">
@@ -5312,6 +5404,7 @@ function formVenda(id){
 function excluirVenda(id){
   if(!precisaPermissao('vendas','del')) return;
   const v = venda(id); if(!v) return;
+  if(typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(v)) return;
   const ts = titulosDaVenda(id), baixas = DB.recebimentos.filter(r=>ts.some(t=>t.id===r.tituloId));
   if(!confirm(`Excluir a venda ${v.chassi}?\n\nIsso apaga ${ts.length} título(s) e ${baixas.length} recebimento(s) vinculados. Ação irreversível.`)) return;
   DB.recebimentos = DB.recebimentos.filter(r=>!ts.some(t=>t.id===r.tituloId));
@@ -5348,6 +5441,12 @@ function dossie(id){
         <div class="s">${q.b.existe?'recebido '+esc(rq.bonus)+' · pagador: '+esc([...new Set(q.b.contas.map(c=>c.pagador||'—'))].join(', ')):'nada a receber à parte'}</div></div>
     </div>
     <div class="hint" style="margin:-6px 0 14px">${esc(seloQuitacao(v))}</div>
+    ${(typeof vendaTravadaPorConc==='function' && vendaTravadaPorConc(v).travada) ? `
+      <div class="hint neg" style="margin:-6px 0 14px;border:1px solid var(--line2);border-radius:8px;padding:8px 10px">
+        🔒 <b>Venda conciliada</b> — ${vendaTravadaPorConc(v).n} recebimento(s) conciliado(s).
+        O sistema não aceita alteração na venda (dados, títulos, recebimentos, bônus/F&I)
+        ${usuarioEhMaster() ? 'até você retirar a conciliação.' : 'até o master retirar a conciliação.'}
+      </div>` : ''}
     <p class="hint" style="margin:0 0 12px">
       <b>${esc(v.chassi||'—')}</b> · ${esc(v.veiculo||'—')} · venda ${fmt(v.data)} · ${esc(v.cliente||'—')}${v.doc?' ('+esc(v.doc)+')':''} · vendedor ${esc(v.vendedor||'—')}${v.nf?' · NF/pedido '+esc(v.nf):''}
       ${v.obs?'<br>Obs.: '+esc(v.obs):''}
@@ -5380,6 +5479,8 @@ function dossie(id){
         ${pode('pagamentos','edit')?`<button class="b sec" onclick="formPagamento('${esc(v.chassi||'')}')">🏭 Pagar à fábrica</button>`:''}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${(typeof vendaTravadaPorConc==='function' && vendaTravadaPorConc(v).travada && usuarioEhMaster())
+          ? `<button class="b" onclick="retirarConciliacaoDaVenda('${id}')" title="Volta os recebimentos para \'a conciliar\' e libera a venda para alteração">🔓 Retirar conciliação</button>` : ''}
         <button class="b sec" onclick="imprimirFicha('${id}')">🖨 Ficha</button>
         ${pode('vendas','edit')?`<button class="b sec" onclick="fechar();formVenda('${id}')" title="Alterar os dados da venda">✏️ Editar venda</button>`:''}
         ${pode('vendas','del')?`<button class="b dang" onclick="excluirVenda('${id}')" title="Excluir a venda e os títulos dela">🗑 Excluir venda</button>`:''}
@@ -5396,6 +5497,7 @@ let PLANO = [];
 function formPlano(vendaId){
   if(!precisaPermissao('titulos','edit')) return;
   const v = venda(vendaId); if(!v) return;
+  if(typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(v)) return;
   const restante = Math.max(0, valorDaVenda(v) - somaTitulos(vendaId));
   PLANO = [];
   modal('Plano de recebimento · '+esc(v.chassi||''), `
@@ -5466,6 +5568,7 @@ function gerarParcelas(vendaId){
 }
 function salvarPlano(vendaId){
   if(!precisaPermissao('titulos','edit')) return;
+  if(typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(vendaId))) return;
   const linhas = PLANO.filter(l=>(+l.valor||0) > 0.005);
   if(!linhas.length) return alert('Adicione ao menos uma linha com valor.');
   linhas.forEach(l=>{
@@ -5527,6 +5630,7 @@ function renderTitulos(){
 function formTitulo(id, vendaIdFixo){
   if(!precisaPermissao('titulos', id?'edit':'edit')) return;
   const t = id ? titulo(id) || {} : {};
+  if(id && t.vendaId && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(t.vendaId))) return;
   const vOpts = DB.vendas.map(v=>`<option value="${v.id}" ${(t.vendaId||vendaIdFixo)===v.id?'selected':''}>${esc(v.chassi)} — ${esc(v.cliente||'sem cliente')}</option>`).join('');
   if(!vOpts) return alert('Cadastre uma venda primeiro.');
   modal(id?'Editar título':'Novo título', `<div class="grid">
@@ -5552,6 +5656,7 @@ function formTitulo(id, vendaIdFixo){
 function excluirTitulo(id){
   if(!precisaPermissao('titulos','del')) return;
   const t = titulo(id); if(!t) return;
+  if(t.vendaId && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(t.vendaId))) return;
   const bs = DB.recebimentos.filter(r=>r.tituloId===id);
   if(!confirm(`Excluir o título “${t.tipoNome}” de ${brl(t.valor)}?${bs.length?'\n\n'+bs.length+' baixa(s) vinculada(s) também serão apagadas.':''}`)) return;
   DB.recebimentos = DB.recebimentos.filter(r=>r.tituloId!==id);
@@ -5563,6 +5668,7 @@ function excluirTitulo(id){
 function formBaixa(tituloId, vendaId){
   if(!precisaPermissao('titulos','edit')) return;
   let t = tituloId ? titulo(tituloId) : null;
+  if(t && t.vendaId && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(t.vendaId))) return;
   if(!t){
     const abertos = DB.titulos.filter(x=>saldoTitulo(x)>0.005 && (!vendaId || x.vendaId===vendaId));
     if(!abertos.length) return alert('Não há títulos em aberto'+(vendaId?' nesta venda':'')+'.');
@@ -5672,6 +5778,7 @@ function formEditarBaixa(id){
   const r = DB.recebimentos.find(x=>x.id===id); if(!r) return;
   if(typeof exigirPermissaoAlteracao==='function' && !exigirPermissaoAlteracao(r)) return;
   const t = titulo(r.tituloId)||{};
+  if(t.vendaId && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(t.vendaId))) return;
   const vd = venda(t.vendaId)||{};
   const acAtual = +r.acrescimo || 0;
 
@@ -5737,6 +5844,8 @@ function excluirBaixa(id, tituloId){
   if(!precisaPermissao('titulos','del')) return;
   const _r = DB.recebimentos.find(x=>x.id===id);
   if(_r && typeof exigirPermissaoAlteracao==='function' && !exigirPermissaoAlteracao(_r)) return;
+  { const _t = _r ? titulo(_r.tituloId) : null;
+    if(_t && _t.vendaId && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(_t.vendaId))) return; }
   const r = DB.recebimentos.find(x=>x.id===id); if(!r) return;
   if(!confirm('Excluir o recebimento de '+brl(r.valor)+' de '+fmt(r.data)+'?')) return;
   DB.recebimentos = DB.recebimentos.filter(x=>x.id!==id);
@@ -10313,6 +10422,8 @@ function lancarBonusFabricante(v, bonus, anterior, vencimento){
 function formBonusVeiculo(chassi, origem){
   if(!precisaPermissao('diversos','edit')) return;
   const v = chassi ? (DB.veiculos||[]).find(x=>x.chassi===chassi) : null;
+  { const vd = v ? (DB.vendas||[]).find(x=> chassiIgualSimples(x.chassi, v.chassi)) : null;
+    if(vd && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(vd)) return; }
   const o = origemDoBonus(origem || (v && v.fabricante === 'GM' ? 'gm' : 'fiat'));
 
   const optsVeic = (DB.veiculos||[]).map(x=>
@@ -10436,9 +10547,21 @@ function bonusPreview(){
     <br>Cobrando de <b>${esc(o.l)}</b> como <b>${esc(o.cat)}</b>.`;
 }
 
+
+/* a conta a receber pertence a uma venda (bônus/F&I do chassi)? então ela
+   segue a mesma trava: venda conciliada não aceita alteração. */
+function exigirReceitaEditavel(r){
+  if(!r || !r.chassi) return true;
+  if(typeof chassiIgualSimples !== 'function' || typeof vendaTravadaPorConc !== 'function') return true;
+  const v = (DB.vendas||[]).find(x=> chassiIgualSimples(x.chassi, r.chassi));
+  if(!v) return true;
+  return (typeof exigirVendaEditavel === 'function') ? exigirVendaEditavel(v) : true;
+}
+
 function formReceitaDiversa(id){
   if(!precisaPermissao('diversos','edit')) return;
   const r = id ? (DB.receitasDiversas||[]).find(x=>x.id===id) : null;
+  if(r && !exigirReceitaEditavel(r)) return;
   const n = r || {data: hoje(), vencimento: somarDias(hoje(), 30), centro:'oficina'};
   modal(id ? 'Alterar conta a receber' : 'Nova conta a receber', `
     <p class="hint" style="margin:0 0 12px">Receitas que <b>não</b> vêm de venda de veículo: serviços, peças, comissões.
@@ -10493,6 +10616,7 @@ function formReceitaDiversa(id){
 function formReceberDiverso(id){
   if(!precisaPermissao('diversos','edit')) return;
   const r = (DB.receitasDiversas||[]).find(x=>x.id===id); if(!r) return;
+  if(!exigirReceitaEditavel(r)) return;
   if(typeof exigirPermissaoAlteracao==='function' && !exigirPermissaoAlteracao(r)) return;
   const rec = recebidoDiverso(r), saldo = saldoReceita(r);
   COMPR_TMP = [];
@@ -10533,6 +10657,7 @@ function formReceberDiverso(id){
 function excluirReceitaDiversa(id){
   if(!precisaPermissao('diversos','del')) return;
   const r = (DB.receitasDiversas||[]).find(x=>x.id===id); if(!r) return;
+  if(!exigirReceitaEditavel(r)) return;
   if(typeof exigirPermissaoAlteracao==='function' && !exigirPermissaoAlteracao(r)) return;
   const rs = (DB.recebimentosDiversos||[]).filter(p=>p.contaId===id);
   if(!confirm('Excluir a conta a receber de '+esc(r.cliente)+' ('+brl(r.valor)+')?'+
@@ -11021,6 +11146,7 @@ function consertarDadoAntigo(qual, chassi, vendaId, extra){
   if(qual === 'gravarValorVenda'){
     const vd = (DB.vendas||[]).find(x=>x.id===vendaId);
     if(!vd) return;
+    if(typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(vd)) return;
     if(!confirm('Gravar o valor da venda?\n\nChassi: '+chassi+'\nValor: '+brl(extra)+'\n\n'+
       'O valor passa a ficar gravado na venda (hoje ele é lido dos títulos).')) return;
     vd.valorVenda = +extra;
@@ -15123,6 +15249,98 @@ function clienteValidaDoc(doc, avisar){
   if(avisar) alert(e + '\n\nCorrija o CPF/CNPJ ou deixe o campo em branco.');
   return false;
 }
+
+/* ============================================================
+   INSTALAR O APP (PWA) — Windows, Mac, Android, iOS
+   ------------------------------------------------------------
+   O sistema já é uma PWA (manifest.webmanifest + ícones).
+   - Android/Windows/Mac (Chrome, Edge): o navegador dispara
+     "beforeinstallprompt" → mostramos o botão "Instalar app",
+     que abre a janela de instalação do próprio navegador.
+   - iPhone/iPad (Safari): não existe convite automático — o
+     botão abre um passo a passo (Compartilhar → Adicionar à Tela
+     de Início).
+   - Já instalado (rodando como app): o botão não aparece.
+   ============================================================ */
+let INSTALL_PROMPT = null;
+
+function ehAppInstalado(){
+  try{
+    if(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+    if(window.navigator.standalone === true) return true;   /* iOS */
+  }catch(e){}
+  return false;
+}
+function ehIOS(){
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function ehAndroid(){ return /Android/i.test(navigator.userAgent || ''); }
+
+window.addEventListener('beforeinstallprompt', (e)=>{
+  e.preventDefault();
+  INSTALL_PROMPT = e;
+  pintarBotaoInstalar();
+});
+window.addEventListener('appinstalled', ()=>{
+  INSTALL_PROMPT = null;
+  pintarBotaoInstalar();
+  try{ logAcao('Instalou o app', 'sistema', 'PWA instalada neste aparelho'); }catch(e){}
+});
+
+/* o botão só existe se houver como instalar daqui */
+function pintarBotaoInstalar(){
+  const b = document.getElementById('btn-instalar');
+  if(!b) return;
+  const pode = ehAppInstalado() ? false : (INSTALL_PROMPT || ehIOS());
+  b.style.display = pode ? '' : 'none';
+}
+
+/* clique: no Chrome/Edge/Android abre a janela do navegador; no iPhone mostra o passo a passo */
+async function instalarApp(){
+  if(ehAppInstalado()) return alert('Este aparelho já está com o app instalado.');
+  if(INSTALL_PROMPT){
+    try{
+      INSTALL_PROMPT.prompt();
+      const r = await INSTALL_PROMPT.userChoice;
+      if(r && r.outcome === 'accepted'){ INSTALL_PROMPT = null; pintarBotaoInstalar(); }
+    }catch(e){ alert('Não foi possível abrir a instalação: ' + e.message); }
+    return;
+  }
+  instrucoesInstalarApp();
+}
+
+function instrucoesInstalarApp(){
+  const ios = ehIOS(), android = ehAndroid();
+  const passo = ios
+    ? `<ol style="margin:6px 0 0 18px; line-height:1.85">
+         <li>Abra este site no <b>Safari</b> (ícone azul da bússola).</li>
+         <li>Toque no botão <b>Compartilhar</b> — o quadrado com a seta para cima, na barra de baixo.</li>
+         <li>Role e toque em <b>Adicionar à Tela de Início</b>.</li>
+         <li>Toque em <b>Adicionar</b>. O ícone <b>IC</b> aparece na tela inicial.</li>
+       </ol>
+       <div class="hint" style="margin:8px 0 0">No iPhone/iPad só o Safari instala. Se você abriu no Chrome do iPhone, copie o endereço e abra no Safari.</div>`
+    : android
+    ? `<ol style="margin:6px 0 0 18px; line-height:1.85">
+         <li>Toque no menu <b>⋮</b> do Chrome (canto superior direito).</li>
+         <li>Toque em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).</li>
+         <li>Confirme em <b>Instalar</b>.</li>
+       </ol>
+       <div class="hint" style="margin:8px 0 0">Se o menu não mostrar a opção, procure em ⋮ → <b>Adicionar à tela inicial</b>.</div>`
+    : `<ol style="margin:6px 0 0 18px; line-height:1.85">
+         <li>No <b>Chrome</b> ou <b>Edge</b>: clique no ícone de instalar (um monitor com a seta, no fim da barra de endereço) ou no menu <b>⋮</b> → <b>Instalar Icavel · Contas a Receber</b>.</li>
+         <li>Confirme em <b>Instalar</b>. O app abre com o ícone <b>IC</b> na área de trabalho / Launchpad e no menu Iniciar.</li>
+       </ol>
+       <div class="hint" style="margin:8px 0 0">No Mac, Safari: menu <b>Arquivo</b> → <b>Adicionar ao Dock</b>.
+       No Windows, Edge: menu <b>…</b> → <b>Aplicativos</b> → <b>Instalar este site como aplicativo</b>.</div>`;
+
+  camadaAcima(`<h2>Instalar o app neste aparelho</h2>
+    <p class="hint" style="margin:0 0 6px">O Contas a Receber vira um app com ícone próprio — abre em janela cheia, sem barra do navegador.</p>
+    ${passo}
+    <div class="mfoot" style="margin-top:14px"><button class="b" onclick="fecharCamadaAcima()">Entendi</button></div>`);
+}
+
+pintarBotaoInstalar();
 
 </script>
 </body>
