@@ -14480,8 +14480,71 @@ function aplicarMascaras(raiz){
 /* observa modais que abrem com campos mascarados */
 function ligarMascarasAutomaticas(){
   aplicarMascaras(document);
-  const mo = new MutationObserver(()=>{ aplicarMascaras(document); });
+  ligarOlhoSenhas(document);
+  const mo = new MutationObserver(()=>{ aplicarMascaras(document); ligarOlhoSenhas(document); });
   mo.observe(document.body, {childList:true, subtree:true});
+}
+
+/* ============================================================
+   OLHO: MOSTRAR / OCULTAR A SENHA (pedido do Dr. Frank, 24/12/2026)
+   ------------------------------------------------------------
+   Todo campo de senha ganha um 👁 ao lado. Vale para a tela de
+   entrada, o primeiro acesso, a criação e a troca de senha — não só
+   para o login. Ao digitar com a senha visível, o olho continua ali,
+   então dá para conferir antes de entrar.
+   ============================================================ */
+function alternarOlhoSenha(id, btn){
+  const el = document.getElementById(id);
+  if(!el) return;
+  const visivel = el.type === 'text';
+  el.type = visivel ? 'password' : 'text';
+  btn.textContent = visivel ? '👁' : '🙈';
+  btn.title = visivel ? 'Mostrar a senha' : 'Ocultar a senha';
+  btn.setAttribute('aria-label', btn.title);
+  try{ el.focus(); const n = el.value.length; el.setSelectionRange(n, n); }catch(e){}
+}
+
+let OLHO_ESTILO = false;
+function estiloOlho(){
+  if(OLHO_ESTILO || document.getElementById('olho-css')) return;
+  const st = document.createElement('style');
+  st.id = 'olho-css';
+  st.textContent = `
+    .olho-wrap{position:relative;display:block}
+    .olho-wrap input{padding-right:38px !important;width:100%;box-sizing:border-box}
+    .olho-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+      width:26px;height:26px;line-height:1;border:0;background:transparent;cursor:pointer;
+      font-size:15px;opacity:.62;padding:0;border-radius:6px}
+    .olho-btn:hover{opacity:1;background:rgba(127,127,127,.16)}
+    .olho-btn:focus-visible{outline:2px solid currentColor;opacity:1}`;
+  document.head.appendChild(st);
+  OLHO_ESTILO = true;
+}
+
+function ligarOlhoSenhas(raiz){
+  try{
+    const alvo = raiz || document;
+    alvo.querySelectorAll('input[type="password"]').forEach(el=>{
+      if(el.dataset.olhoPronto) return;
+      /* precisa de id para o botão achar o campo */
+      if(!el.id) el.id = 'senha-olho-' + Math.random().toString(36).slice(2, 9);
+      el.dataset.olhoPronto = '1';
+      estiloOlho();
+      const wrap = document.createElement('span');
+      wrap.className = 'olho-wrap';
+      el.parentNode.insertBefore(wrap, el);
+      wrap.appendChild(el);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'olho-btn';
+      btn.textContent = '👁';
+      btn.title = 'Mostrar a senha';
+      btn.setAttribute('aria-label', 'Mostrar a senha');
+      btn.setAttribute('tabindex', '-1');
+      btn.onclick = (e)=>{ e.preventDefault(); alternarOlhoSenha(el.id, btn); };
+      wrap.appendChild(btn);
+    });
+  }catch(e){ console.warn('olho', e.message); }
 }
 
 /* ============================================================
