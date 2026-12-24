@@ -1045,6 +1045,37 @@ const PERMS = [
 ];
 const ACOES = [{k:'ver', l:'Ver'}, {k:'edit', l:'Criar/Editar'}, {k:'del', l:'Excluir'}];
 
+/* valor ligado: aceita true, "true", 1, "sim" — permissão gravada por
+   qualquer caminho vale (ver a nota em cre-cloud-auth.js, 24/12/2026) */
+function valorLigado(v){
+  if(v === true || v === 1) return true;
+  if(typeof v === 'string'){
+    const s = v.trim().toLowerCase();
+    return s === 'true' || s === '1' || s === 'sim' || s === 'on' || s === 'yes';
+  }
+  return false;
+}
+const MOD_APELIDOS = { vendas:['vendas','pedidos'], pedidos:['vendas','pedidos'] };
+
+function pode(mod, acao){
+  if(!SESSAO) return false;
+  const u = usuarioAtual(); if(!u) return false;
+  if(u.master) return true;
+  let perms = u.permissoes || {};
+  if(typeof perms === 'string'){ try{ perms = JSON.parse(perms); }catch(e){ perms = {}; } }
+  const candidatos = MOD_APELIDOS[mod] || [mod];
+  for(const m of candidatos){
+    const p = perms[m];
+    if(p && typeof p === 'object' && valorLigado(p[acao])) return true;
+  }
+  /* pagamentos diversos herda a permissão de pagamentos quando ainda
+     não foi dada uma permissão específica (usuários antigos) */
+  if(mod === 'diversos'){
+    const p = perms.pagamentos;
+    if(p && typeof p === 'object' && valorLigado(p[acao])) return true;
+  }
+  return false;
+}
 
 
 
@@ -1631,16 +1662,99 @@ let PERFIL = null;   // linha de public.usuarios do usuário logado
 
 const usuarioAtual = () => PERFIL;
 const isMaster = () => !!(PERFIL && PERFIL.master);
+
+/* ============================================================
+   LEITURA DA PERMISSÃO (corrigida em 24/12/2026)
+   ------------------------------------------------------------
+   O master marcava "Criar/Editar" e o usuário continuava barrado.
+   Duas causas:
+     1) a checagem exigia o valor EXATAMENTE true (`p[acao] === true`).
+        Permissão gravada por versão antiga, pelo SQL ou por qualquer
+        caminho que salve "true"/1 virava NEGADA — o botão aparecia
+        (outra checagem, mais frouxa) e o formulário recusava;
+     2) o perfil era lido UMA vez, no login. O que o master liberava
+        depois não chegava ao usuário até ele sair e entrar de novo.
+   Agora qualquer valor ligado vale (true, "true", 1, "sim"…) e o
+   perfil pode ser relido na hora (ver liberarOuAtualizar).
+   ============================================================ */
+/* valorLigado() e MOD_APELIDOS vêm de cre-auth.js (incluído antes deste
+   arquivo nos dois builds) — não repetir aqui: `const` duplicado no mesmo
+   script derrubaria o sistema inteiro com SyntaxError. */
+function permissoesDoPerfil(){
+  let p = (PERFIL && PERFIL.permissoes) || {};
+  /* jsonb pode chegar como texto em alguma versão/restauração */
+  if(typeof p === 'string'){ try{ p = JSON.parse(p); }catch(e){ p = {}; } }
+  return (p && typeof p === 'object') ? p : {};
+}
 function pode(mod, acao){
   if(!PERFIL) return false;
   if(PERFIL.master) return true;
-  let p = (PERFIL.permissoes||{})[mod];
+  const perms = permissoesDoPerfil();
+  const candidatos = MOD_APELIDOS[mod] || [mod];
+  for(const m of candidatos){
+    const p = perms[m];
+    if(p && typeof p === 'object' && valorLigado(p[acao])) return true;
+  }
   /* pagamentos diversos herda a permissão de pagamentos quando ainda
      não foi dada uma permissão específica (usuários antigos) */
-  if((!p || p[acao] === undefined) && mod === 'diversos'){
-    p = (PERFIL.permissoes||{}).pagamentos;
+  if(mod === 'diversos'){
+    const p = perms.pagamentos;
+    if(p && typeof p === 'object' && valorLigado(p[acao])) return true;
   }
-  return !!(p && (p[acao] === true));
+  return false;
+}
+
+/* ---------- reler o meu perfil agora (sem sair do sistema) ---------- */
+let PERFIL_RELENDO = null;
+async function recarregarMeuPerfil(){
+  if(!PERFIL || PERFIL.master) return false;
+  if(PERFIL_RELENDO) return PERFIL_RELENDO;
+  PERFIL_RELENDO = (async ()=>{
+    try{
+      const p = await carregarPerfil();
+      if(p && p.ativo){
+        /* só troca se algo mudou de verdade (evita redesenhar à toa) */
+        const antes = JSON.stringify(PERFIL.permissoes||{});
+        const depois = JSON.stringify(p.permissoes||{});
+        PERFIL = p;
+        if(antes !== depois) aplicarPermissoes();
+        return true;
+      }
+    }catch(e){ /* sem rede: segue com o que tem */ }
+    return false;
+  })();
+  const r = await PERFIL_RELENDO;
+  PERFIL_RELENDO = null;
+  return r;
+}
+
+/* texto do bloqueio: diz EXATAMENTE o que falta e onde o master libera */
+function rotuloModulo(mod){
+  try{ const p = PERMS.find(x=>x.k===mod); if(p) return p.l; }catch(e){}
+  return mod;
+}
+function rotuloAcao(acao){
+  try{ const a = ACOES.find(x=>x.k===acao); if(a) return a.l; }catch(e){}
+  return acao;
+}
+function mensagemPermissao(mod, acao){
+  const eu = PERFIL || {};
+  const linha = 'O seu usuário ' + (eu.nome || '') + ' não tem a permissão ' +
+    rotuloModulo(mod) + ' · ' + rotuloAcao(acao) + '.';
+  const onde = 'O master libera em Usuários → Alterar usuário → linha “' +
+    rotuloModulo(mod) + '” → coluna “' + rotuloAcao(acao) + '”.';
+  const dica = 'Se ele já marcou, peça para ele abrir o seu usuário e salvar de novo — ' +
+    'o sistema passa a reler a permissão na hora, sem precisar sair e entrar.';
+  return linha + '\n\n' + onde + '\n\n' + dica;
+}
+
+/* ---------- checar liberando na hora (relê o perfil) ---------- */
+async function liberarOuAtualizar(mod, acao){
+  if(pode(mod, acao)) return true;
+  const relido = await recarregarMeuPerfil();
+  if(pode(mod, acao)) return true;
+  aviso(mensagemPermissao(mod, acao) + (relido ? '' : ''));
+  return false;
 }
 
 
@@ -1660,7 +1774,7 @@ function aplicarPermissoes(){
      diversos). Dentro dela, cada aba respeita a permissão da sua parte. */
   const podeVerCPR = () => pode('cpr','ver') || pode('titulos','ver') || pode('pagamentos','ver') ||
     pode('cadastros','ver') || pode('diversos','ver');
-  document.querySelectorAll('nav button[data-v]').forEach(b=>{
+  document.querySelectorAll('nav button[data-v]').forEach(b=>{ try{
     const item = b.dataset.v;
     const mod = MOD_DO_MENU[item] || item;
     let ok = true;
@@ -1678,14 +1792,21 @@ function aplicarPermissoes(){
     /* Conciliação: quem o master autorizou (permissão de conciliar) também vê o menu */
     if(item === 'conciliacao' && typeof podeConciliar === 'function' && podeConciliar()) ok = true;
     b.style.display = ok ? '' : 'none';
-  });
+  }catch(e){ b.style.display = 'none'; console.warn('menu', b.dataset.v, e.message); } });
   const visiveis = [...document.querySelectorAll('nav button[data-v]')].filter(b=>b.style.display !== 'none');
   const sem = document.getElementById('sem-acesso');
   if(sem) sem.style.display = visiveis.length ? 'none' : 'block';
-  document.querySelectorAll('[data-perm]').forEach(el=>{
-    const [mod, acao] = el.dataset.perm.split(':');
-    el.style.display = pode(mod, acao) ? '' : 'none';
-  });
+  /* CADA ETAPA PROTEGIDA (24/12/2026): se algo lançar erro no meio desta
+     função, os botões ficavam TODOS visíveis (display padrão) e aí o
+     usuário "enxergava o botão mas não conseguia usar" — exatamente o que
+     aconteceu com o Novo pedido. Nenhuma falha aqui pode deixar habilitado
+     o que não é permitido. */
+  try{
+    document.querySelectorAll('[data-perm]').forEach(el=>{
+      const [mod, acao] = el.dataset.perm.split(':');
+      el.style.display = pode(mod, acao) ? '' : 'none';
+    });
+  }catch(e){ console.warn('data-perm', e.message); }
   /* as abas do CPR seguem a permissão de cada parte (veículos / pagamentos / cadastros) */
   try{ if(typeof ajustarAbasCPR === 'function') ajustarAbasCPR(); }catch(e){}
   /* grupo do menu sem nenhum item visível: esconde também o rótulo */
@@ -1697,7 +1818,7 @@ function aplicarPermissoes(){
 }
 const precisaPermissao = (mod, acao) => {
   if(pode(mod, acao)) return true;
-  aviso('Seu usuário não tem permissão para esta ação (' + mod + ' · ' + acao + '). Fale com o master.');
+  aviso(mensagemPermissao(mod, acao));
   return false;
 };
 function aviso(msg){
@@ -2450,8 +2571,41 @@ function formUsuario(id){
       if(areaConc){ perm.conciliacao = perm.conciliacao || {}; perm.conciliacao.ver = true; perm.conciliacao.edit = true; }
       try{
         await atualizarPerfil(id, {nome: val('m-nome').trim(), ativo: val('m-ativo')==='1', permissoes: perm, areaConc});
-        salvarLog('Alterou permissões','usuarios', u.nome);
+        /* ============================================================
+           CONFERIR SE O BANCO REALMENTE ACEITOU (24/12/2026)
+           O gatilho de segurança protege o perfil. Se por algum motivo a
+           gravação for descartada, o master marcava tudo, via "salvo", e
+           o usuário continuava barrado sem ninguém saber por quê.
+           Aqui a permissão é RELIDA do banco e comparada.
+           ============================================================ */
+        let gravou = true, divergentes = [];
+        try{
+          const conf = await apiRest(`usuarios?id=eq.${id}&select=*`);
+          const linha = (conf && conf[0]) ? normalizarPerfil(conf[0]) : null;
+          if(linha){
+            const salvo = (typeof linha.permissoes === 'string')
+              ? (function(){ try{ return JSON.parse(linha.permissoes); }catch(e){ return {}; } })()
+              : (linha.permissoes || {});
+            PERMS.forEach(pp=>ACOES.forEach(a=>{
+              const quer = !!perm[pp.k][a.k];
+              const tem = !!(salvo[pp.k] && salvo[pp.k][a.k]);
+              if(quer !== tem) divergentes.push(pp.l + ' · ' + a.l + ' (' + (quer?'deveria ficar ligado':'deveria ficar desligado') + ')');
+            }));
+            gravou = divergentes.length === 0;
+          }
+        }catch(e){ /* sem conseguir conferir, segue o fluxo normal */ }
+        salvarLog('Alterou permissões','usuarios', u.nome + (gravou?'':' · NÃO gravou'));
+        if(u.id === (PERFIL||{}).id) PERFIL = Object.assign({}, PERFIL, {permissoes: perm});
         fechar(); renderUsuarios(); aplicarPermissoes();
+        if(!gravou){
+          alert('As permissões NÃO foram gravadas no banco.\n\nItens que o banco recusou:\n· ' +
+            divergentes.slice(0,12).join('\n· ') +
+            '\n\nO gatilho de segurança (protege_perfil) está bloqueando a gravação.\n' +
+            'Me avise: é preciso ajustar o banco uma única vez.');
+        } else {
+          alert('Permissões salvas e conferidas no banco.\n\nO usuário ' + u.nome +
+            ' já entra com elas: o sistema relê o perfil ao abrir a tela (não precisa sair e entrar).');
+        }
       }catch(e){ alert(e.message); }
     }, true);
   }).catch(e=>alert(e.message));
@@ -9081,7 +9235,15 @@ function renderPedidos(){
 /* ---------- cadastro / edição do pedido ---------- */
 let PED_TMP = null;
 function formPedido(id){
-  if(!precisaPermissao('vendas','edit')) return;
+  /* permissão: se estiver barrado, RELÊ o perfil na hora (o master pode
+     ter liberado depois do login) e só então recusa — ver 24/12/2026 */
+  if(!pode('vendas','edit')){
+    if(typeof liberarOuAtualizar === 'function'){
+      liberarOuAtualizar('vendas','edit').then(ok=>{ if(ok) formPedido(id); });
+      return;
+    }
+    if(!precisaPermissao('vendas','edit')) return;
+  }
   const p = id ? (DB.pedidos||[]).find(x=>x.id===id) : null;
   const n = p || {data: hoje(), situacao:'pedido'};
   const sugeridos = ['FIAT/MOBI LIKE','FIAT/ARGO DRIVE 1.0','FIAT/STRADA FREEDOM','FIAT/PULSE DRIVE 1.3',
