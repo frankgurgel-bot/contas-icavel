@@ -304,6 +304,7 @@
       border-color:#2a6bd4; font-weight:600; box-shadow:0 2px 10px -4px rgba(59,130,246,.9)}
   .ctab{display:none} .ctab.on{display:block}
   .dvtab{display:none} .dvtab.on{display:block}
+  .cprtab{display:none} .cprtab.on{display:block}
 
   .rep-opt{display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; margin-bottom:16px}
   .rep-opt button{background:var(--panel); border:1px solid var(--line); border-radius:var(--r);
@@ -410,10 +411,17 @@
   </div>
 
   <div class="nav-group">
-    <div class="nav-lbl">Financeiro</div>
-    <button data-v="titulos">🧾 Títulos a receber</button>
+    <div class="nav-lbl">CPR · Contas a Pagar e Receber</div>
+    <button data-v="cpr" data-cpr="receber">🧾 Contas a receber</button>
+    <button data-v="cpr" data-cpr="pagar">💸 Contas a pagar</button>
+    <button data-v="cpr" data-cpr="clientes">👥 Cadastro de clientes</button>
+    <button data-v="cpr" data-cpr="relatorios">📈 Relatórios CPR</button>
+  </div>
+
+  <div class="nav-group">
+    <div class="nav-lbl">Veículos · financeiro</div>
+    <button data-v="titulos">🧾 Títulos a receber (veículos)</button>
     <button data-v="pagar">🏭 Pagamento à fábrica</button>
-    <button data-v="diversos">💸 Diversos</button>
     <button data-v="conciliacao">✅ Conciliação</button>
   </div>
 
@@ -676,6 +684,111 @@
     </div>
   </section>
 
+  <section class="view" id="v-cpr">
+    <div class="ctabs">
+      <button data-cpr="receber" class="on">🧾 Contas a receber</button>
+      <button data-cpr="pagar">💸 Contas a pagar</button>
+      <button data-cpr="clientes">👥 Cadastro de clientes</button>
+      <button data-cpr="relatorios">📈 Relatórios</button>
+    </div>
+
+    <!-- ================= A RECEBER ================= -->
+    <div class="cprtab on" id="cpr-receber">
+      <h1>Contas a receber</h1>
+      <p class="sub">Tudo o que a empresa tem a receber numa tela só: <b>venda de veículos</b> (os mesmos títulos do módulo de veículos),
+      e as contas de <b>peças, acessórios e pós-venda (oficina e funilaria)</b> e o <b>bônus / F&amp;I</b>.
+      Nada é lançado duas vezes: a conta de veículo entra aqui lendo o próprio título da venda.</p>
+      <div class="cards" id="cpr-r-kpis"></div>
+      <div class="bar">
+        <button class="b ok" data-perm="diversos:edit" onclick="formReceitaDiversa()">＋ Conta a receber (peças / oficina)</button>
+        <button class="b sec" data-perm="diversos:edit" onclick="formBonusVeiculo()" title="Bônus da fábrica e comissões de F&amp;I (banco, consórcio, seguradora)">💰 Bonificação / F&amp;I</button>
+        <input id="cpr-r-busca" placeholder="Buscar cliente, chassi, tipo, documento…" oninput="renderCPRReceber()" style="flex:1;min-width:170px">
+        <select id="cpr-r-origem" onchange="renderCPRReceber()">
+          <option value="">Todas as origens</option>
+          <option value="veiculo">Veículos (e bônus / F&amp;I)</option>
+          <option value="diversos">Peças / oficina / pós-venda</option>
+        </select>
+        <select id="cpr-r-sit" onchange="renderCPRReceber()">
+          <option value="aberto">Em aberto</option>
+          <option value="vencido">Vencidas</option>
+          <option value="recebido">Recebidas</option>
+          <option value="">Todas</option>
+        </select>
+        <button class="b sec" onclick="exportarCPRReceber()">📤 CSV</button>
+        <button class="b sec" onclick="window.print()">🖨 PDF</button>
+      </div>
+      <div class="hint" id="cpr-r-aviso" style="margin:0 0 10px"></div>
+      <div id="cpr-r-tabela"></div>
+    </div>
+
+    <!-- ================= A PAGAR ================= -->
+    <div class="cprtab" id="cpr-pagar">
+      <h1>Contas a pagar</h1>
+      <p class="sub">Tudo o que a empresa tem a pagar numa tela só: <b>veículos à fábrica</b> (o mesmo saldo do módulo de veículos)
+      e os <b>fornecedores de peças, acessórios e pós-venda (oficina e funilaria)</b> e demais centros de custo.</p>
+      <div class="cards" id="cpr-p-kpis"></div>
+      <div class="bar">
+        <button class="b ok" data-perm="pagamentos:edit" onclick="formDespesaDiversa()">＋ Conta a pagar (peças / oficina)</button>
+        <input id="cpr-p-busca" placeholder="Buscar fornecedor, chassi, tipo, documento…" oninput="renderCPRPagar()" style="flex:1;min-width:170px">
+        <select id="cpr-p-origem" onchange="renderCPRPagar()">
+          <option value="">Todas as origens</option>
+          <option value="fabrica">Fábrica (veículos)</option>
+          <option value="diversos">Fornecedores (peças / oficina)</option>
+        </select>
+        <select id="cpr-p-sit" onchange="renderCPRPagar()">
+          <option value="aberto">Em aberto</option>
+          <option value="vencido">Vencidas</option>
+          <option value="pago">Pagas</option>
+          <option value="">Todas</option>
+        </select>
+        <button class="b sec" onclick="exportarCPRPagar()">📤 CSV</button>
+        <button class="b sec" onclick="window.print()">🖨 PDF</button>
+      </div>
+      <div class="hint" id="cpr-p-aviso" style="margin:0 0 10px"></div>
+      <div id="cpr-p-tabela"></div>
+    </div>
+
+    <!-- ================= CADASTRO DE CLIENTES ================= -->
+    <div class="cprtab" id="cpr-clientes">
+      <h1>Cadastro de clientes</h1>
+      <p class="sub">Um <b>único cadastro</b> para todo o sistema: vale para a venda de veículos e para as contas a receber de
+      peças, acessórios e pós-venda. Incluir e alterar: quem tem permissão de Cadastros. <b>Excluir: somente o master.</b></p>
+      <div class="bar">
+        <button class="b ok" data-perm="cadastros:edit" onclick="formCliente()">＋ Novo cliente</button>
+        <input id="cpr-cli-busca" placeholder="Buscar nome, CPF/CNPJ, telefone, e-mail…" oninput="renderCPRClientes()" style="flex:1;min-width:200px">
+      </div>
+      <div id="cpr-tbl-clientes"></div>
+
+      <h1 style="font-size:16px;margin:26px 0 6px">Fornecedores</h1>
+      <p class="sub">Também um cadastro único: o fornecedor criado aqui é o mesmo que aparece nos lançamentos de contas a pagar.</p>
+      <div class="bar">
+        <button class="b ok" data-perm="cadastros:edit" onclick="formFornecedor()">＋ Novo fornecedor</button>
+        <input id="cpr-forn-busca" placeholder="Buscar fornecedor, CNPJ, segmento…" oninput="renderCPRFornecedores()" style="flex:1;min-width:200px">
+      </div>
+      <div id="cpr-tbl-fornecedores"></div>
+    </div>
+
+    <!-- ================= RELATÓRIOS ================= -->
+    <div class="cprtab" id="cpr-relatorios">
+      <h1>Relatórios de contas a pagar e receber</h1>
+      <p class="sub">Os relatórios juntam <b>veículos</b> e <b>peças / pós-venda</b> para dar a visão gerencial completa.
+      Quem pode consultar já pode imprimir em PDF e exportar em CSV.</p>
+      <div class="bar">
+        <label class="hint" style="margin:0">De</label><input id="cpr-rep-ini" type="date" onchange="cprPeriodoPadrao()">
+        <label class="hint" style="margin:0">até</label><input id="cpr-rep-fim" type="date" onchange="cprPeriodoPadrao()">
+        <button class="b sec" onclick="cprPeriodoPadrao()">Mês atual</button>
+        <span id="cpr-rep-hint" class="hint" style="margin:0"></span>
+      </div>
+      <div class="rep-opt" id="cpr-rel-opts">
+        <button onclick="cprRelGerencial()"><b>1 · Relatório gerencial (veículos + peças)</b><span>Entradas, saídas e resultado do período, por natureza, e a posição em aberto</span></button>
+        <button onclick="cprRelReceber()"><b>2 · A receber por origem</b><span>Veículos, peças, oficina, bônus/F&amp;I — em aberto e vencido</span></button>
+        <button onclick="cprRelPagar()"><b>3 · A pagar por origem</b><span>Fábrica e fornecedores de peças / oficina — em aberto e vencido</span></button>
+        <button onclick="cprRelCliente()"><b>4 · Posição por cliente</b><span>Quanto cada cliente deve, de veículo e de peças / pós-venda</span></button>
+      </div>
+      <div id="cpr-rep-out"><div class="empty">Escolha um relatório acima.</div></div>
+    </div>
+  </section>
+
   <section class="view" id="v-conciliacao">
     <h1>Conciliação de movimentações</h1>
     <p class="sub">Todo recebimento e todo pagamento lançado pelo financeiro entra aqui como <b>a conciliar</b>. Só o <b>master</b> ou quem ele autorizar concilia. O usuário seleciona os movimentos e usa um dos dois botões: <b>Conciliar</b> — que abre a conferência obrigatória, item por item, com o comprovante, e só confirma quando todos estiverem conferidos — ou <b>Cancelar</b>. Cada decisão fica registrada com data, hora e autor.</p>
@@ -727,6 +840,10 @@
       <button onclick="relPagamentosEfetivados()"><b>14 · Pagamentos efetivados</b><span>Tudo que saiu do caixa no período, por tipo de pagamento</span></button>
       <button onclick="relRecebimentosEfetivados()"><b>15 · Recebimentos efetivados</b><span>Tudo que entrou no caixa no período, por tipo de recebimento</span></button>
       <button onclick="relResultadoVendas()"><b>16 · Resultado por venda</b><span>Resultado de cada carro após finalizar todos os recebimentos, com bônus e F&amp;I</span></button>
+      <button onclick="irParaCPRRelatorio('gerencial')"><b>17 · Gerencial CPR (veículos + peças)</b><span>Entradas, saídas, resultado e posição de contas a pagar e receber — visão gerencial completa</span></button>
+      <button onclick="irParaCPRRelatorio('receber')"><b>18 · CPR · A receber por origem</b><span>Veículos, peças, oficina e bônus/F&amp;I — em aberto e vencido</span></button>
+      <button onclick="irParaCPRRelatorio('pagar')"><b>19 · CPR · A pagar por origem</b><span>Fábrica e fornecedores de peças / oficina — em aberto e vencido</span></button>
+      <button onclick="irParaCPRRelatorio('cliente')"><b>20 · CPR · Posição por cliente</b><span>Quanto cada cliente deve, de veículo e de peças / pós-venda</span></button>
     </div>
     <div id="rep-out"><div class="empty">Escolha um relatório acima.</div></div>
   </section>
@@ -920,6 +1037,7 @@ const PERMS = [
   {k:'titulos',    l:'Títulos a receber',       d:'Criar títulos, lançar recebimentos, editar e excluir'},
   {k:'pagamentos', l:'Pagamento à fábrica',     d:'Custo do veículo, condição, juros e pagamentos ao fornecedor'},
   {k:'diversos',   l:'Pagamentos diversos',     d:'Despesas por centro de custo: oficina, funilaria, peças, novos, usados e F&I'},
+  {k:'cpr',        l:'CPR · Contas a pagar e receber', d:'Tela única de contas a receber e a pagar (veículos + peças / pós-venda) e os relatórios gerenciais'},
   {k:'conciliacao',l:'Conciliação',             d:'Autorizar a conciliar: conferir os comprovantes e confirmar (só o master ou quem ele autorizar)'},
   {k:'relatorios', l:'Relatórios',              d:'Carteira, tipo de recebimento, extrato, aging, cliente'},
   {k:'cadastros',  l:'Cadastros',               d:'Tipos de recebimento, pagadores, clientes, vendedores'},
@@ -1533,16 +1651,30 @@ function aplicarPermissoes(){
      'pagamentos', 'pedidos' e 'diversos' também usam 'pagamentos'/'vendas'). */
   const MOD_DO_MENU = {
     dash:'dash', estoque:'estoque', pedidos:'vendas', fases:'fases', vendas:'vendas',
-    titulos:'titulos', pagar:'pagamentos', diversos:'diversos',
+    titulos:'titulos', pagar:'pagamentos', cpr:'cpr',
     conciliacao:'conciliacao', relatorios:'relatorios', cadastros:'cadastros',
     dados:'dados'
   };
+  /* CPR é a tela única de contas a pagar e receber: o menu aparece para quem
+     pode VER qualquer uma das partes (títulos, pagamentos, cadastros ou
+     diversos). Dentro dela, cada aba respeita a permissão da sua parte. */
+  const podeVerCPR = () => pode('cpr','ver') || pode('titulos','ver') || pode('pagamentos','ver') ||
+    pode('cadastros','ver') || pode('diversos','ver');
   document.querySelectorAll('nav button[data-v]').forEach(b=>{
     const item = b.dataset.v;
     const mod = MOD_DO_MENU[item] || item;
     let ok = true;
     if(item === 'usuarios') ok = isMaster();
+    else if(item === 'cpr') ok = podeVerCPR();
     else if(PERMS.some(p=>p.k===mod)) ok = pode(mod,'ver');
+    /* cada aba do CPR só aparece se o usuário pode ver aquela parte */
+    if(item === 'cpr'){
+      const aba = b.dataset.cpr;
+      if(aba === 'receber' && !pode('titulos','ver')) ok = false;
+      if(aba === 'pagar' && !pode('pagamentos','ver')) ok = false;
+      if(aba === 'clientes' && !pode('cadastros','ver')) ok = false;
+      if(aba === 'relatorios' && !(pode('titulos','ver') || pode('pagamentos','ver'))) ok = false;
+    }
     /* Conciliação: quem o master autorizou (permissão de conciliar) também vê o menu */
     if(item === 'conciliacao' && typeof podeConciliar === 'function' && podeConciliar()) ok = true;
     b.style.display = ok ? '' : 'none';
@@ -1553,6 +1685,14 @@ function aplicarPermissoes(){
   document.querySelectorAll('[data-perm]').forEach(el=>{
     const [mod, acao] = el.dataset.perm.split(':');
     el.style.display = pode(mod, acao) ? '' : 'none';
+  });
+  /* as abas do CPR seguem a permissão de cada parte (veículos / pagamentos / cadastros) */
+  try{ if(typeof ajustarAbasCPR === 'function') ajustarAbasCPR(); }catch(e){}
+  /* grupo do menu sem nenhum item visível: esconde também o rótulo */
+  document.querySelectorAll('nav .nav-group').forEach(g=>{
+    const itens = [...g.querySelectorAll('button[data-v]')];
+    const lbl = g.querySelector('.nav-lbl');
+    if(lbl) lbl.style.display = itens.some(b=>b.style.display !== 'none') ? '' : 'none';
   });
 }
 const precisaPermissao = (mod, acao) => {
@@ -5073,6 +5213,10 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   b.classList.add('on'); document.getElementById('v-'+b.dataset.v).classList.add('on');
   const t = document.getElementById('nav-titulo');
   if(t) t.textContent = b.textContent.trim();
+  /* CPR tem 4 itens de menu apontando para a mesma tela: abre a aba do item */
+  if(b.dataset.v === 'cpr' && typeof abrirAbaCPR === 'function'){
+    try{ abrirAbaCPR(b.dataset.cpr || 'receber'); }catch(e){ console.warn(e.message); }
+  }
   /* telas que montam o próprio conteúdo ao abrir */
   if(b.dataset.v === 'cadastros'){
     if(typeof renderVisaoCadastros==='function') renderVisaoCadastros();
@@ -5921,36 +6065,7 @@ function excluirPagador(id){
   if(!confirm('Excluir o pagador “'+p.nome+'”?')) return;
   DB.pagadores = DB.pagadores.filter(x=>x.id!==id); save(); renderAll(); renderAbaCadastroAtiva();
 }
-function renderClientes(){
-  const el = document.getElementById('tbl-clientes');
-  el.innerHTML = DB.clientes.length ? `<table class="tbl"><thead><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Telefone</th><th class="num">Compras</th><th class="num">Em aberto</th><th></th></tr></thead><tbody>
-    ${DB.clientes.map((c,i)=>{ const vs = DB.vendas.filter(v=>v.cliente===c.nome);
-      return `<tr><td><b>${esc(c.nome)}</b></td><td>${esc(c.doc||'—')}</td><td>${esc(c.tel||'—')}</td>
-      <td class="num">${vs.length}</td><td class="num">${brl(vs.reduce((s,v)=>s+saldoVenda(v.id),0))}</td>
-      <td>${pode('cadastros','edit')?`<button class="b sm sec" onclick="formCliente(${i})">✏️</button>`:''}
-      ${pode('cadastros','del')?`<button class="b sm dang" onclick="excluirCliente(${i})">🗑</button>`:''}</td></tr>`;}).join('')}</tbody></table>`
-    : '<div class="empty">Nenhum cliente cadastrado. Os nomes digitados nas vendas aparecem na hora de digitar.</div>';
-}
-function formCliente(i){
-  if(!precisaPermissao('cadastros', (i!=null&&i>=0)?'edit':'edit')) return;
-  const c = (i!=null && i>=0) ? DB.clientes[i]||{} : {};
-  modal(i!=null&&i>=0?'Editar cliente':'Novo cliente', `<div class="grid">
-    <div class="fld full"><label>Nome *</label><input id="m-nome" value="${esc(c.nome||'')}"></div>
-    <div class="fld"><label>CPF/CNPJ</label><input id="m-doc" value="${esc(c.doc||'')}" data-mask="doc"></div>
-    <div class="fld"><label>Telefone</label><input id="m-tel" value="${esc(c.tel||'')}" data-mask="telefone"></div>
-  </div>`, ()=>{
-    const nome = val('m-nome').trim(); if(!nome) return alert('Informe o nome.');
-    if(typeof clienteValidaDoc === 'function' && !clienteValidaDoc(val('m-doc'), true)) return;
-    if(i!=null && i>=0) Object.assign(DB.clientes[i], {nome, doc:val('m-doc'), tel:val('m-tel')});
-    else DB.clientes.push({id:uid(), nome, doc:val('m-doc'), tel:val('m-tel')});
-    save(); fechar(); renderAll(); renderAbaCadastroAtiva(); renderAbaCadastroAtiva();
-  });
-}
-function excluirCliente(i){
-  if(!precisaPermissao('cadastros','del')) return;
-  if(!confirm('Excluir o cliente “'+DB.clientes[i].nome+'”?')) return;
-  DB.clientes.splice(i,1); save(); renderAll(); renderAbaCadastroAtiva();
-}
+/* cadastro de cliente: cre-cpr.js (único do sistema) */
 function renderVendedores(){
   const el = document.getElementById('tbl-vendedores');
   el.innerHTML = DB.vendedores.length ? `<table class="tbl"><thead><tr><th>Vendedor</th><th class="num">Vendas</th><th class="num">Valor vendido</th><th class="num">Em aberto</th><th></th></tr></thead><tbody>
@@ -6527,6 +6642,7 @@ function renderAll(){
   if(typeof renderFasesVD==='function') renderFasesVD();
   if(typeof renderVisaoCadastros==='function') renderVisaoCadastros();
   if(typeof renderTodosItens==='function') renderTodosItens();
+  if(typeof renderCPR==='function') renderCPR();
   if(typeof renderConciliacao==='function'){ renderConciliacao(); atualizarBadgeConc(); }
   if(typeof renderUsuarios==='function') renderUsuarios();
   renderPeriodoHint();
@@ -7477,46 +7593,7 @@ function exportarEstoque(){
   a.href = URL.createObjectURL(blob); a.download = 'estoque-'+hoje()+'.csv'; a.click();
 }
 
-/* ============================================================
-   CLIENTE COM FOTOS (sobrescreve o cadastro simples)
-   ============================================================ */
-function renderClientes(){
-  const el = document.getElementById('tbl-clientes'); if(!el) return;
-  el.innerHTML = DB.clientes.length ? `<table class="tbl"><thead><tr><th>Cliente</th><th>CPF/CNPJ</th><th>Telefone</th><th>Fotos</th><th class="num">Compras</th><th class="num">Em aberto</th><th></th></tr></thead><tbody>
-    ${DB.clientes.map((c,i)=>{
-      const vs = DB.vendas.filter(v=>v.cliente===c.nome);
-      return `<tr><td><b>${esc(c.nome)}</b></td><td>${esc(c.doc||'—')}</td><td>${esc(c.tel||'—')}</td>
-      <td>${galeriaMini(c.fotos)}</td>
-      <td class="num">${vs.length}</td><td class="num">${brl(vs.reduce((s,v)=>s+saldoVenda(v.id),0))}</td>
-      <td style="white-space:nowrap">${pode('cadastros','edit')?`<button class="b sm sec" onclick="formCliente(${i})">✏️</button>`:''}
-      ${pode('cadastros','del')?`<button class="b sm dang" onclick="excluirCliente(${i})">🗑</button>`:''}</td></tr>`;
-    }).join('')}</tbody></table>`
-    : '<div class="empty">Nenhum cliente cadastrado. Os nomes digitados nas vendas aparecem na hora de digitar.</div>';
-}
-function formCliente(i){
-  if(!precisaPermissao('cadastros','edit')) return;
-  const c = (i!=null && i>=0) ? DB.clientes[i]||{} : {};
-  FOTOS_TMP = (c.fotos||[]).slice();
-  modal(i!=null&&i>=0?'Editar cliente':'Novo cliente', `<div class="grid">
-    <div class="fld full"><label>Nome *</label><input id="m-nome" value="${esc(c.nome||'')}"></div>
-    <div class="fld"><label>CPF/CNPJ</label><input id="m-doc" value="${esc(c.doc||'')}" data-mask="doc"></div>
-    <div class="fld"><label>Telefone</label><input id="m-tel" value="${esc(c.tel||'')}" data-mask="telefone"></div>
-    <div class="fld full"><label>E-mail</label><input id="m-mail" type="email" value="${esc(c.mail||'')}"></div>
-    <div class="fld full"><label>Endereço</label><input id="m-end" value="${esc(c.end||'')}"></div>
-    ${fotosEditorHTML()}
-  </div>`, async ()=>{
-    const nome = val('m-nome').trim(); if(!nome) return alert('Informe o nome.');
-    const dados = {nome, doc:val('m-doc').trim(), tel:val('m-tel').trim(), mail:val('m-mail').trim(),
-      end:val('m-end').trim(),
-      fotos: (typeof anexosParaSalvar==='function')
-        ? await anexosParaSalvar('clientes', (i!=null && i>=0 ? (DB.clientes[i].id||uid()) : uid()), FOTOS_TMP)
-        : FOTOS_TMP.slice()};
-    if(i!=null && i>=0) Object.assign(DB.clientes[i], dados);
-    else DB.clientes.push(Object.assign({id:uid()}, dados));
-    save(); fechar(); renderAll();
-  }, true);
-  setTimeout(pintarFotos, 0);
-}
+/* cadastro de cliente: ver cre-cpr.js (cadastro ÚNICO do sistema) */
 
 /* ============================================================
    DASHBOARD DEFINITIVO
@@ -12449,11 +12526,10 @@ const SEG_FORNECEDORES = [
   'Seguros','Marketing','Fretes / Logística','Manutenção','Outros'
 ];
 
-function renderFornecedores(){
-  const el = document.getElementById('tbl-fornecedores'); if(!el) return;
+/* tabela de fornecedores — a MESMA nos dois lugares (Cadastros e CPR) */
+function fornecedoresTabelaHTML(buscaTxt){
   DB.fornecedores = DB.fornecedores || [];
-
-  const busca = (val('f-busca-fo')||'').toLowerCase();
+  const busca = String(buscaTxt||'').toLowerCase();
   let lista = DB.fornecedores.slice();
   if(busca) lista = lista.filter(f=>[f.nome, f.doc, f.segmento, f.email].join(' ').toLowerCase().includes(busca));
   lista.sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||'')));
@@ -12461,13 +12537,12 @@ function renderFornecedores(){
   const usa = f => (DB.despesasDiversas||[]).filter(d=>String(d.fornecedor||'').toLowerCase()===String(f.nome||'').toLowerCase());
 
   if(!lista.length){
-    el.innerHTML = `<div class="empty">${DB.fornecedores.length
+    return `<div class="empty">${DB.fornecedores.length
       ? 'Nenhum fornecedor com essa busca.'
       : 'Nenhum fornecedor cadastrado. Use “＋ Novo fornecedor” — eles aparecem nos lançamentos de contas a pagar.'}</div>`;
-    return;
   }
 
-  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+  return `<div class="tblwrap"><table class="tbl"><thead><tr>
       <th>Fornecedor</th><th>CNPJ / CPF</th><th>Segmento</th><th>Contato</th>
       <th class="num">Contas</th><th class="num">Em aberto</th><th></th></tr></thead><tbody>
     ${lista.map(f=>{
@@ -12485,7 +12560,16 @@ function renderFornecedores(){
           ${pode('cadastros','del')?`<button class="b sm dang" onclick="excluirFornecedor('${f.id}')" title="Excluir">🗑</button>`:''}
         </td></tr>`;}).join('')}
     </tbody></table></div>
-    <div class="hint">${lista.length} fornecedor(es).</div>`;
+    <div class="hint">${lista.length} fornecedor(es). O mesmo cadastro vale para todos os lançamentos de contas a pagar.</div>`;
+}
+function renderFornecedores(){
+  const el = document.getElementById('tbl-fornecedores'); if(!el) return;
+  el.innerHTML = fornecedoresTabelaHTML(val('f-busca-fo'));
+}
+/* a aba de fornecedores do CPR usa o mesmo cadastro */
+function renderCPRFornecedores(){
+  const el = document.getElementById('cpr-tbl-fornecedores'); if(!el) return;
+  el.innerHTML = fornecedoresTabelaHTML(val('cpr-forn-busca'));
 }
 
 function formFornecedor(id, aposSalvar){
@@ -12584,15 +12668,55 @@ function fecharCamadaAcima(){
   if(el) el.remove();
 }
 
+
+/* fornecedor novo SEM fechar o formulário que está atrás (camada acima,
+   como o cliente). Antes usava o modal de fornecedor, e ao salvar a conta
+   a pagar que estava sendo digitada era perdida. */
+function cadastroRapidoFornecedor(campoId, devolver){
+  DB.fornecedores = DB.fornecedores || [];
+  camadaAcima(`
+    <h2>Novo fornecedor</h2>
+    <div class="grid">
+      <div class="fld full"><label>Nome / razão social *</label><input id="m-nome" placeholder="ex.: Auto Peças Campina Ltda"></div>
+      <div class="fld"><label>CNPJ / CPF</label><input id="m-doc" data-mask="doc"></div>
+      <div class="fld"><label>Segmento</label>
+        <select id="m-seg">${SEG_FORNECEDORES.map(x=>`<option>${x}</option>`).join('')}</select></div>
+      <div class="fld"><label>Telefone</label><input id="m-tel" data-mask="telefone"></div>
+      <div class="fld"><label>E-mail</label><input id="m-email"></div>
+    </div>
+    <div class="mfoot">
+      <button class="b sec" onclick="fecharCamadaAcima()">Cancelar</button>
+      <button class="b" id="m-ok-forn">Salvar fornecedor</button>
+    </div>`);
+  document.getElementById('m-ok-forn').onclick = ()=>{
+    const nome = (val('m-nome')||'').trim();
+    if(!nome) return alert('Informe o nome do fornecedor.');
+    const mesmo = DB.fornecedores.find(x=>String(x.nome||'').trim().toLowerCase()===nome.toLowerCase());
+    if(mesmo){
+      if(!confirm('Já existe fornecedor com este nome: '+mesmo.nome+'.\n\nUsar o cadastro existente?')) return;
+      fecharCamadaAcima();
+      devolver(mesmo);
+      return;
+    }
+    const novo = {id:uid(), nome, doc:(val('m-doc')||'').trim(), segmento:val('m-seg'),
+      tel:(val('m-tel')||'').trim(), email:(val('m-email')||'').trim()};
+    DB.fornecedores.push(novo);
+    save(); logAcao('Criou fornecedor','cadastros', nome);
+    fecharCamadaAcima();
+    try{ renderFornecedores(); }catch(e){}
+    try{ if(typeof renderCPRFornecedores==='function') renderCPRFornecedores(); }catch(e){}
+    devolver(novo);
+    alert('Fornecedor cadastrado: ' + nome);
+  };
+}
+
 function cadastroRapido(tipo, campoId, aoSalvar){
   const devolver = c => {
     if(typeof aoSalvar === 'function'){ try{ aoSalvar(c); }catch(e){} }
     const el = document.getElementById(campoId);
     if(el && c){ el.value = c.nome || ''; }
   };
-  if(tipo === 'fornecedor'){
-    if(typeof formFornecedor === 'function') return formFornecedor(null, nome => devolver({nome}));
-  }
+  if(tipo === 'fornecedor') return cadastroRapidoFornecedor(campoId, devolver);
   /* cliente */
   DB.clientes = DB.clientes || [];
   camadaAcima(`
@@ -15249,6 +15373,689 @@ function clienteValidaDoc(doc, avisar){
   if(avisar) alert(e + '\n\nCorrija o CPF/CNPJ ou deixe o campo em branco.');
   return false;
 }
+
+/* ============================================================
+   CPR — CONTAS A PAGAR E RECEBER  (23/12/2026 — pedido Dr. Frank)
+   ------------------------------------------------------------
+   A parte que NÃO é venda de veículo: peças, acessórios e
+   pós-venda (oficina / funilaria), além do bônus e F&I.
+
+   REGRA DE OURO: aqui NÃO se cria uma cópia do que é de veículo.
+   Esta tela LÊ as MESMAS listas que as telas de veículos usam:
+     • a receber de veículo  -> DB.titulos  (o mesmo título de sempre)
+     • a receber bônus/F&I   -> DB.receitasDiversas (natureza bônus)
+     • a receber peças/ofic  -> DB.receitasDiversas
+     • a pagar à fábrica     -> DB.veiculos (custo − pago), o mesmo saldo
+     • a pagar fornecedores  -> DB.despesasDiversas
+   Editar pela CPR edita o MESMO registro. Nada é duplicado.
+   ============================================================ */
+
+/* ---------- de quem é a conta a receber ---------- */
+function cprReceitaEhVeiculo(r){
+  return !!(r && (r.naturezaReceita === 'bonus' || r.origemBonus || r.chassi));
+}
+
+/* ---------- leitura unificada: o que há a receber ---------- */
+function cprReceberLinhas(){
+  const out = [];
+  (DB.titulos||[]).forEach(t=>{
+    const v = (DB.vendas||[]).find(x=>x.id===t.vendaId) || {};
+    out.push({
+      chave:'t:'+t.id, id:t.id, tipoReg:'titulo', ref:t,
+      origem:'veiculo', origemL:'Veículo',
+      nome:(v.cliente || t.pagador || '—'), chassi:v.chassi || '',
+      tipo:(t.tipoNome || t.formaNome || '—'), centro:'novos',
+      data:(t.emissao || v.data || ''), venc:(t.vencimento || ''), doc:(t.documento || ''),
+      valor:(+t.valor||0), recebido:recebidoTitulo(t.id), saldo:saldoTitulo(t),
+      sit:statusTitulo(t)
+    });
+  });
+  (DB.receitasDiversas||[]).forEach(r=>{
+    const veic = cprReceitaEhVeiculo(r);
+    out.push({
+      chave:'r:'+r.id, id:r.id, tipoReg:'receita', ref:r,
+      origem: veic ? 'veiculo' : 'diversos',
+      origemL: veic ? (r.origemBonus ? 'Bônus / F&I' : 'Veículo · bônus') : 'Peças / oficina',
+      nome:(r.cliente || r.pagador || '—'), chassi:(r.chassi || ''),
+      tipo:(r.categoria || '—'), centro:(r.centro || 'oficina'),
+      data:(r.competencia || r.data || ''), venc:(r.vencimento || ''), doc:(r.documento || ''),
+      valor:(+r.valor||0), recebido:recebidoDiverso(r), saldo:saldoReceita(r),
+      sit:statusReceita(r)
+    });
+  });
+  return out;
+}
+
+/* ---------- leitura unificada: o que há a pagar ---------- */
+function cprPagarLinhas(){
+  const out = [];
+  (DB.despesasDiversas||[]).forEach(r=>{
+    out.push({
+      chave:'d:'+r.id, id:r.id, tipoReg:'despesa', ref:r,
+      origem:'diversos', origemL:'Fornecedor',
+      nome:(r.fornecedor || '—'), chassi:'',
+      tipo:(r.categoria || '—'), centro:(r.centro || 'adm'),
+      data:(r.competencia || r.data || ''), venc:(r.vencimento || ''), doc:(r.documento || ''),
+      valor:(+r.valor||0), pago:pagoDiverso(r), saldo:saldoDiverso(r),
+      sit:statusDiverso(r)
+    });
+  });
+  (DB.veiculos||[]).forEach(v=>{
+    const total = totalFabrica(v);
+    if(total <= 0.005) return;
+    out.push({
+      chave:'f:'+v.chassi, id:v.chassi, tipoReg:'fabrica', ref:v,
+      origem:'fabrica', origemL:'Fábrica (veículo)',
+      nome:'Fábrica · ' + (veicRotulo(v) || v.chassi), chassi:v.chassi,
+      tipo:'Veículo (custo + juros)', centro:'novos',
+      data:(v.dataFaturamento || v.dataCompra || ''),
+      venc:(vencFabrica(v) || vencSugerido(v) || ''), doc:(v.nf || v.notaFiscal || ''),
+      valor:total, pago:pagoFabricaFabricaConta(v.chassi), saldo:saldoFabrica(v),
+      sit:statusPagamento(v)
+    });
+  });
+  return out;
+}
+
+/* ============================================================
+   NATUREZA DA CONTA — é o que junta veículo + peças no relatório
+   ============================================================ */
+function cprNaturezaReceita(l){
+  if(l.tipoReg === 'titulo') return 'Venda de veículos';
+  const r = l.ref || {};
+  if(cprReceitaEhVeiculo(r)) return 'Bônus / F&I (veículo)';
+  const c = r.centro || '';
+  if(c === 'pecas')     return 'Peças e acessórios';
+  if(c === 'oficina')   return 'Oficina (pós-venda)';
+  if(c === 'funilaria') return 'Funilaria';
+  if(c === 'fi')        return 'F&I (comissões)';
+  if(c === 'novos' || c === 'usados') return 'Veículos (outros)';
+  return 'Outros';
+}
+function cprNaturezaDespesa(l){
+  if(l.tipoReg === 'fabrica') return 'Fábrica (veículos)';
+  const r = l.ref || {};
+  const c = r.centro || '';
+  if(c === 'pecas')     return 'Peças e acessórios';
+  if(c === 'oficina')   return 'Oficina (pós-venda)';
+  if(c === 'funilaria') return 'Funilaria';
+  if(c === 'novos' || c === 'usados') return 'Veículos';
+  if(c === 'fi')        return 'F&I';
+  if(c === 'adm')       return 'Administrativo';
+  return 'Outros';
+}
+/* grupo do relatório gerencial: veículos/fábrica/bônus x peças-pós-venda.
+   Comparação SEM diferenciar maiúscula — "Venda de veículos" tem o "v" minúsculo. */
+const CPR_GRUPO_VEIC = n => /ve[íi]culo|f[áa]brica|b[ôo]nus|\bF&I\b/i.test(String(n||''));
+
+/* ============================================================
+   TELA — CONTAS A RECEBER
+   ============================================================ */
+function renderCPRReceber(){
+  const el = document.getElementById('cpr-r-tabela'); if(!el) return;
+  const linhas = cprReceberLinhas();
+  const busca = (val('cpr-r-busca')||'').toLowerCase();
+  const org = val('cpr-r-origem') || '';
+  const st = val('cpr-r-sit') || 'aberto';
+
+  let lista = linhas.slice();
+  if(org) lista = lista.filter(l=>l.origem === org);
+  if(st === 'aberto') lista = lista.filter(l=>l.saldo > 0.005);
+  else if(st === 'vencido') lista = lista.filter(l=>l.saldo > 0.005 && l.sit.k === 'vencido');
+  else if(st === 'recebido') lista = lista.filter(l=>l.saldo <= 0.005);
+  if(busca) lista = lista.filter(l=>[l.nome, l.chassi, l.tipo, l.doc, l.origemL].join(' ').toLowerCase().includes(busca));
+  lista.sort((a,b)=>(a.venc||'').localeCompare(b.venc||''));
+
+  /* KPIs — sempre sobre o total, não sobre o filtro */
+  const k = document.getElementById('cpr-r-kpis');
+  if(k){
+    const ab = linhas.filter(l=>l.saldo > 0.005);
+    const ve = ab.filter(l=>l.origem === 'veiculo'), di = ab.filter(l=>l.origem === 'diversos');
+    const venc = ab.filter(l=>l.sit.k === 'vencido');
+    const mes = hoje().slice(0,7);
+    const recMes = (DB.recebimentos||[]).filter(r=>concOk(r) && (r.data||'').slice(0,7)===mes).reduce((s,r)=>s+(+r.valor||0),0)
+      + (DB.recebimentosDiversos||[]).filter(r=>concOk(r) && (r.data||'').slice(0,7)===mes).reduce((s,r)=>s+(+r.valor||0),0);
+    k.innerHTML = `
+      <div class="kpi"><div class="l">A receber em aberto</div><div class="v amb">${brl0(ab.reduce((s,l)=>s+l.saldo,0))}</div>
+        <div class="s">${ab.length} conta(s) · veículos ${brl0(ve.reduce((s,l)=>s+l.saldo,0))} · peças/oficina ${brl0(di.reduce((s,l)=>s+l.saldo,0))}</div></div>
+      <div class="kpi"><div class="l">Vencidas</div><div class="v neg">${brl0(venc.reduce((s,l)=>s+l.saldo,0))}</div>
+        <div class="s">${venc.length} conta(s)</div></div>
+      <div class="kpi"><div class="l">Recebido no mês</div><div class="v pos">${brl0(recMes)}</div>
+        <div class="s">veículos + peças/oficina</div></div>
+      <div class="kpi"><div class="l">Contas de peças / oficina</div><div class="v">${linhas.filter(l=>l.origem==='diversos').length}</div>
+        <div class="s">${brl0(linhas.filter(l=>l.origem==='diversos').reduce((s,l)=>s+l.valor,0))} lançado</div></div>`;
+  }
+
+  const aviso = document.getElementById('cpr-r-aviso');
+  if(aviso) aviso.textContent = `${linhas.length} conta(s) no total: ${linhas.filter(l=>l.tipoReg==='titulo').length} título(s) de venda de veículo + ${linhas.filter(l=>l.tipoReg==='receita').length} conta(s) de peças / oficina / bônus. São os mesmos registros das telas de veículos — nada é duplicado aqui.`;
+
+  if(!lista.length){
+    el.innerHTML = `<div class="empty">${linhas.length
+      ? 'Nenhuma conta com esse filtro.'
+      : 'Nenhuma conta a receber lançada. Use “＋ Conta a receber (peças / oficina)” para começar.'}</div>`;
+    return;
+  }
+
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Vencimento</th><th>Origem</th><th>Cliente / pagador</th><th>Tipo</th>
+      <th class="num">Valor</th><th class="num">Recebido</th><th class="num">Saldo</th><th>Situação</th><th></th>
+    </tr></thead><tbody>
+    ${lista.map(l=>{
+      const s = l.sit;
+      const acoes = l.tipoReg === 'titulo'
+        ? `${l.saldo>0.005 && pode('titulos','edit')?`<button class="b sm ok" onclick="formBaixa('${l.id}')" title="Registrar recebimento">💵</button>`:''}
+           ${pode('titulos','edit')?`<button class="b sm sec" onclick="formTitulo('${l.id}')" title="Alterar">✏️</button>`:''}
+           ${pode('titulos','del')?`<button class="b sm dang" onclick="excluirTitulo('${l.id}')" title="Excluir">🗑</button>`:''}`
+        : `${l.saldo>0.005 && pode('diversos','edit')?`<button class="b sm ok" onclick="formReceberDiverso('${l.id}')" title="Registrar recebimento">💵</button>`:''}
+           ${pode('diversos','edit')?`<button class="b sm sec" onclick="formReceitaDiversa('${l.id}')" title="Alterar">✏️</button>`:''}
+           ${pode('diversos','del')?`<button class="b sm dang" onclick="excluirReceitaDiversa('${l.id}')" title="Excluir">🗑</button>`:''}`;
+      return `<tr>
+        <td>${fmt(l.venc)}${l.doc?`<div class="hint" style="margin:0">${esc(l.doc)}</div>`:''}</td>
+        <td><span class="tag ${l.origem==='veiculo'?'t-div':'t-aberto'}">${esc(l.origemL)}</span>${l.chassi?`<div class="hint" style="margin:0">${esc(l.chassi)}</div>`:''}</td>
+        <td><b>${esc(l.nome)}</b></td>
+        <td>${esc(l.tipo)}</td>
+        <td class="num">${brl(l.valor)}</td>
+        <td class="num pos">${brl(l.recebido)}</td>
+        <td class="num ${l.saldo>0.005?'amb':'pos'}"><b>${brl(l.saldo)}</b></td>
+        <td><span class="tag t-${s.k}">${s.l}</span></td>
+        <td style="white-space:nowrap">${acoes}</td></tr>`;}).join('')}
+    </tbody></table></div>
+    <div class="hint">${lista.length} conta(s) · valor ${brl(lista.reduce((s,l)=>s+l.valor,0))} · recebido ${brl(lista.reduce((s,l)=>s+l.recebido,0))} · <b>saldo ${brl(lista.reduce((s,l)=>s+l.saldo,0))}</b></div>`;
+}
+
+function exportarCPRReceber(){
+  const linhas = cprReceberLinhas();
+  const csv = [['Vencimento','Origem','Cliente / pagador','Chassi','Tipo','Natureza','Valor','Recebido','Saldo','Situação']];
+  linhas.forEach(l=>csv.push([l.venc,l.origemL,l.nome,l.chassi,l.tipo,cprNaturezaReceita(l),
+    l.valor.toFixed(2),l.recebido.toFixed(2),l.saldo.toFixed(2),l.sit.l]));
+  baixarCSV('cpr-contas-a-receber', csv);
+}
+
+/* ============================================================
+   TELA — CONTAS A PAGAR
+   ============================================================ */
+function renderCPRPagar(){
+  const el = document.getElementById('cpr-p-tabela'); if(!el) return;
+  const linhas = cprPagarLinhas();
+  const busca = (val('cpr-p-busca')||'').toLowerCase();
+  const org = val('cpr-p-origem') || '';
+  const st = val('cpr-p-sit') || 'aberto';
+
+  let lista = linhas.slice();
+  if(org) lista = lista.filter(l=>l.origem === org);
+  if(st === 'aberto') lista = lista.filter(l=>l.saldo > 0.005);
+  else if(st === 'vencido') lista = lista.filter(l=>l.saldo > 0.005 && l.sit.k === 'vencido');
+  else if(st === 'pago') lista = lista.filter(l=>l.saldo <= 0.005);
+  if(busca) lista = lista.filter(l=>[l.nome, l.tipo, l.doc, l.origemL, l.chassi].join(' ').toLowerCase().includes(busca));
+  lista.sort((a,b)=>(a.venc||'').localeCompare(b.venc||''));
+
+  const k = document.getElementById('cpr-p-kpis');
+  if(k){
+    const ab = linhas.filter(l=>l.saldo > 0.005);
+    const fa = ab.filter(l=>l.origem === 'fabrica'), fo = ab.filter(l=>l.origem === 'diversos');
+    const venc = ab.filter(l=>l.sit.k === 'vencido');
+    const mes = hoje().slice(0,7);
+    const pagoMes = (DB.pagamentosFabrica||[]).filter(r=>concOk(r) && (r.data||'').slice(0,7)===mes).reduce((s,r)=>s+(+r.valor||0),0)
+      + (DB.pagamentosDiversos||[]).filter(r=>concOk(r) && (r.data||'').slice(0,7)===mes).reduce((s,r)=>s+(+r.valor||0),0);
+    k.innerHTML = `
+      <div class="kpi"><div class="l">A pagar em aberto</div><div class="v amb">${brl0(ab.reduce((s,l)=>s+l.saldo,0))}</div>
+        <div class="s">${ab.length} conta(s) · fábrica ${brl0(fa.reduce((s,l)=>s+l.saldo,0))} · fornecedores ${brl0(fo.reduce((s,l)=>s+l.saldo,0))}</div></div>
+      <div class="kpi"><div class="l">Vencidas</div><div class="v neg">${brl0(venc.reduce((s,l)=>s+l.saldo,0))}</div>
+        <div class="s">${venc.length} conta(s)</div></div>
+      <div class="kpi"><div class="l">Pago no mês</div><div class="v pos">${brl0(pagoMes)}</div>
+        <div class="s">fábrica + fornecedores</div></div>
+      <div class="kpi"><div class="l">Contas de peças / oficina</div><div class="v">${linhas.filter(l=>l.origem==='diversos').length}</div>
+        <div class="s">${brl0(linhas.filter(l=>l.origem==='diversos').reduce((s,l)=>s+l.valor,0))} lançado</div></div>`;
+  }
+
+  const aviso = document.getElementById('cpr-p-aviso');
+  if(aviso) aviso.textContent = `${linhas.length} conta(s) no total: ${linhas.filter(l=>l.tipoReg==='fabrica').length} veículo(s) à fábrica + ${linhas.filter(l=>l.tipoReg==='despesa').length} conta(s) de fornecedores (peças, oficina, funilaria…). São os mesmos registros das telas de veículos — nada é duplicado aqui.`;
+
+  if(!lista.length){
+    el.innerHTML = `<div class="empty">${linhas.length
+      ? 'Nenhuma conta com esse filtro.'
+      : 'Nenhuma conta a pagar lançada. Use “＋ Conta a pagar” para registrar as despesas de peças, oficina e pós-venda.'}</div>`;
+    return;
+  }
+
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Vencimento</th><th>Origem</th><th>Fornecedor</th><th>Tipo</th>
+      <th class="num">Valor</th><th class="num">Pago</th><th class="num">Saldo</th><th>Situação</th><th></th>
+    </tr></thead><tbody>
+    ${lista.map(l=>{
+      const s = l.sit;
+      const acoes = l.tipoReg === 'fabrica'
+        ? `${l.saldo>0.005 && pode('pagamentos','edit')?`<button class="b sm ok" onclick="formPagamento('${esc(l.chassi)}')" title="Registrar pagamento à fábrica">💸</button>`:''}
+           ${pode('pagamentos','edit')?`<button class="b sm sec" onclick="formCusto('${esc(l.chassi)}')" title="Custo e condição">✏️</button>`:''}`
+        : `${l.saldo>0.005 && pode('pagamentos','edit')?`<button class="b sm ok" onclick="formPagarDiverso('${l.id}')" title="Registrar pagamento">💸</button>`:''}
+           ${pode('pagamentos','edit')?`<button class="b sm sec" onclick="formDespesaDiversa('${l.id}')" title="Alterar">✏️</button>`:''}
+           <button class="b sm sec" onclick="gerirDiverso('${l.id}')" title="Ver pagamentos">📄</button>
+           ${pode('pagamentos','del')?`<button class="b sm dang" onclick="excluirDespesaDiversa('${l.id}')" title="Excluir">🗑</button>`:''}`;
+      return `<tr>
+        <td>${fmt(l.venc)}${l.doc?`<div class="hint" style="margin:0">${esc(l.doc)}</div>`:''}</td>
+        <td><span class="tag ${l.origem==='fabrica'?'t-div':'t-aberto'}">${esc(l.origemL)}</span>${l.chassi?`<div class="hint" style="margin:0">${esc(l.chassi)}</div>`:''}</td>
+        <td><b>${esc(l.nome)}</b></td>
+        <td>${esc(l.tipo)}</td>
+        <td class="num">${brl(l.valor)}</td>
+        <td class="num pos">${brl(l.pago)}</td>
+        <td class="num ${l.saldo>0.005?'amb':'pos'}"><b>${brl(l.saldo)}</b></td>
+        <td><span class="tag t-${s.k}">${s.l}</span></td>
+        <td style="white-space:nowrap">${acoes}</td></tr>`;}).join('')}
+    </tbody></table></div>
+    <div class="hint">${lista.length} conta(s) · valor ${brl(lista.reduce((s,l)=>s+l.valor,0))} · pago ${brl(lista.reduce((s,l)=>s+l.pago,0))} · <b>saldo ${brl(lista.reduce((s,l)=>s+l.saldo,0))}</b></div>`;
+}
+
+function exportarCPRPagar(){
+  const linhas = cprPagarLinhas();
+  const csv = [['Vencimento','Origem','Fornecedor','Chassi','Tipo','Natureza','Valor','Pago','Saldo','Situação']];
+  linhas.forEach(l=>csv.push([l.venc,l.origemL,l.nome,l.chassi,l.tipo,cprNaturezaDespesa(l),
+    l.valor.toFixed(2),l.pago.toFixed(2),l.saldo.toFixed(2),l.sit.l]));
+  baixarCSV('cpr-contas-a-pagar', csv);
+}
+
+/* ============================================================
+   CADASTRO ÚNICO DE CLIENTES (vale para veículos E peças/oficina)
+   Um só cadastro para todo o sistema. Exclusão: só o master.
+   ============================================================ */
+function cprClienteResumo(c){
+  const nome = String(c.nome||'').trim().toLowerCase();
+  const vs = (DB.vendas||[]).filter(v=>String(v.cliente||'').trim().toLowerCase()===nome);
+  const rs = (DB.receitasDiversas||[]).filter(r=>String(r.cliente||'').trim().toLowerCase()===nome);
+  const aberto = vs.reduce((s,v)=>s+saldoVenda(v.id),0) + rs.reduce((s,r)=>s+saldoReceita(r),0);
+  return {vs, rs, aberto};
+}
+
+function clientesTabelaHTML(buscaTxt){
+  DB.clientes = DB.clientes || [];
+  const busca = String(buscaTxt==null ? '' : buscaTxt).toLowerCase();
+  let lista = DB.clientes.slice();
+  if(busca) lista = lista.filter(c=>[c.nome, c.doc, c.tel, c.mail].join(' ').toLowerCase().includes(busca));
+  lista.sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||'')));
+
+  if(!DB.clientes.length)
+    return `<div class="empty">Nenhum cliente cadastrado. Use “＋ Novo cliente” — o mesmo cadastro vale para a venda de veículos e para peças / oficina.</div>`;
+  if(!lista.length)
+    return `<div class="empty">Nenhum cliente com essa busca.</div>`;
+
+  const master = usuarioEhMaster();
+  return `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Cliente</th><th>CPF/CNPJ</th><th>Telefone</th><th>Fotos</th>
+      <th class="num">Veículos</th><th class="num">Peças / oficina</th><th class="num">Em aberto</th><th></th></tr></thead><tbody>
+    ${lista.map(c=>{
+      const r = cprClienteResumo(c); const i = DB.clientes.indexOf(c);
+      return `<tr>
+        <td><b>${esc(c.nome)}</b>${c.mail?`<div class="hint" style="margin:0">${esc(c.mail)}</div>`:''}</td>
+        <td>${esc(c.doc||'—')}</td><td>${esc(c.tel||'—')}</td>
+        <td>${typeof galeriaMini==='function' ? galeriaMini(c.fotos) : '—'}</td>
+        <td class="num">${r.vs.length}</td>
+        <td class="num">${r.rs.length}</td>
+        <td class="num ${r.aberto>0.005?'amb':'pos'}">${brl(r.aberto)}</td>
+        <td style="white-space:nowrap">
+          ${pode('cadastros','edit')?`<button class="b sm sec" onclick="formCliente(${i})" title="Alterar">✏️</button>`:''}
+          ${master?`<button class="b sm dang" onclick="excluirCliente(${i})" title="Excluir (somente o master)">🗑</button>`:''}
+        </td></tr>`;}).join('')}
+    </tbody></table></div>
+    <div class="hint">${lista.length} cliente(s). O mesmo cadastro é usado na venda de veículos e nas contas de peças / oficina. ${master?'':'A exclusão é só do master.'}</div>`;
+}
+
+function renderCPRClientes(){
+  const el = document.getElementById('cpr-tbl-clientes'); if(!el) return;
+  el.innerHTML = clientesTabelaHTML(val('cpr-cli-busca'));
+}
+/* o mesmo cadastro aparece em Cadastros → Clientes (busca própria) */
+function renderClientes(){
+  const el = document.getElementById('tbl-clientes'); if(!el) return;
+  el.innerHTML = clientesTabelaHTML(val('f-busca-cli'));
+}
+
+function formCliente(i){
+  if(!precisaPermissao('cadastros','edit')) return;
+  const c = (i!=null && i>=0) ? (DB.clientes[i]||{}) : {};
+  if(typeof FOTOS_TMP !== 'undefined') FOTOS_TMP = (c.fotos||[]).slice();
+  modal(i!=null&&i>=0?'Alterar cliente':'Novo cliente', `<div class="grid">
+    <div class="fld full"><label>Nome *</label><input id="m-nome" value="${esc(c.nome||'')}" placeholder="nome completo / razão social"></div>
+    <div class="fld"><label>CPF/CNPJ</label><input id="m-doc" value="${esc(c.doc||'')}" data-mask="doc"></div>
+    <div class="fld"><label>Telefone</label><input id="m-tel" value="${esc(c.tel||'')}" data-mask="telefone"></div>
+    <div class="fld"><label>E-mail</label><input id="m-mail" type="email" value="${esc(c.mail||'')}"></div>
+    <div class="fld"><label>Endereço</label><input id="m-end" value="${esc(c.end||'')}"></div>
+    <div class="fld full"><label>Observação</label><input id="m-obs" value="${esc(c.obs||'')}" placeholder="opcional"></div>
+    ${typeof fotosEditorHTML==='function' ? fotosEditorHTML() : ''}
+  </div>`, async ()=>{
+    const nome = (val('m-nome')||'').trim(); if(!nome) return alert('Informe o nome do cliente.');
+    const doc = (val('m-doc')||'').trim();
+    if(typeof clienteValidaDoc === 'function' && !clienteValidaDoc(doc, true)) return;
+    if(!(i!=null && i>=0) && DB.clientes.some(x=>String(x.nome||'').trim().toLowerCase()===nome.toLowerCase()))
+      return alert('Já existe cliente com esse nome.');
+    const dados = {nome, doc, tel:(val('m-tel')||'').trim(), mail:(val('m-mail')||'').trim(),
+      end:(val('m-end')||'').trim(), obs:(val('m-obs')||'').trim()};
+    if(typeof fotosEditorHTML==='function'){
+      dados.fotos = (typeof anexosParaSalvar==='function')
+        ? await anexosParaSalvar('clientes', (i!=null && i>=0 ? (DB.clientes[i].id||uid()) : uid()),
+            (typeof FOTOS_TMP!=='undefined'?FOTOS_TMP:[]))
+        : (typeof FOTOS_TMP!=='undefined'?FOTOS_TMP.slice():[]);
+    }
+    if(i!=null && i>=0) Object.assign(DB.clientes[i], dados);
+    else DB.clientes.push(Object.assign({id:uid()}, dados));
+    save(); logAcao(i!=null&&i>=0?'Alterou cliente':'Criou cliente','cadastros', nome);
+    fechar(); renderAll();
+    try{ renderAbaCadastroAtiva(); }catch(e){}
+  }, true);
+  if(typeof pintarFotos==='function') setTimeout(pintarFotos, 0);
+}
+
+/* EXCLUSÃO DE CLIENTE: SOMENTE O MASTER (pedido de 23/12) */
+function excluirCliente(i){
+  if(!usuarioEhMaster()) return alert('Só o master pode excluir um cliente.');
+  const c = (DB.clientes||[])[i]; if(!c) return;
+  const r = cprClienteResumo(c);
+  const usos = r.vs.length + r.rs.length;
+  const msg = 'Excluir o cliente "' + c.nome + '"?\n\n' +
+    (usos ? 'Ele tem ' + r.vs.length + ' venda(s) de veículo e ' + r.rs.length +
+      ' conta(s) a receber lançadas. Os lançamentos continuam existindo — só deixam de estar ligados ao cadastro.'
+      : 'Nenhum lançamento ligado a ele.');
+  if(!confirm(msg)) return;
+  DB.clientes.splice(i,1);
+  save(); logAcao('Excluiu cliente','cadastros', c.nome);
+  renderAll();
+  try{ renderAbaCadastroAtiva(); }catch(e){}
+}
+
+/* ============================================================
+   RELATÓRIOS DO CPR — juntam veículo + peças + pós-venda
+   Acesso simples: quem tem permissão de VER já consulta, imprime
+   e exporta. O relatório gerencial é o que reúne as duas partes.
+   ============================================================ */
+function cprRepOuter(titulo, sub, corpo, csvNome, csvLinhas){
+  const el = document.getElementById('cpr-rep-out'); if(!el) return;
+  el.innerHTML = `<div class="card">
+    <div class="rep-head"><div><h2>${titulo}</h2><div class="hint" style="margin:0">${sub}</div></div>
+      <div style="display:flex;gap:8px" class="no-print">
+        <button class="b sec sm" onclick="window.print()">🖨 PDF</button>
+        <button class="b sec sm" onclick="cprCsvAtual()">📤 CSV</button>
+      </div></div>
+    <div id="cpr-rep-body">${corpo}</div></div>`;
+  CPR_CSV = {nome: csvNome || 'cpr-relatorio', linhas: csvLinhas || []};
+  el.scrollIntoView({behavior:'smooth', block:'start'});
+}
+let CPR_CSV = {nome:'cpr-relatorio', linhas:[]};
+function cprCsvAtual(){
+  if(!CPR_CSV.linhas.length) return alert('Nada para exportar.');
+  baixarCSV(CPR_CSV.nome, CPR_CSV.linhas);
+}
+function cprPeriodoRel(){
+  const ini = val('cpr-rep-ini') || (hoje().slice(0,8) + '01');
+  const fim = val('cpr-rep-fim') || hoje();
+  return {ini, fim};
+}
+function cprPeriodoPadrao(){
+  setv('cpr-rep-ini', hoje().slice(0,8)+'01');
+  setv('cpr-rep-fim', hoje());
+  const h = document.getElementById('cpr-rep-hint');
+  if(h) h.textContent = `Período: ${fmt(val('cpr-rep-ini'))} a ${fmt(val('cpr-rep-fim'))}`;
+}
+
+/* movimentação do período: o que entrou e o que saiu, por natureza */
+function cprMovPeriodo(ini, fim){
+  const ent = {}, sai = {};
+  const soma = (m,k,v)=>{ m[k] = (m[k]||0) + (+v||0); };
+  (DB.recebimentos||[]).forEach(r=>{
+    if(!concOk(r) || !noPeriodo(r.data, ini, fim)) return;
+    soma(ent, 'Venda de veículos', r.valor);
+  });
+  (DB.recebimentosDiversos||[]).forEach(p=>{
+    if(!concOk(p) || !noPeriodo(p.data, ini, fim)) return;
+    const r = (DB.receitasDiversas||[]).find(x=>x.id===p.contaId) || {};
+    soma(ent, cprNaturezaReceita({tipoReg:'receita', ref:r}), p.valor);
+  });
+  (DB.pagamentosFabrica||[]).forEach(p=>{
+    if(!concOk(p) || !noPeriodo(p.data, ini, fim)) return;
+    soma(sai, 'Fábrica (veículos)', p.valor);
+  });
+  (DB.pagamentosDiversos||[]).forEach(p=>{
+    if(!concOk(p) || !noPeriodo(p.data, ini, fim)) return;
+    const r = (DB.despesasDiversas||[]).find(x=>x.id===p.contaId) || {};
+    soma(sai, cprNaturezaDespesa({tipoReg:'despesa', ref:r}), p.valor);
+  });
+  return {ent, sai};
+}
+function cprTabelaMov(m, rotulo){
+  const ks = Object.keys(m).sort((a,b)=>m[b]-m[a]);
+  const tot = ks.reduce((s,k)=>s+m[k],0);
+  if(!ks.length) return `<div class="empty" style="padding:14px">Sem ${rotulo} no período.</div>`;
+  return `<table class="tbl"><thead><tr><th>${rotulo}</th><th class="num">Valor</th><th class="num">%</th><th>Grupo</th></tr></thead><tbody>
+    ${ks.map(k=>`<tr><td>${esc(k)}</td><td class="num"><b>${brl(m[k])}</b></td>
+      <td class="num">${tot>0?(m[k]/tot*100).toFixed(1):'0'}%</td>
+      <td><span class="tag ${CPR_GRUPO_VEIC(k)?'t-div':'t-aberto'}">${CPR_GRUPO_VEIC(k)?'Veículos':'Peças / pós-venda'}</span></td></tr>`).join('')}
+    </tbody><tfoot><tr style="background:var(--panel2);font-weight:700"><td>Total</td><td class="num">${brl(tot)}</td><td class="num">100%</td><td></td></tr></tfoot></table>`;
+}
+
+/* 1 · RELATÓRIO GERENCIAL (veículos + peças + pós-venda) */
+function cprRelGerencial(){
+  const {ini, fim} = cprPeriodoRel();
+  const mov = cprMovPeriodo(ini, fim);
+  const totEnt = Object.values(mov.ent).reduce((s,v)=>s+v,0);
+  const totSai = Object.values(mov.sai).reduce((s,v)=>s+v,0);
+  const res = totEnt - totSai;
+  const entVeic = Object.entries(mov.ent).filter(([k])=>CPR_GRUPO_VEIC(k)).reduce((s,[,v])=>s+v,0);
+  const entPos  = totEnt - entVeic;
+
+  const rec = cprReceberLinhas().filter(l=>l.saldo > 0.005);
+  const pag = cprPagarLinhas().filter(l=>l.saldo > 0.005);
+  const recVeic = rec.filter(l=>l.origem==='veiculo').reduce((s,l)=>s+l.saldo,0);
+  const recPos  = rec.filter(l=>l.origem!=='veiculo').reduce((s,l)=>s+l.saldo,0);
+  const pagFab  = pag.filter(l=>l.origem==='fabrica').reduce((s,l)=>s+l.saldo,0);
+  const pagFor  = pag.filter(l=>l.origem!=='fabrica').reduce((s,l)=>s+l.saldo,0);
+
+  const corpo = `
+    <div class="cards" style="margin-bottom:14px">
+      <div class="kpi"><div class="l">Entradas no período</div><div class="v pos">${brl(totEnt)}</div>
+        <div class="s">veículos ${brl0(entVeic)} · peças/pós-venda ${brl0(entPos)}</div></div>
+      <div class="kpi"><div class="l">Saídas no período</div><div class="v neg">${brl(totSai)}</div>
+        <div class="s">fábrica + fornecedores</div></div>
+      <div class="kpi"><div class="l">Resultado do período</div><div class="v ${res>=0?'pos':'neg'}">${brl(res)}</div>
+        <div class="s">entradas − saídas</div></div>
+      <div class="kpi"><div class="l">Em aberto (total)</div><div class="v amb">${brl(rec.reduce((s,l)=>s+l.saldo,0) - pag.reduce((s,l)=>s+l.saldo,0))}</div>
+        <div class="s">a receber ${brl0(rec.reduce((s,l)=>s+l.saldo,0))} − a pagar ${brl0(pag.reduce((s,l)=>s+l.saldo,0))}</div></div>
+    </div>
+    <h3 style="margin:14px 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px">Entradas por natureza</h3>
+    ${cprTabelaMov(mov.ent, 'Entrada')}
+    <h3 style="margin:16px 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px">Saídas por natureza</h3>
+    ${cprTabelaMov(mov.sai, 'Saída')}
+    <h3 style="margin:16px 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px">Posição em aberto</h3>
+    <table class="tbl"><thead><tr><th>Posição</th><th>Origem</th><th class="num">Valor</th></tr></thead><tbody>
+      <tr><td>A receber — veículos</td><td><span class="tag t-div">Veículos</span></td><td class="num">${brl(recVeic)}</td></tr>
+      <tr><td>A receber — peças e pós-venda</td><td><span class="tag t-aberto">Peças / pós-venda</span></td><td class="num">${brl(recPos)}</td></tr>
+      <tr><td>A pagar — fábrica (veículos)</td><td><span class="tag t-div">Veículos</span></td><td class="num">${brl(pagFab)}</td></tr>
+      <tr><td>A pagar — fornecedores (peças, oficina…)</td><td><span class="tag t-aberto">Peças / pós-venda</span></td><td class="num">${brl(pagFor)}</td></tr>
+    </tbody></table>`;
+
+  const csv = [['Relatório gerencial CPR — '+fmt(ini)+' a '+fmt(fim)],[], ['Entradas por natureza','Valor']];
+  Object.entries(mov.ent).sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>csv.push([k,v.toFixed(2)]));
+  csv.push(['Total entradas', totEnt.toFixed(2)],[],['Saídas por natureza','Valor']);
+  Object.entries(mov.sai).sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>csv.push([k,v.toFixed(2)]));
+  csv.push(['Total saídas', totSai.toFixed(2)],[],['Resultado', res.toFixed(2)],[],['Posição em aberto'],
+    ['A receber veículos', recVeic.toFixed(2)], ['A receber peças/pós-venda', recPos.toFixed(2)],
+    ['A pagar fábrica', pagFab.toFixed(2)], ['A pagar fornecedores', pagFor.toFixed(2)]);
+
+  cprRepOuter('Relatório gerencial · veículos + peças e pós-venda',
+    `Entradas, saídas e posição de ${fmt(ini)} a ${fmt(fim)}`, corpo, 'cpr-relatorio-gerencial', csv);
+}
+
+/* 2 · A RECEBER POR ORIGEM (com aging) */
+function cprRelReceber(){
+  const linhas = cprReceberLinhas();
+  const g = {};
+  linhas.forEach(l=>{
+    const n = cprNaturezaReceita(l);
+    g[n] = g[n] || {valor:0, recebido:0, saldo:0, venc:0, qtd:0};
+    g[n].valor += l.valor; g[n].recebido += l.recebido; g[n].saldo += (l.saldo>0.005?l.saldo:0);
+    g[n].qtd++;
+    if(l.saldo>0.005 && l.sit.k==='vencido') g[n].venc += l.saldo;
+  });
+  const tot = Object.values(g).reduce((s,x)=>s+x.saldo,0);
+  const corpo = `<h3 style="margin:4px 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px">A receber em aberto, por natureza</h3>
+  <table class="tbl"><thead><tr><th>Natureza</th><th>Grupo</th><th class="num">Lançado</th><th class="num">Recebido</th>
+    <th class="num">Em aberto</th><th class="num">Vencido</th><th class="num">Contas</th></tr></thead><tbody>
+  ${Object.entries(g).sort((a,b)=>b[1].saldo-a[1].saldo).map(([k,d])=>`<tr>
+    <td><b>${esc(k)}</b></td>
+    <td><span class="tag ${CPR_GRUPO_VEIC(k)?'t-div':'t-aberto'}">${CPR_GRUPO_VEIC(k)?'Veículos':'Peças / pós-venda'}</span></td>
+    <td class="num">${brl(d.valor)}</td><td class="num pos">${brl(d.recebido)}</td>
+    <td class="num amb"><b>${brl(d.saldo)}</b></td><td class="num neg">${brl(d.venc)}</td>
+    <td class="num">${d.qtd}</td></tr>`).join('')}
+  </tbody><tfoot><tr style="background:var(--panel2);font-weight:700"><td>Total em aberto</td><td></td>
+    <td class="num">${brl(linhas.reduce((s,l)=>s+l.valor,0))}</td><td class="num">${brl(linhas.reduce((s,l)=>s+l.recebido,0))}</td>
+    <td class="num">${brl(tot)}</td><td></td><td class="num">${linhas.length}</td></tr></tfoot></table>`;
+
+  const csv = [['Natureza','Grupo','Lançado','Recebido','Em aberto','Vencido','Contas']];
+  Object.entries(g).forEach(([k,d])=>csv.push([k, CPR_GRUPO_VEIC(k)?'Veículos':'Peças / pós-venda',
+    d.valor.toFixed(2), d.recebido.toFixed(2), d.saldo.toFixed(2), d.venc.toFixed(2), d.qtd]));
+  cprRepOuter('Contas a receber por origem', 'Veículos e peças / pós-venda juntos, sem duplicar', corpo, 'cpr-a-receber-por-origem', csv);
+}
+
+/* 3 · A PAGAR POR ORIGEM */
+function cprRelPagar(){
+  const linhas = cprPagarLinhas();
+  const g = {};
+  linhas.forEach(l=>{
+    const n = cprNaturezaDespesa(l);
+    g[n] = g[n] || {valor:0, pago:0, saldo:0, venc:0, qtd:0};
+    g[n].valor += l.valor; g[n].pago += l.pago; g[n].saldo += (l.saldo>0.005?l.saldo:0);
+    g[n].qtd++;
+    if(l.saldo>0.005 && l.sit.k==='vencido') g[n].venc += l.saldo;
+  });
+  const tot = Object.values(g).reduce((s,x)=>s+x.saldo,0);
+  const corpo = `<h3 style="margin:4px 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px">A pagar em aberto, por natureza</h3>
+  <table class="tbl"><thead><tr><th>Natureza</th><th>Grupo</th><th class="num">Lançado</th><th class="num">Pago</th>
+    <th class="num">Em aberto</th><th class="num">Vencido</th><th class="num">Contas</th></tr></thead><tbody>
+  ${Object.entries(g).sort((a,b)=>b[1].saldo-a[1].saldo).map(([k,d])=>`<tr>
+    <td><b>${esc(k)}</b></td>
+    <td><span class="tag ${CPR_GRUPO_VEIC(k)?'t-div':'t-aberto'}">${CPR_GRUPO_VEIC(k)?'Veículos':'Peças / pós-venda'}</span></td>
+    <td class="num">${brl(d.valor)}</td><td class="num pos">${brl(d.pago)}</td>
+    <td class="num amb"><b>${brl(d.saldo)}</b></td><td class="num neg">${brl(d.venc)}</td>
+    <td class="num">${d.qtd}</td></tr>`).join('')}
+  </tbody><tfoot><tr style="background:var(--panel2);font-weight:700"><td>Total em aberto</td><td></td>
+    <td class="num">${brl(linhas.reduce((s,l)=>s+l.valor,0))}</td><td class="num">${brl(linhas.reduce((s,l)=>s+l.pago,0))}</td>
+    <td class="num">${brl(tot)}</td><td></td><td class="num">${linhas.length}</td></tr></tfoot></table>`;
+
+  const csv = [['Natureza','Grupo','Lançado','Pago','Em aberto','Vencido','Contas']];
+  Object.entries(g).forEach(([k,d])=>csv.push([k, CPR_GRUPO_VEIC(k)?'Veículos':'Peças / pós-venda',
+    d.valor.toFixed(2), d.pago.toFixed(2), d.saldo.toFixed(2), d.venc.toFixed(2), d.qtd]));
+  cprRepOuter('Contas a pagar por origem', 'Fábrica (veículos) e fornecedores (peças / oficina) juntos', corpo, 'cpr-a-pagar-por-origem', csv);
+}
+
+/* 4 · POSIÇÃO POR CLIENTE — veículos + peças no mesmo lugar */
+function cprRelCliente(){
+  const rec = cprReceberLinhas();
+  const g = {};
+  rec.forEach(l=>{
+    const k = l.nome || '—';
+    g[k] = g[k] || {veic:0, pos:0, aberto:0, venc:0, qtd:0};
+    if(l.origem === 'veiculo') g[k].veic += l.valor; else g[k].pos += l.valor;
+    if(l.saldo > 0.005){ g[k].aberto += l.saldo; if(l.sit.k==='vencido') g[k].venc += l.saldo; }
+    g[k].qtd++;
+  });
+  const corpo = `<table class="tbl"><thead><tr><th>Cliente</th><th class="num">Veículos</th><th class="num">Peças / pós-venda</th>
+    <th class="num">Em aberto</th><th class="num">Vencido</th><th class="num">Contas</th></tr></thead><tbody>
+  ${Object.entries(g).sort((a,b)=>b[1].aberto-a[1].aberto).slice(0,200).map(([k,d])=>`<tr>
+    <td><b>${esc(k)}</b></td><td class="num">${brl(d.veic)}</td><td class="num">${brl(d.pos)}</td>
+    <td class="num amb"><b>${brl(d.aberto)}</b></td><td class="num neg">${brl(d.venc)}</td><td class="num">${d.qtd}</td></tr>`).join('')}
+  </tbody></table>`;
+
+  const csv = [['Cliente','Veículos','Peças / pós-venda','Em aberto','Vencido','Contas']];
+  Object.entries(g).forEach(([k,d])=>csv.push([k, d.veic.toFixed(2), d.pos.toFixed(2), d.aberto.toFixed(2), d.venc.toFixed(2), d.qtd]));
+  cprRepOuter('Posição por cliente · veículos + peças', 'Quem deve, quanto e de qual parte da operação', corpo, 'cpr-posicao-por-cliente', csv);
+}
+
+/* ============================================================
+   ABERTURA DAS ABAS DO CPR
+   ============================================================ */
+function abrirAbaCPR(aba){
+  const alvo = aba || 'receber';
+  document.querySelectorAll('#v-cpr .ctabs button[data-cpr]').forEach(b=>{
+    b.classList.toggle('on', b.dataset.cpr === alvo);
+  });
+  document.querySelectorAll('#v-cpr .cprtab').forEach(x=>x.classList.remove('on'));
+  const sec = document.getElementById('cpr-' + alvo);
+  if(sec) sec.classList.add('on');
+  if(alvo === 'receber') renderCPRReceber();
+  if(alvo === 'pagar') renderCPRPagar();
+  if(alvo === 'clientes') renderCPRClientes();
+  if(alvo === 'relatorios' && typeof cprPeriodoPadrao === 'function'){
+    if(!val('cpr-rep-ini')) cprPeriodoPadrao();
+    renderCPRRelatorios();
+  }
+}
+
+/* desenha a aba que estiver aberta (chamado por renderAll) */
+function renderCPR(){
+  const v = document.getElementById('v-cpr'); if(!v) return;
+  const on = v.querySelector('.ctabs button[data-cpr].on');
+  const aba = on ? on.dataset.cpr : 'receber';
+  if(aba === 'receber') renderCPRReceber();
+  if(aba === 'pagar') renderCPRPagar();
+  if(aba === 'clientes') renderCPRClientes();
+  if(aba === 'relatorios'){
+    const p = document.getElementById('cpr-rep-hint');
+    if(p) p.textContent = `Período: ${fmt(val('cpr-rep-ini'))} a ${fmt(val('cpr-rep-fim'))}`;
+  }
+  /* badge de pendências a conciliar continua no menu de Conciliação */
+}
+
+/* cartões de relatório da aba Relatórios */
+function renderCPRRelatorios(){
+  const el = document.getElementById('cpr-rel-opts'); if(!el) return;
+  if(el.dataset.pronto === 'sim') return;   /* os botões são estáticos */
+  el.dataset.pronto = 'sim';
+}
+
+
+/* ============================================================
+   QUEM VÊ CADA ABA DO CPR
+   O menu aparece para quem pode consultar qualquer parte.
+   Cada aba só aparece se o usuário pode ver aquela parte —
+   assim o acesso a consultar e emitir relatório é direto.
+   ============================================================ */
+function podeAbaCPR(aba){
+  const t = (m)=>pode(m,'ver');
+  /* a permissão própria do CPR libera todas as abas */
+  if(pode('cpr','ver')) return true;
+  switch(aba){
+    case 'receber':    return t('titulos') || t('diversos');
+    case 'pagar':      return t('pagamentos') || t('diversos');
+    case 'clientes':   return t('cadastros');
+    case 'relatorios': return t('titulos') || t('pagamentos') || t('diversos');
+  }
+  return false;
+}
+function ajustarAbasCPR(){
+  const v = document.getElementById('v-cpr'); if(!v) return;
+  let primeiraVisivel = null;
+  v.querySelectorAll('.ctabs button[data-cpr]').forEach(b=>{
+    const ok = podeAbaCPR(b.dataset.cpr);
+    b.style.display = ok ? '' : 'none';
+    if(ok && !primeiraVisivel) primeiraVisivel = b.dataset.cpr;
+  });
+  /* se a aba aberta não é permitida, abre a primeira que é */
+  const on = v.querySelector('.ctabs button[data-cpr].on');
+  if((!on || on.style.display === 'none') && primeiraVisivel) abrirAbaCPR(primeiraVisivel);
+}
+
+/* atalho: abre o CPR já na aba de relatórios e roda o relatório pedido */
+function irParaCPRRelatorio(qual){
+  const btn = document.querySelector('nav button[data-v="cpr"][data-cpr="relatorios"]');
+  if(btn) btn.click();
+  abrirAbaCPR('relatorios');
+  if(!val('cpr-rep-ini')) cprPeriodoPadrao();
+  if(qual === 'gerencial') cprRelGerencial();
+  if(qual === 'receber')   cprRelReceber();
+  if(qual === 'pagar')     cprRelPagar();
+  if(qual === 'cliente')   cprRelCliente();
+}
+
+/* botões do CPR (ligação das abas) — não usa o handler de Cadastros/Diversos */
+document.querySelectorAll('#v-cpr .ctabs button[data-cpr]').forEach(b=>{
+  b.addEventListener('click', ()=>abrirAbaCPR(b.dataset.cpr));
+});
 
 /* ============================================================
    INSTALAR O APP (PWA) — Windows, Mac, Android, iOS
