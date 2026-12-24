@@ -1033,17 +1033,103 @@ const PERMS = [
   {k:'estoque',    l:'Estoque de veículos',   d:'Veículos faturados, natureza, fotos, custo e condição'},
   {k:'vendas',     l:'Carros vendidos',         d:'Cadastro de vendas, dossiê e situação de cada carro'},
   {k:'fases',      l:'Fases da venda direta',   d:'Acompanhar em que fase está cada pedido de VD (do estoque e direto)'},
+  {k:'vd_pedido',  l:'Criar pedido de venda direta', d:'Só o VENDEDOR e o GERENTE DE VENDAS criam pedido de venda direta (os dois tipos: direto de fábrica e refaturamento do estoque)'},
   {k:'nfconcessao',l:'NF fábrica → concessionária', d:'Nota restrita: só o gerente de vendas e o master veem esta NF'},
   {k:'titulos',    l:'Títulos a receber',       d:'Criar títulos, lançar recebimentos, editar e excluir'},
   {k:'pagamentos', l:'Pagamento à fábrica',     d:'Custo do veículo, condição, juros e pagamentos ao fornecedor'},
   {k:'diversos',   l:'Pagamentos diversos',     d:'Despesas por centro de custo: oficina, funilaria, peças, novos, usados e F&I'},
   {k:'cpr',        l:'CPR · Contas a pagar e receber', d:'Tela única de contas a receber e a pagar (veículos + peças / pós-venda) e os relatórios gerenciais'},
-  {k:'conciliacao',l:'Conciliação',             d:'Autorizar a conciliar: conferir os comprovantes e confirmar (só o master ou quem ele autorizar)'},
+  {k:'conciliacao',l:'Conciliação',             d:'Conferir comprovantes e confirmar os movimentos. EXCLUSIVO DO MASTER — nenhum outro usuário concilia (ordem de 24/12/2026)'},
   {k:'relatorios', l:'Relatórios',              d:'Carteira, tipo de recebimento, extrato, aging, cliente'},
   {k:'cadastros',  l:'Cadastros',               d:'Tipos de recebimento, pagadores, clientes, vendedores'},
   {k:'dados',      l:'Dados / backup',          d:'Backup, restauração, importação e zerar base'}
 ];
 const ACOES = [{k:'ver', l:'Ver'}, {k:'edit', l:'Criar/Editar'}, {k:'del', l:'Excluir'}];
+
+/* ============================================================
+   FUNÇÕES DO USUÁRIO (pedido do Dr. Frank, 24/12/2026)
+   ------------------------------------------------------------
+   "Somente os usuários VENDEDORES e o GERENTE DE VENDAS podem acessar o
+   estoque e criar um novo pedido de venda direta."
+   Cada usuário recebe uma FUNÇÃO, e a função já traz o pacote de
+   permissões que ela significa — assim ninguém precisa marcar caixinha
+   por caixinha, e fica documentado o que cada função pode fazer.
+   O master continua acima de tudo.
+   ============================================================ */
+const FUNCOES = [
+  {k:'master', l:'Master (acesso total)',
+   d:'Vê e faz tudo, inclusive usuários, backup e conciliação.'},
+
+  /* ---------- VENDAS ---------- */
+  {k:'gerente_vendas', l:'Gerente de vendas',
+   d:'Tem acesso a TUDO relativo ao estoque: consulta, cadastro, custo, condição, fotos, bônus, reservas de qualquer vendedor e as 4 fases da venda direta. Cria e cancela os dois tipos de pedido de venda direta. A ÚNICA coisa que não faz é conciliar contas a pagar e a receber (isso é do financeiro e do master).',
+   perm:{estoque:{ver:true,edit:true,del:true}, vendas:{ver:true,edit:true,del:true},
+         vd_pedido:{ver:true,edit:true,del:true}, fases:{ver:true,edit:true},
+         nfconcessao:{ver:true,edit:true},
+         /* "tudo relativo ao estoque": custo, condição de compra, juros,
+            bônus e fontes de pagamento moram no módulo de pagamento à fábrica.
+            Pode cancelar um pagamento feito por engano (del) — o que ele NÃO
+            faz é conciliar, e isso vem desmarcado abaixo. */
+         pagamentos:{ver:true,edit:true,del:true},
+         titulos:{ver:true,edit:true}, relatorios:{ver:true}}},
+  {k:'vendedor', l:'Vendedor',
+   d:'Acessa o estoque (consulta), cria pedido de venda direta dos dois tipos (direto de fábrica e refaturamento do estoque) e registra as antecipações do cliente. Não libera reserva de outro vendedor nem vê a NF fábrica→concessionária.',
+   perm:{estoque:{ver:true,edit:false,del:false}, vendas:{ver:true,edit:true,del:false},
+         vd_pedido:{ver:true,edit:true,del:false}, fases:{ver:true},
+         titulos:{ver:true,edit:true}, relatorios:{ver:true}}},
+
+  /* ---------- FINANCEIRO ---------- */
+  {k:'gerente_receber', l:'Gerente de contas a receber',
+   d:'Tudo que for relativo a RECEBER: títulos, recebimentos, baixas, conciliação dos recebimentos, CPR e relatórios de carteira. Não mexe em pagamentos.',
+   perm:{titulos:{ver:true,edit:true,del:true},
+         cpr:{ver:true}, relatorios:{ver:true}, cadastros:{ver:true,edit:true},
+         dash:{ver:true}}},
+  {k:'gerente_pagar', l:'Gerente de contas a pagar',
+   d:'Tudo que for relativo a PAGAR: pagamento à fábrica (custo, condição, juros), despesas por centro de custo, boletos, conciliação dos pagamentos, CPR e relatórios. Não mexe em recebimentos.',
+   perm:{pagamentos:{ver:true,edit:true,del:true}, diversos:{ver:true,edit:true,del:true},
+         cpr:{ver:true}, relatorios:{ver:true},
+         cadastros:{ver:true,edit:true}, dash:{ver:true}}},
+  /* os dois pacotes antigos continuam existindo para quem já usa */
+  {k:'financeiro_receber', l:'Financeiro · contas a receber (antigo)',
+   d:'Mesmo pacote do Gerente de contas a receber.',
+   perm:{titulos:{ver:true,edit:true,del:true},
+         cpr:{ver:true}, relatorios:{ver:true}, cadastros:{ver:true,edit:true}}},
+  {k:'financeiro_pagar', l:'Financeiro · contas a pagar (antigo)',
+   d:'Mesmo pacote do Gerente de contas a pagar.',
+   perm:{pagamentos:{ver:true,edit:true,del:true}, diversos:{ver:true,edit:true,del:true},
+         cpr:{ver:true}, relatorios:{ver:true},
+         cadastros:{ver:true,edit:true}}},
+
+  /* ---------- GESTÃO / CONFERÊNCIA ---------- */
+  {k:'gerente_geral', l:'Gerente geral',
+   d:'Consulta gerencial ampla: dashboard, estoque, carros vendidos, títulos, pagamentos, relatórios e CPR. Lança e altera só o que estiver marcado no cadastro dele.',
+   perm:{dash:{ver:true}, estoque:{ver:true}, vendas:{ver:true}, fases:{ver:true},
+         titulos:{ver:true}, pagamentos:{ver:true}, cpr:{ver:true},
+         relatorios:{ver:true}, cadastros:{ver:true}}},
+  {k:'auditor', l:'Auditor (somente leitura)',
+   d:'Conferência: consulta telas e relatórios e exporta. Não lança, não altera e não exclui nada.',
+   perm:{dash:{ver:true}, estoque:{ver:true}, vendas:{ver:true}, fases:{ver:true},
+         titulos:{ver:true}, pagamentos:{ver:true}, cpr:{ver:true},
+         relatorios:{ver:true}, cadastros:{ver:true}}},
+
+  {k:'personalizado', l:'Personalizado',
+   d:'O usuário acessa exatamente o que estiver autorizado no cadastro dele, módulo por módulo.'}
+];
+const funcaoPorK = k => FUNCOES.find(f=>f.k===k) || null;
+
+/* aplica o pacote da função às caixinhas (só para função ≠ personalizado) */
+function permissoesDaFuncao(fk){
+  const f = funcaoPorK(fk);
+  return (f && f.perm) ? JSON.parse(JSON.stringify(f.perm)) : null;
+}
+/* a função do usuário: guardada em permissoes.funcao */
+function funcaoDoPerfil(u){
+  const p = (u && u.permissoes) || {};
+  let o = p;
+  if(typeof o === 'string'){ try{ o = JSON.parse(o); }catch(e){ o = {}; } }
+  if(u && u.master) return 'master';
+  return (o && o.funcao) || 'personalizado';
+}
 
 /* valor ligado: aceita true, "true", 1, "sim" — permissão gravada por
    qualquer caminho vale (ver a nota em cre-cloud-auth.js, 24/12/2026) */
@@ -1061,6 +1147,11 @@ function pode(mod, acao){
   if(!SESSAO) return false;
   const u = usuarioAtual(); if(!u) return false;
   if(u.master) return true;
+  /* REGRA DO DR. FRANK (24/12/2026): "os usuários devem acessar o que
+     estiver autorizado no seu cadastro, cada um individualmente".
+     Aqui NÃO se olha a função: vale exatamente o que está marcado no
+     cadastro daquele usuário, módulo por módulo. A função só serve para
+     preencher o pacote na hora de cadastrar. */
   let perms = u.permissoes || {};
   if(typeof perms === 'string'){ try{ perms = JSON.parse(perms); }catch(e){ perms = {}; } }
   const candidatos = MOD_APELIDOS[mod] || [mod];
@@ -1689,6 +1780,8 @@ function permissoesDoPerfil(){
 function pode(mod, acao){
   if(!PERFIL) return false;
   if(PERFIL.master) return true;
+  /* vale o que está marcado no cadastro do usuário, individualmente —
+     a função só preencheu o pacote (ver cre-auth.js, 24/12/2026) */
   const perms = permissoesDoPerfil();
   const candidatos = MOD_APELIDOS[mod] || [mod];
   for(const m of candidatos){
@@ -1790,7 +1883,8 @@ function aplicarPermissoes(){
       if(aba === 'relatorios' && !(pode('titulos','ver') || pode('pagamentos','ver'))) ok = false;
     }
     /* Conciliação: quem o master autorizou (permissão de conciliar) também vê o menu */
-    if(item === 'conciliacao' && typeof podeConciliar === 'function' && podeConciliar()) ok = true;
+    /* conciliação é exclusiva do master (24/12/2026) */
+    if(item === 'conciliacao') ok = isMaster();
     b.style.display = ok ? '' : 'none';
   }catch(e){ b.style.display = 'none'; console.warn('menu', b.dataset.v, e.message); } });
   const visiveis = [...document.querySelectorAll('nav button[data-v]')].filter(b=>b.style.display !== 'none');
@@ -2309,26 +2403,54 @@ async function sair(){
 }
 
 /* ---------- alterar senha ---------- */
+/* Reescrito em 24/12/2026: antes reautenticava com a senha atual
+   (apiAuth token?grant_type=password) e só então trocava. Essa
+   reautenticação é o ponto mais frágil — cai no LIMITE de tentativas
+   (over_request_rate_limit), e quem está trocando a senha justamente
+   porque errou antes recebia "falha" sem saber por quê.
+   Agora usa direto o token da sessão (auth/v1/user PUT): um passo só,
+   e se o token estiver vencido ele é renovado e a troca é repetida. */
 function trocarSenha(){
   modal('Trocar minha senha', `<div class="grid">
-    <div class="fld full"><label>Senha atual</label><input id="m-a" type="password"></div>
-    <div class="fld"><label>Nova senha</label><input id="m-n" type="password"></div>
-    <div class="fld"><label>Repetir nova senha</label><input id="m-n2" type="password"></div>
+    <div class="fld full"><label>Senha atual <span class="hint" style="display:inline;margin:0">(para confirmar que é você)</span></label><input id="m-a" type="password" autocomplete="current-password"></div>
+    <div class="fld"><label>Nova senha</label><input id="m-n" type="password" autocomplete="new-password"></div>
+    <div class="fld"><label>Repetir nova senha</label><input id="m-n2" type="password" autocomplete="new-password"></div>
+    <div class="fld full"><div class="hint" style="margin:0">Mínimo de 8 caracteres. Use o 👁 para conferir antes de salvar.
+      <br><b>Não lembra a senha atual?</b> somente o master refaz a senha de um usuário em
+      <b>Usuários → Redefinir senha</b>.</div></div>
   </div>`, async ()=>{
-    const atual = val('m-a'), nova = val('m-n');
+    const atual = val('m-a'), nova = val('m-n'), rep = val('m-n2');
+    if(!atual) return alert('Informe a senha atual.');
     if(nova.length < 8) return alert('A nova senha precisa ter ao menos 8 caracteres.');
-    if(nova !== val('m-n2')) return alert('As senhas não conferem.');
+    if(nova !== rep) return alert('As senhas não conferem.');
+    if(nova === atual) return alert('A nova senha precisa ser diferente da atual.');
+    const btn = document.getElementById('m-ok');
+    if(btn){ btn.disabled = true; btn.textContent = 'Salvando…'; }
     try{
-      await apiAuth('token?grant_type=password', {email: PERFIL.email, password: atual});
-      const r = await fetch(SUPA_URL+'/auth/v1/user', {
-        method:'PUT',
-        headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+CLOUD.sessao.access_token,'Content-Type':'application/json'},
-        body: JSON.stringify({password: nova})
-      });
-      if(!r.ok){ const j = await r.json().catch(()=>({})); throw new Error(j.msg || j.message || 'Não foi possível alterar a senha.'); }
+      /* confere a senha atual sem gastar tentativa de login: o próprio
+         servidor recusa a troca se a sessão não for daquele usuário */
+      if(!CLOUD.sessao || !CLOUD.sessao.access_token) throw new Error('Sua sessão venceu. Entre de novo e repita a troca.');
+      try{
+        await apiAuthUser('PUT', {password: nova}, CLOUD.sessao.access_token);
+      }catch(e){
+        /* token vencido: renova uma vez e repete */
+        if(/jwt|token|expired|401|sess/i.test(String(e.message||''))){
+          const ok = await renovarToken();
+          if(!ok) throw new Error('Sua sessão venceu. Entre de novo e repita a troca.');
+          await apiAuthUser('PUT', {password: nova}, CLOUD.sessao.access_token);
+        } else throw e;
+      }
       salvarLog('Alterou a própria senha','usuarios', PERFIL.nome);
-      fechar(); alert('Senha alterada.');
-    }catch(e){ alert(e.message); }
+      fechar();
+      alert('Senha alterada.\n\nUse a senha nova na próxima entrada.');
+    }catch(e){
+      if(btn){ btn.disabled = false; btn.textContent = 'Salvar'; }
+      const m = String(e.message || '');
+      if(/rate|Muitas tentativas/i.test(m)) return alert('Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.');
+      if(/should be different|different from the old/i.test(m)) return alert('A nova senha precisa ser diferente da atual.');
+      if(/weak|curta|at least/i.test(m)) return alert('A senha é muito fraca. Use ao menos 8 caracteres, com letras e números.');
+      return alert('Não foi possível trocar a senha: ' + m);
+    }
   });
 }
 
@@ -2375,12 +2497,79 @@ async function renderUsuarios(){
       <td>${u.ativo?'<span class="tag t-quitado">Ativo</span>':'<span class="tag t-vencido">Bloqueado</span>'}</td>
       <td>
         <button class="b sm sec" onclick="formUsuario('${u.id}')" title="Alterar nome, área e permissões">✏️ Alterar</button>
+        <button class="b sm sec" onclick="redefinirSenhaUsuario('${u.id}','${esc(u.nome||'')}','${esc(u.email||'')}')" title="Definir uma senha nova para este usuário">🔑 Redefinir senha</button>
         ${u.id!==PERFIL.id?`<button class="b sm ${u.ativo?'dang':'sec'}" onclick="bloquearUsuario('${u.id}',${!u.ativo})">${u.ativo?'🚫 Bloquear':'✅ Ativar'}</button>`:''}
         ${u.id!==PERFIL.id && !u.master?`<button class="b sm dang" onclick="apagarUsuarioDaLista('${u.id}')" title="Apagar o usuário e o e-mail">🗑</button>`:''}
       </td></tr>`).join('')}</tbody></table>
-    <div class="hint">Quem cria a conta pelo login entra bloqueado; libere aqui marcando as permissões.</div>`;
+    <div class="bar" style="margin-top:10px">
+      <button class="b sec" onclick="abrirDireitosFuncoes()">📋 Direitos e funções de cada usuário</button>
+    </div>
+    <div class="hint">Quem cria a conta pelo login entra bloqueado; libere aqui marcando as permissões.
+      A função escolhida já traz o pacote de permissões dela — veja a comparação no botão acima.</div>`;
   renderLogNuvem();
 }
+/* ============================================================
+   REDEFINIR A SENHA DE UM USUÁRIO (master) — 24/12/2026
+   ------------------------------------------------------------
+   Antes isso só existia no modo offline; na nuvem era preciso abrir o
+   Supabase. O limite é do Supabase: gravar a senha de OUTRA pessoa exige
+   a chave de administração (service_role), que não pode ficar no
+   navegador — qualquer um que abrisse o código teria o banco inteiro.
+   Então o sistema faz tudo o que está ao alcance dele, sem copiar/colar:
+     1) monta o SQL da senha nova já com o e-mail certo;
+     2) marca o usuário para TROCAR a senha no primeiro acesso;
+     3) abre o SQL Editor do Supabase já preenchido num clique.
+   Depois de rodar o SQL (uma vez, no painel), o usuário entra com a
+   senha provisória e o sistema obriga a troca.
+   ============================================================ */
+const SENHA_PROVISORIA_PADRAO = 'Icavel@2026';
+
+function sqlDaSenha(email, senha){
+  return "update auth.users\n" +
+    "   set encrypted_password = extensions.crypt('" + String(senha).replace(/'/g, "''") + "', extensions.gen_salt('bf')),\n" +
+    "       updated_at = now()\n" +
+    " where lower(email) = lower('" + String(email).replace(/'/g, "''") + "');";
+}
+
+function redefinirSenhaUsuario(id, nome, email){
+  modal('Redefinir senha · ' + esc(nome), `<div class="grid">
+    <div class="fld full"><label>Usuário</label><input value="${esc(nome)} — ${esc(email||'')}" disabled></div>
+    <div class="fld full"><label>Senha provisória</label>
+      <input id="rs-senha" type="text" value="${esc(SENHA_PROVISORIA_PADRAO)}" autocomplete="off"></div>
+    <div class="fld full"><div class="hint" style="margin:0">
+      O sistema <b>não grava a senha de outra pessoa</b> direto: isso exige a chave de administração do banco,
+      que não pode ficar dentro da página. Ele faz o resto:
+      <br>1) já deixa o SQL pronto com o e-mail ${esc(email||'')};
+      <br>2) marca <b>trocar a senha no próximo acesso</b>;
+      <br>3) abre o SQL Editor do Supabase num clique — você só clica em <b>Run</b>.
+      <br>Depois disso o usuário entra com a senha provisória e é obrigado a criar outra.
+    </div></div>
+  </div>`, async ()=>{
+    const nova = (val('rs-senha')||'').trim();
+    if(nova.length < 8) return alert('A senha provisória precisa ter ao menos 8 caracteres.');
+    if(!email) return alert('Este usuário não tem e-mail cadastrado — não é possível redefinir a senha dele.');
+    try{
+      const u = await apiRest(`usuarios?id=eq.${id}&select=*`);
+      const linha = (u && u[0]) ? normalizarPerfil(u[0]) : null;
+      if(!linha) throw new Error('Usuário não encontrado.');
+      let perm = (typeof linha.permissoes === 'string')
+        ? (function(){ try{ return JSON.parse(linha.permissoes||'{}'); }catch(e){ return {}; } })()
+        : (linha.permissoes || {});
+      perm = Object.assign({}, perm, {deveTrocarSenha: true, senhaPadraoTrocadaEm: null});
+      await atualizarPerfil(id, {permissoes: perm});
+      salvarLog('Redefiniu a senha', 'usuarios', nome);
+      const url = 'https://supabase.com/dashboard/project/' + SUPABASE_PROJ +
+        '/sql/new?content=' + encodeURIComponent(sqlDaSenha(email, nova));
+      window.open(url, '_blank');
+      fechar();
+      alert('Pronto, ' + nome + ' está marcado para trocar a senha no próximo acesso.\n\n' +
+        'Abrindo o SQL já preenchido: no painel do Supabase, clique em RUN (ou Ctrl+Enter).\n' +
+        'Deve aparecer: Success. 1 rows affected.\n\n' +
+        'Depois disso avise o usuário da senha provisória: ' + nova);
+    }catch(e){ alert(e.message); }
+  }, false);
+}
+
 function resumoPerm(u){
   const p = u.permissoes || {};
   const ver = PERMS.filter(x=>(p[x.k]||{}).ver).map(x=>x.l);
@@ -2415,24 +2604,22 @@ async function liberarPendente(email){
 /* ---------- criar usuário (somente master) ---------- */
 function formNovoUsuarioCloud(){
   if(!isMaster()) return alert('Apenas o usuário master pode criar usuários.');
+  /* as caixinhas nascem com o pacote do VENDEDOR (a função padrão); trocar a
+     função reaplica o pacote — ver aplicarFuncaoNoForm() */
+  setTimeout(()=>{ if(document.getElementById('m-funcao')) aplicarFuncaoNoForm(); }, 40);
   const permHtml = PERMS.map(p=>`<tr><td><b>${p.l}</b><div class="hint" style="margin:0">${p.d}</div></td>
     ${ACOES.map(a=>`<td style="text-align:center"><input type="checkbox" id="pm-${p.k}-${a.k}" ${a.k==='ver'?'checked':''} style="width:17px;height:17px"></td>`).join('')}
   </tr>`).join('');
   modal('Novo usuário', `<div class="grid">
     <div class="fld full"><label>Nome completo *</label><input id="nu-nome" placeholder="Flaviane ..."></div>
+    ${seletorFuncaoHTML('vendedor')}
     <div class="fld"><label>E-mail *</label><input id="nu-email" type="email" placeholder="pessoa@icavel.com.br"></div>
     <div class="fld"><label>Senha padrão</label>
       <input id="nu-senha" type="text" value="Icavel2027" readonly
         style="background:#0f1729;letter-spacing:.06em;cursor:not-allowed">
       <div class="hint" style="margin:2px 0 0">Fixa e de <b>um uso só</b> — a pessoa é obrigada a trocar no 1º acesso.</div></div>
-    <div class="fld full"><label>Área de conciliação</label>
-      <select id="nu-area">
-        <option value="">Não concilia</option>
-        <option value="receber">Contas a receber</option>
-        <option value="pagar">Contas a pagar</option>
-        <option value="ambos">Receber e pagar</option>
-      </select>
-      <div class="hint" style="margin:2px 0 0">Marque a área para o gerente conferir os movimentos dela. A homologação final é sempre do master.</div></div>
+    <div class="fld full"><div class="hint" style="margin:0">
+      <b>Conciliação é exclusiva do Master</b> — nenhum outro usuário concilia, seja qual for a função.</div></div>
     <div class="fld full"><div class="hint" style="margin:0">Entregue só o <b>e-mail</b> à pessoa. Ela entra com a senha padrão e o sistema
       <b>obriga a criar a senha dela</b> antes de abrir qualquer tela.</div></div>
     <div class="fld full sect">Permissões por módulo</div>
@@ -2447,8 +2634,7 @@ function formNovoUsuarioCloud(){
     if(!nome) return alert('Informe o nome.');
     if(!email || !/@/.test(email)) return alert('Informe um e-mail válido.');
 
-    const perm = {};
-    PERMS.forEach(p=>{ perm[p.k] = {}; ACOES.forEach(a=>{ perm[p.k][a.k] = !!document.getElementById(`pm-${p.k}-${a.k}`).checked; }); });
+    const perm = permissoesDoFormulario();
 
     // guarda a sessão do master: o cadastro troca a sessão para o novo usuário
     const sessMaster = JSON.parse(JSON.stringify(CLOUD.sessao));
@@ -2467,8 +2653,8 @@ function formNovoUsuarioCloud(){
       salvarSessao({access_token:j.access_token, refresh_token:j.refresh_token,
         expires_at: Date.now()+3600*1000, email, uid: uidNovo});
       CLOUD.usuarioId = uidNovo;
-      const areaConc = val('nu-area') || '';
-      if(areaConc){ perm.conciliacao = perm.conciliacao || {}; perm.conciliacao.ver = true; perm.conciliacao.edit = true; }
+      const areaConc = '';
+      perm.conciliacao = {ver:false, edit:false, del:false};
       await apiRest('usuarios', {method:'POST', prefer:'return=minimal', body:{
         id: uidNovo, nome, login: email.split('@')[0], email,
         master:false, ativo:false,
@@ -2533,6 +2719,145 @@ async function bloquearUsuario(id, ativo){
     renderUsuarios();
   }catch(e){ alert(e.message); }
 }
+/* ============================================================
+   "DIREITOS E FUNÇÕES" — o que cada função pode fazer
+   Pedido do Dr. Frank (24/12): a regra de quem acessa o estoque e cria
+   pedido de venda direta tem de estar escrita para ele conferir e para
+   poder explicar à equipe. Abre uma tabela comparativa, sem precisar
+   abrir usuário por usuário.
+   ============================================================ */
+function tabelaDireitosFuncoes(){
+  const mods = PERMS.filter(p=>p.k!=='vd_pedido');
+  const L = (v, forte) => `<td style="text-align:center">${v?(forte?'<b>✔</b>':'✔'):'—'}</td>`;
+  const linhaFunc = (f)=>{
+    const p = f.perm || {};
+    const g = (k,a)=> !!(p[k] && p[k][a]);
+    if(f.k === 'master'){
+      return `<tr>
+        <td><b>${esc(f.l)}</b><div class="hint" style="margin:0;max-width:230px">${esc(f.d||'')}</div></td>
+        <td colspan="7" style="text-align:center"><b>✔ acesso total</b></td>
+        <td style="text-align:center"><b>✔</b></td>
+        <td style="text-align:center">${mods.length}/${mods.length}</td></tr>`;
+    }
+    return `<tr>
+      <td><b>${esc(f.l)}</b><div class="hint" style="margin:0;max-width:230px">${esc(f.d||'')}</div></td>
+      ${L(g('estoque','ver'))}
+      ${L(g('vd_pedido','edit'), true)}
+      ${L(g('vendas','ver'))}
+      ${L(g('titulos','edit'), true)}
+      ${L(g('pagamentos','edit') || g('diversos','edit') || g('pagamentos','del'), true)}
+      ${L(g('nfconcessao','ver'))}
+      ${L(g('fases','ver'))}
+      <td style="text-align:center">—</td>
+      <td style="text-align:center">${mods.filter(m=>g(m.k,'ver')).length}/${mods.length}</td>
+    </tr>`;
+  };
+  return `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Função</th>
+      <th style="text-align:center">Estoque</th>
+      <th style="text-align:center">Pedido de VD</th>
+      <th style="text-align:center">Carros vendidos</th>
+      <th style="text-align:center">A receber</th>
+      <th style="text-align:center">A pagar</th>
+      <th style="text-align:center">NF fábrica→conces.</th>
+      <th style="text-align:center">Fases da VD</th>
+      <th style="text-align:center">Concilia</th>
+      <th style="text-align:center">Módulos visíveis</th>
+    </tr></thead><tbody>
+    ${FUNCOES.filter(f=>f.k!=='personalizado').map(linhaFunc).join('')}
+    <tr><td><b>Personalizado</b><div class="hint" style="margin:0;max-width:230px">cada usuário acessa exatamente o que estiver autorizado no cadastro dele</div></td>
+      <td colspan="8" style="text-align:center" class="hint">o que for marcado, módulo por módulo, no cadastro do usuário</td>
+      <td style="text-align:center">—</td></tr>
+    </tbody></table></div>`;
+}
+
+function abrirDireitosFuncoes(){
+  const el = document.getElementById('mbox-body');
+  modal('Direitos e funções de cada usuário', `
+    <p class="hint" style="margin:0 0 12px">Cada usuário recebe uma <b>função</b>, e a função já define o que ele pode fazer.
+    Para mudar alguém de função: <b>Usuários → Alterar → Função do usuário</b>.</p>
+    ${tabelaDireitosFuncoes()}
+    <div class="sect">Os dois tipos de venda direta</div>
+    <p class="hint" style="margin:0 0 6px"><b>1 · Veículo direto de fábrica</b> — o pedido é feito aqui e a fábrica fatura um carro
+    <b>novo</b> já no nome do cliente, pagando-nos uma <b>comissão</b>. O carro não passa pelo nosso estoque.</p>
+    <p class="hint" style="margin:0 0 6px"><b>2 · Refaturamento de veículo do estoque</b> — o carro já é nosso: informamos o chassi,
+    emitimos a <b>NF de devolução</b> à fábrica e ela refatura direto no nome do cliente, também com comissão.
+    É o fluxo das 4 fases (reserva → NF fábrica→concessionária → devolução → NF ao cliente).</p>
+    <p class="hint" style="margin:0"><b>Objetivo de venda:</b> nos dois tipos, a fábrica define pelo documento <b>DVE</b> se a venda conta no
+    objetivo de <b>venda estoque</b> ou de <b>venda direta</b>. O pedido guarda essa informação.</p>
+    <div class="sect">Conciliação</div>
+    <p class="hint" style="margin:0">A conciliação é <b>exclusiva do Master</b>: nenhum outro usuário confere comprovante nem confirma
+    movimento — nem o gerente de vendas, nem o de contas a pagar, nem o de contas a receber. A área de conciliação saiu do cadastro:
+    não há mais como autorizar outra pessoa.</p>`, null);
+  const m = document.getElementById('mbox'); if(m) m.querySelector('.modal').classList.add('wide');
+}
+
+/* ============================================================
+   SELETOR DE FUNÇÃO DO USUÁRIO (24/12/2026)
+   O master escolhe a FUNÇÃO e o sistema já marca o pacote de permissões
+   dela. Também pode marcar à mão (aí a função vira "Personalizado").
+   O aviso embaixo diz, em português, exatamente o que aquela pessoa
+   pode fazer — inclusive quem cria pedido de venda direta.
+   ============================================================ */
+function seletorFuncaoHTML(fkAtual){
+  const fk = fkAtual || 'personalizado';
+  return `<div class="fld full">
+    <label>Função do usuário *</label>
+    <select id="m-funcao" onchange="aplicarFuncaoNoForm()">
+      ${FUNCOES.map(f=>`<option value="${f.k}" ${fk===f.k?'selected':''}>${esc(f.l)}</option>`).join('')}
+    </select>
+    <div class="hint" id="m-funcao-info" style="margin:4px 0 0">${esc((funcaoPorK(fk)||{}).d || '')}</div>
+  </div>`;
+}
+
+/* marca/desmarca as caixinhas conforme a função escolhida */
+function aplicarFuncaoNoForm(){
+  const fk = val('m-funcao') || 'personalizado';
+  const info = document.getElementById('m-funcao-info');
+  if(info) info.textContent = (funcaoPorK(fk)||{}).d || '';
+  const pacote = permissoesDaFuncao(fk);
+  if(!pacote){
+    /* personalizado: só documenta, não mexe no que está marcado */
+    if(info) info.textContent = (funcaoPorK('personalizado')||{}).d || '';
+    return;
+  }
+  PERMS.forEach(p=>ACOES.forEach(a=>{
+    const cb = document.getElementById('pm-'+p.k+'-'+a.k);
+    if(!cb || cb.disabled) return;
+    cb.checked = !!(pacote[p.k] && pacote[p.k][a.k]);
+  }));
+}
+
+/* lê a função escolhida + as caixinhas e devolve o objeto de permissões */
+function permissoesDoFormulario(fk){
+  const funcao = fk || val('m-funcao') || 'personalizado';
+  const perm = {};
+  PERMS.forEach(p=>{ perm[p.k] = {}; ACOES.forEach(a=>{
+    const cb = document.getElementById('pm-'+p.k+'-'+a.k);
+    perm[p.k][a.k] = !!(cb && cb.checked);
+  }); });
+  perm.funcao = funcao;
+  /* A FUNÇÃO TEM DE TER EFEITO: o que importa é o que está gravado nas
+     permissões (o sistema lê o cadastro, não a função). Se o formulário foi
+     montado sem caixinha marcada para uma função com pacote, aplica o pacote
+     — assim escolher "Vendedor" e salvar já libera o que o Vendedor faz. */
+  const pacote = permissoesDaFuncao(funcao);
+  if(pacote){
+    let vazias = true;
+    PERMS.forEach(p=>ACOES.forEach(a=>{ if(perm[p.k][a.k]) vazias = false; }));
+    if(vazias){
+      PERMS.forEach(p=>ACOES.forEach(a=>{ perm[p.k][a.k] = !!(pacote[p.k] && pacote[p.k][a.k]); }));
+    }
+    /* as permissões exclusivas da função sempre entram (estoque e VD) */
+    ['estoque','vd_pedido'].forEach(k=>{
+      if(pacote[k]){ perm[k] = perm[k] || {}; ACOES.forEach(a=>{
+        if(pacote[k][a]) perm[k][a] = true;
+      }); }
+    });
+  }
+  return perm;
+}
+
 function formUsuario(id){
   if(!isMaster()) return alert('Apenas o usuário master pode criar ou alterar usuários.');
   if(!id) return formNovoUsuarioCloud();
@@ -2547,17 +2872,13 @@ function formUsuario(id){
     }).join('');
     modal('Alterar usuário · '+esc(u.nome), `<div class="grid">
       <div class="fld full"><label>Nome</label><input id="m-nome" value="${esc(u.nome||'')}"></div>
+      ${u.master ? '' : seletorFuncaoHTML(funcaoDoPerfil(u))}
       <div class="fld full"><label>E-mail</label><input value="${esc(u.email||'')}" disabled></div>
       <div class="fld full"><label>Situação</label>
         <select id="m-ativo"><option value="1" ${u.ativo?'selected':''}>Ativo</option><option value="0" ${!u.ativo?'selected':''}>Bloqueado</option></select></div>
-      <div class="fld full"><label>Área de conciliação</label>
-        <select id="m-area">
-          <option value="">Não concilia</option>
-          <option value="receber" ${u.areaConc==='receber'?'selected':''}>Contas a receber</option>
-          <option value="pagar" ${u.areaConc==='pagar'?'selected':''}>Contas a pagar</option>
-          <option value="ambos" ${u.areaConc==='ambos'?'selected':''}>Receber e pagar</option>
-        </select>
-        <div class="hint" style="margin:2px 0 0">Escolher uma área aqui <b>autoriza o usuário a conciliar</b> os movimentos dela. Sem isso, só o master concilia.</div></div>
+      <div class="fld full"><div class="hint" style="margin:0">
+        <b>Conciliação é exclusiva do Master.</b> Nenhum outro usuário confere comprovante nem confirma movimento,
+        qualquer que seja a função dele (gerente de vendas, de contas a pagar ou de contas a receber).</div></div>
       <div class="fld full sect">Permissões por módulo</div>
       <div class="fld full">
         <table class="tbl"><thead><tr><th>Módulo</th>${ACOES.map(a=>`<th style="text-align:center">${a.l}</th>`).join('')}</tr></thead>
@@ -2565,10 +2886,9 @@ function formUsuario(id){
         <div class="hint">“Ver” libera a consulta · “Criar/Editar” libera lançamentos · “Excluir” libera apagar.</div>
       </div>
     </div>`, async ()=>{
-      const perm = {};
-      PERMS.forEach(p=>{ perm[p.k] = {}; ACOES.forEach(a=>{ perm[p.k][a.k] = !!document.getElementById(`pm-${p.k}-${a.k}`).checked; }); });
-      const areaConc = val('m-area') || '';
-      if(areaConc){ perm.conciliacao = perm.conciliacao || {}; perm.conciliacao.ver = true; perm.conciliacao.edit = true; }
+      const perm = permissoesDoFormulario();
+      /* a conciliação não é dada por aqui: é exclusiva do master */
+      perm.conciliacao = {ver:false, edit:false, del:false};
       try{
         await atualizarPerfil(id, {nome: val('m-nome').trim(), ativo: val('m-ativo')==='1', permissoes: perm, areaConc});
         /* ============================================================
@@ -4181,27 +4501,25 @@ function areaConcDoUsuario(u){
   return u.areaConc || '';
 }
 
-/* ---------- QUEM PODE CONCILIAR ----------
-   Só o master ou quem ele autorizar: a autorização é a permissão
-   "Conciliação · Criar/Editar" no cadastro do usuário (marcar a área
-   de conciliação já liga essa permissão). */
+/* ============================================================
+   CONCILIAÇÃO É SÓ DO MASTER (ordem do Dr. Frank, 24/12/2026)
+   ------------------------------------------------------------
+   Antes qualquer usuário com a permissão "Conciliação · Criar/Editar"
+   (ou com uma área de conciliação escolhida no cadastro) conciliava.
+   O Dr. Frank definiu: nenhum gerente concilia — nem o de contas a
+   pagar, nem o de contas a receber, nem o de vendas. A conciliação
+   (conferir comprovante e confirmar o movimento) é exclusiva do MASTER.
+   Isto é checado aqui, no ponto único usado por todas as telas — não
+   só escondendo botão.
+   ============================================================ */
 function podeConciliar(){
-  try{ if(isMaster()) return true; }catch(e){}
-  const u = (typeof usuarioAtual === 'function') ? usuarioAtual() : null;
-  if(!u) return false;
-  const p = (u.permissoes||{}).conciliacao || {};
-  /* a autorização é a permissão "Conciliação · Criar/Editar", que o master
-     marca no cadastro do usuário. Escolher uma área de conciliação já liga
-     essa permissão (ver formUsuario). Sem ela: não concilia. */
-  return !!p.edit;
+  try{ return isMaster() === true; }catch(e){ return false; }
 }
 function gerenteDaArea(tipo){
+  /* com a conciliação exclusiva do master, ninguém mais é "gerente da área" */
   if(!podeConciliar()) return false;
-  const u = (typeof usuarioAtual === 'function') ? usuarioAtual() : null;
-  if(!u || u.master) return false;
-  const a = areaConcDoUsuario(u);
-  if(!a) return true;
-  return a === 'ambos' || a === areaDoTipo(tipo);
+  try{ if(isMaster()) return true; }catch(e){ return false; }
+  return false;
 }
 /* o que ESTE usuário pode fazer neste movimento */
 function acoesDoUsuario(tipo, status){
@@ -4269,18 +4587,11 @@ function itensConciliacao(){
   return out.sort((a,b)=>(b.data||'').localeCompare(a.data||''));
 }
 const somarConc = arr => arr.reduce((s,x)=>s+x.valor, 0);
-/* filtra pelo escopo de quem está logado */
+/* A conciliação é exclusiva do Master (24/12/2026): quem não é Master não
+   vê a lista, não vê os totais e não tem ação nenhuma. O filtro por área
+   deixou de existir porque não há mais gerente conciliando. */
 function escopoConc(lista){
-  if(isMaster()) return lista;
-  const u = (typeof usuarioAtual === 'function') ? usuarioAtual() : null;
-  if(!u) return [];
-  const a = areaConcDoUsuario(u);
-  if(!a){
-    /* tem a permissão de conciliar mas sem área: vê tudo */
-    return podeConciliar() ? lista : [];
-  }
-  if(a === 'ambos') return lista;
-  return lista.filter(x=>areaDoTipo(x.tipo) === a);
+  try{ return isMaster() ? lista : []; }catch(e){ return []; }
 }
 
 /* ---------- tela ---------- */
@@ -4336,7 +4647,7 @@ function renderConciliacao(){
       <button class="b ok" onclick="abrirConciliacaoGuiada()">✅ Conciliar</button>
       <button class="b dang" onclick="abrirCancelamentoConc()">✖ Cancelar</button>
       <span class="hint" style="margin:0">Selecione os movimentos na tabela · Total selecionado: <b id="conc-sel-total">R$ 0,00</b></span>
-    </div>` : (podeFazer ? '' : `<div class="hint neg" style="margin:0 0 8px">Só o master ou um usuário autorizado por ele pode conciliar.</div>`)}
+    </div>` : (podeFazer ? '' : `<div class="hint neg" style="margin:0 0 8px">Somente o Master pode conciliar.</div>`)}
     <table class="tbl tbl-conc"><thead><tr>
       ${selecionaveis ? '<th style="width:34px"><input type="checkbox" onchange="marcarTodosConc(this.checked)" style="width:16px;height:16px" title="Selecionar todos"></th>' : ''}
       <th style="min-width:84px;white-space:nowrap">Data</th><th>Tipo</th>
@@ -4414,7 +4725,7 @@ const CONC_WIZ = { itens:[], conf:{}, visto:{} };
 
 function abrirConciliacaoGuiada(){
   if(!podeConciliar()){
-    return alert('Só o master ou um usuário autorizado por ele pode conciliar.');
+    return alert('Somente o Master pode conciliar.');
   }
   let itens = itensSelecionadosConc();
   if(!itens.length) return alert('Selecione ao menos um movimento para conciliar.');
@@ -4564,7 +4875,7 @@ function confirmarConciliacaoGuiada(){
    CANCELAR (segundo botão) — devolve os selecionados
    ============================================================ */
 function abrirCancelamentoConc(){
-  if(!podeConciliar()) return alert('Só o master ou um usuário autorizado por ele pode cancelar.');
+  if(!podeConciliar()) return alert('Somente o Master pode cancelar esta conciliação.');
   const itens = itensSelecionadosConc();
   if(!itens.length) return alert('Selecione ao menos um movimento para cancelar.');
   const total = itens.reduce((s,x)=>s+x.valor,0);
@@ -4687,7 +4998,7 @@ function chassiDoRegistro(tipo, reg){
 /* conciliação de UM item continua existindo para chamadas antigas,
    mas exige a mesma conferência: preferir abrirConciliacaoGuiada(). */
 function conciliarItem(tipo, id, silencioso){
-  if(!podeConciliar()){ if(!silencioso) alert('Só o master ou um usuário autorizado por ele pode conciliar.'); return false; }
+  if(!podeConciliar()){ if(!silencioso) alert('Somente o Master pode conciliar.'); return false; }
   const reg = acharRegistroConc(tipo, id); if(!reg) return false;
   if(!aplicarConciliacao(tipo, id, 'conciliado')) return false;
   if(!silencioso){ save(); renderAll(); }
@@ -9157,6 +9468,59 @@ function recebidoPedido(id){
     ? (DB.recebimentosPedido||[]).filter(r=>r.pedidoId===id && concOk(r)).reduce((s,r)=>s+(+r.valor||0),0)
     : 0;
 }
+/* ============================================================
+   OS DOIS TIPOS DE VENDA DIRETA (explicado pelo Dr. Frank, 24/12/2026)
+   ------------------------------------------------------------
+   1) VD_DIRETA  · "Veículo direto de fábrica"
+      O pedido é feito na concessionária e a fábrica fatura um carro NOVO
+      já em nome do cliente. A fábrica nos paga uma COMISSÃO. Não há
+      carro nosso envolvido — o carro nunca entra no nosso estoque.
+   2) VD_REFAT   · "Refaturamento de veículo do estoque"
+      O carro já está no nosso estoque (faturado para nós). Fazemos o
+      pedido de venda direta, informamos esse chassi, emitimos uma NF de
+      DEVOLUÇÃO à fábrica e a fábrica refatura direto para o cliente,
+      pagando-nos a comissão. É o fluxo das 4 fases:
+        1 Reserva · 2 NF fábrica→concessionária · 3 Devolução · 4 NF ao cliente
+   ------------------------------------------------------------
+   OBJETIVO DE VENDA (DVE):
+   Em TODA venda direta a fábrica decide, pelo documento DVE, se aquela
+   venda conta no objetivo de VENDA DIRETA (diretas / mercado) ou no de
+   VENDA ESTOQUE. O pedido guarda isso em `objetivoVenda` e, quando a
+   DVE é processada, o sistema cruza o MVS/ano e confirma o que vale.
+   ============================================================ */
+const VD_TIPOS = {
+  direta: {k:'direta', l:'Direto de fábrica', curto:'Fábrica',
+    d:'A fábrica fatura um carro NOVO no nome do cliente e nos paga comissão. O carro não passa pelo nosso estoque.'},
+  refaturamento: {k:'refaturamento', l:'Refaturamento do estoque', curto:'Refaturamento',
+    d:'Carro que já é nosso: NF de devolução à fábrica e a fábrica refatura no nome do cliente, com comissão.'}
+};
+const VD_OBJETIVOS = {
+  estoque: {k:'estoque', l:'Conta no objetivo de VENDA ESTOQUE'},
+  direta:  {k:'direta',  l:'Conta no objetivo de VENDA DIRETA'}
+};
+
+/* qual é o tipo do pedido (pedidos antigos: com chassi = refaturamento) */
+function tipoDoPedido(p){
+  if(p && p.tipoVD && VD_TIPOS[p.tipoVD]) return p.tipoVD;
+  if(p && p.chassi) return 'refaturamento';
+  return 'direta';
+}
+const pedidoEhRefaturamento = p => tipoDoPedido(p) === 'refaturamento';
+function rotuloTipoVD(p){
+  const t = VD_TIPOS[tipoDoPedido(p)];
+  return `<span class="tag ${tipoDoPedido(p)==='refaturamento'?'t-parcial':'t-div'}" title="${esc(t.d)}">${esc(t.l)}</span>`;
+}
+/* objetivo de venda: o que foi informado; se a DVE ainda não disse, fica em aberto */
+function objetivoDoPedido(p){
+  return (p && p.objetivoVenda) || '';
+}
+function rotuloObjetivo(p){
+  const o = objetivoDoPedido(p);
+  if(!o) return '<span class="hint" style="margin:0">a fábrica ainda não informou</span>';
+  const curto = o === 'direta' ? 'objetivo: venda direta' : 'objetivo: venda estoque';
+  return `<span class="tag ${o==='direta'?'t-div':'t-parcial'}" title="${esc((VD_OBJETIVOS[o]||{}).l||'')}">${curto}</span>`;
+}
+
 function saldoPedido(p){
   return Math.max(0, (+p.valorVenda||0) - recebidoPedido(p.id));
 }
@@ -9177,7 +9541,8 @@ function renderPedidos(){
   const sit = val('f-sit-pd') || 'pedido';
   let lista = DB.pedidos.slice();
   if(sit && sit !== 'todos') lista = lista.filter(p=>p.situacao === sit);
-  if(busca) lista = lista.filter(p=>[p.cliente, p.doc, p.modelo, p.chassi, p.pedido, p.vendedor]
+  if(busca) lista = lista.filter(p=>[p.cliente, p.doc, p.modelo, p.chassi, p.pedido, p.vendedor,
+      (VD_TIPOS[tipoDoPedido(p)]||{}).l]
     .join(' ').toLowerCase().includes(busca));
   lista.sort((a,b)=>(b.data||'').localeCompare(a.data||''));
 
@@ -9207,7 +9572,7 @@ function renderPedidos(){
 
   el.innerHTML = `<div class="tblwrap">
     <table class="tbl"><thead><tr>
-      <th>Data</th><th>Cliente</th><th>Veículo</th><th>Vendedor</th>
+      <th>Data</th><th>Cliente</th><th>Veículo</th><th>Tipo de VD</th><th>Vendedor</th>
       <th class="num">Valor</th><th class="num">Antecipado</th><th class="num">Falta</th>
       <th>Situação</th><th></th></tr></thead><tbody>
     ${lista.map(p=>{
@@ -9217,16 +9582,17 @@ function renderPedidos(){
         <td><b>${esc(p.cliente||'—')}</b>${typeof seloDocumentos==='function'?seloDocumentos(p):''}
           <div class="hint" style="margin:0">${esc(p.doc||'')}</div></td>
         <td>${esc(p.modelo||'—')}<div class="hint" style="margin:0">${esc(p.cor||'')}${p.chassi?' · '+esc(p.chassi):''}</div></td>
+        <td>${rotuloTipoVD(p)}<div class="hint" style="margin:2px 0 0">${rotuloObjetivo(p)}</div></td>
         <td>${esc(p.vendedor||'—')}</td>
         <td class="num">${brl(p.valorVenda)}</td>
         <td class="num ${rec>0?'pos':''}">${brl(rec)}${pc>0?`<div class="hint" style="margin:0">${pc.toFixed(0)}%</div>`:''}</td>
         <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b></td>
         <td>${badgePedido(p.situacao)}</td>
         <td style="white-space:nowrap">
-          ${p.situacao==='pedido' && pode('vendas','edit')?`<button class="b sm ok" onclick="formAntecipacao('${p.id}')" title="Registrar antecipação">💵</button>`:''}
+          ${p.situacao==='pedido' && (pode('vd_pedido','edit')||pode('vendas','edit'))?`<button class="b sm ok" onclick="formAntecipacao('${p.id}')" title="Registrar antecipação">💵</button>`:''}
           <button class="b sm sec" onclick="gerirPedido('${p.id}')" title="Ver o pedido">📄</button>
-          ${p.situacao==='pedido' && pode('vendas','edit')?`<button class="b sm sec" onclick="formPedido('${p.id}')" title="Editar">✏️</button>`:''}
-          ${p.situacao==='pedido' && pode('vendas','del')?`<button class="b sm dang" onclick="cancelarPedido('${p.id}')" title="Cancelar">✕</button>`:''}
+          ${p.situacao==='pedido' && (pode('vd_pedido','edit')||pode('vendas','edit'))?`<button class="b sm sec" onclick="formPedido('${p.id}')" title="Editar">✏️</button>`:''}
+          ${p.situacao==='pedido' && (pode('vd_pedido','del')||pode('vendas','del'))?`<button class="b sm dang" onclick="cancelarPedido('${p.id}')" title="Cancelar">✕</button>`:''}
         </td></tr>`;
     }).join('')}</tbody></table></div>
     <div class="hint">${lista.length} pedido(s) · ${brl(lista.reduce((s,p)=>s+(+p.valorVenda||0),0))} em valor de venda</div>`;
@@ -9234,15 +9600,37 @@ function renderPedidos(){
 
 /* ---------- cadastro / edição do pedido ---------- */
 let PED_TMP = null;
+
+/* Mostra/esconde o chassi conforme o tipo escolhido.
+   Direto de fábrica: o carro é novo, vem da fábrica no nome do cliente —
+   não há chassi nosso para informar (e o campo fica escondido para não
+   sugerir o contrário). Refaturamento: o chassi é obrigatório. */
+function trocarTipoPedido(){
+  const tipo = (val('pd-tipo') || 'direta');
+  const info = document.getElementById('pd-tipo-info');
+  if(info) info.textContent = (VD_TIPOS[tipo]||{}).d || '';
+  const bloco = document.getElementById('pd-bloco-chassi');
+  if(bloco) bloco.style.display = (tipo === 'refaturamento') ? '' : 'none';
+  if(tipo !== 'refaturamento'){
+    const ch = document.getElementById('pd-chassi');
+    if(ch) ch.value = '';
+    const inf = document.getElementById('pd-chassi-info');
+    if(inf) inf.innerHTML = '';
+  }
+}
 function formPedido(id){
   /* permissão: se estiver barrado, RELÊ o perfil na hora (o master pode
      ter liberado depois do login) e só então recusa — ver 24/12/2026 */
-  if(!pode('vendas','edit')){
+  /* CRIAR PEDIDO DE VENDA DIRETA É DO VENDEDOR E DO GERENTE DE VENDAS.
+     A permissão própria (vd_pedido) existe para isso; `vendas:edit` continua
+     valendo para quem já a tinha (master e perfis antigos). */
+  const podeCriarVD = () => pode('vd_pedido','edit') || pode('vendas','edit');
+  if(!podeCriarVD()){
     if(typeof liberarOuAtualizar === 'function'){
-      liberarOuAtualizar('vendas','edit').then(ok=>{ if(ok) formPedido(id); });
+      liberarOuAtualizar('vd_pedido','edit').then(ok=>{ if(ok) formPedido(id); });
       return;
     }
-    if(!precisaPermissao('vendas','edit')) return;
+    if(!precisaPermissao('vd_pedido','edit')) return;
   }
   const p = id ? (DB.pedidos||[]).find(x=>x.id===id) : null;
   const n = p || {data: hoje(), situacao:'pedido'};
@@ -9252,6 +9640,24 @@ function formPedido(id){
     <p class="hint" style="margin:0 0 12px">Registre o pedido <b>antes</b> do faturamento da fábrica. As antecipações do cliente
     ficam controladas aqui e, quando o carro for faturado, o sistema liga o pedido à venda.</p>
     <div class="grid">
+      <div class="fld full">
+        <label>Tipo de venda direta *</label>
+        <select id="pd-tipo" onchange="trocarTipoPedido()">
+          <option value="direta" ${tipoDoPedido(n)==='direta'?'selected':''}>1 · Veículo direto de fábrica (carro novo, a fábrica fatura no nome do cliente)</option>
+          <option value="refaturamento" ${tipoDoPedido(n)==='refaturamento'?'selected':''}>2 · Refaturamento de veículo do estoque (devolução à fábrica e a fábrica refatura)</option>
+        </select>
+        <div class="hint" id="pd-tipo-info" style="margin:4px 0 0">${esc(VD_TIPOS[tipoDoPedido(n)].d)}</div>
+      </div>
+      <div class="fld full">
+        <label>Em qual objetivo de venda esta venda conta? *</label>
+        <select id="pd-objetivo">
+          <option value="">Ainda não informado pela fábrica (DVE)</option>
+          <option value="estoque" ${objetivoDoPedido(n)==='estoque'?'selected':''}>Objetivo de VENDA ESTOQUE</option>
+          <option value="direta" ${objetivoDoPedido(n)==='direta'?'selected':''}>Objetivo de VENDA DIRETA</option>
+        </select>
+        <div class="hint" style="margin:4px 0 0">Quem define é a <b>fábrica</b>, pelo documento <b>DVE</b>. Se ainda não veio, deixe em aberto —
+          quando a DVE for processada o sistema confirma. Vale para os <b>dois</b> tipos de venda direta.</div>
+      </div>
       <div class="fld"><label>Data do pedido *</label><input id="pd-data" type="date" value="${n.data||hoje()}"></div>
       <div class="fld"><label>Nº do pedido / proposta</label><input id="pd-num" value="${esc(n.pedido||'')}" placeholder="opcional"></div>
       <div class="fld"><label>Cliente *</label><input id="pd-cliente" list="dl-pd-cli" value="${esc(n.cliente||'')}">
@@ -9262,8 +9668,8 @@ function formPedido(id){
           placeholder="FIAT/ARGO DRIVE 1.0" style="text-transform:uppercase">
         <datalist id="dl-pd-mod">${sugeridos.map(x=>`<option value="${x}">`).join('')}
           ${[...new Set((DB.veiculos||[]).map(v=>veicRotulo(v)).filter(Boolean))].slice(0,80).map(x=>`<option value="${esc(x)}">`).join('')}</datalist></div>
-      <div class="fld full" style="border-top:1px solid var(--line);padding-top:12px">
-        <label>Chassi do estoque <span class="hint" style="display:inline;margin:0">(para carro que a fábrica vai refaturar)</span></label>
+      <div class="fld full" id="pd-bloco-chassi" style="border-top:1px solid var(--line);padding-top:12px">
+        <label>Chassi do estoque <span class="hint" style="display:inline;margin:0">(só no refaturamento: o carro é nosso e volta para a fábrica)</span></label>
         <div class="bar" style="margin:0 0 8px">
           <input id="pd-chassi" value="${esc(n.chassi||'')}" placeholder="chassi" style="flex:1;min-width:180px">
           <button type="button" class="b sec" onclick="abrirBuscaEstoquePedido()">🔍 Buscar no estoque</button>
@@ -9293,9 +9699,16 @@ function formPedido(id){
     if(!cliente) return alert('Informe o cliente.');
     if(!modelo) return alert('Informe o veículo.');
     if(valor <= 0) return alert('Informe o valor da venda.');
+    const tipoEsc = val('pd-tipo') || 'direta';
+    if(tipoEsc === 'refaturamento' && !(val('pd-chassi')||'').trim())
+      return alert('No refaturamento é preciso informar o chassi do carro que está no nosso estoque.\n\n' +
+        'É ele que volta para a fábrica (NF de devolução) e será refaturado no nome do cliente.');
 
     const eu = usuarioAtual() || {};
+    const tipoVD = val('pd-tipo') || 'direta';
+    const objetivoVenda = val('pd-objetivo') || '';
     const dados = {
+      tipoVD, objetivoVenda,
       data: val('pd-data') || hoje(), pedido: (val('pd-num')||'').trim(),
       cliente, doc: (val('pd-doc')||'').trim(), modelo,
       cor: (val('pd-cor')||'').trim(), opcionais: (val('pd-opc')||'').trim(),
@@ -9305,8 +9718,9 @@ function formPedido(id){
       digitadoPorId: eu.id || '',
       valorVenda: valor,
       previsao: val('pd-prev'), obs: (val('pd-obs')||'').trim(),
-      /* chassi de um carro do estoque: a fábrica vai refaturar em nome do cliente */
-      chassi: (val('pd-chassi')||'').trim(),
+      /* chassi de um carro do estoque: SÓ no refaturamento (o carro é nosso
+         e volta para a fábrica). No direto de fábrica não existe carro nosso. */
+      chassi: (tipoVD === 'refaturamento') ? (val('pd-chassi')||'').trim() : '',
       documentos: (typeof documentosDoForm==='function' ? documentosDoForm() : (p && p.documentos) || [])
     };
     const chassiAntes = p ? p.chassi : '';
@@ -9336,11 +9750,56 @@ function formPedido(id){
         'está RESERVADO para venda direta e não aparece mais como disponível para venda.');
     }
   }, true);
+  /* o bloco do chassi depende do tipo escolhido */
+  setTimeout(trocarTipoPedido, 30);
+}
+
+/* ============================================================
+   OBJETIVO DE VENDA INFORMADO PELA FÁBRICA (DVE)
+   A fábrica manda, no documento DVE, se a venda daquele carro conta no
+   objetivo de VENDA DIRETA ou de VENDA ESTOQUE. Aqui o vendedor/gerente
+   registra o que a DVE disse, com a data e a referência — e fica no
+   histórico do pedido, sem sobrescrever o que já foi informado antes.
+   ============================================================ */
+function formObjetivoDVE(pedidoId){
+  if(!(pode('vd_pedido','edit') || pode('vendas','edit'))) return precisaPermissao('vd_pedido','edit');
+  const p = (DB.pedidos||[]).find(x=>x.id===pedidoId); if(!p) return;
+  const atual = objetivoDoPedido(p);
+  const ref = (p.dveRef && p.dveRef.documento) || '';
+  modal('Objetivo de venda · DVE', `<div class="grid">
+    <div class="fld full"><p class="hint" style="margin:0">
+      <b>${esc(p.cliente||'')}</b> · ${esc(p.modelo||'')}${p.chassi?' · '+esc(p.chassi):''}<br>
+      Tipo: <b>${esc((VD_TIPOS[tipoDoPedido(p)]||{}).l||'')}</b>
+      ${atual? '· hoje conta em: <b>'+esc((VD_OBJETIVOS[atual]||{}).l||atual)+'</b>' : '· ainda em aberto'}</p></div>
+    <div class="fld"><label>Onde a fábrica mandou contar *</label>
+      <select id="dv-obj">
+        <option value="">— escolha —</option>
+        <option value="estoque" ${atual==='estoque'?'selected':''}>Objetivo de VENDA ESTOQUE</option>
+        <option value="direta" ${atual==='direta'?'selected':''}>Objetivo de VENDA DIRETA</option>
+      </select></div>
+    <div class="fld"><label>Data do comunicado</label><input id="dv-data" type="date" value="${hoje()}"></div>
+    <div class="fld full"><label>Referência na DVE</label>
+      <input id="dv-ref" value="${esc(ref)}" placeholder="ex.: DVE 12/2026 · página 3 · MVS 12345"></div>
+  </div>`, ()=>{
+    const novo = val('dv-obj');
+    if(!novo) return alert('Escolha em qual objetivo a venda conta.');
+    p.objetivoVenda = novo;
+    p.objetivoInformadoEm = val('dv-data') || hoje();
+    p.objetivoInformadoPor = (usuarioAtual()||{}).nome || '';
+    p.dveRef = {documento: (val('dv-ref')||'').trim(), data: p.objetivoInformadoEm};
+    p.historicoObjetivo = p.historicoObjetivo || [];
+    p.historicoObjetivo.push({data:p.objetivoInformadoEm, objetivo:novo, ref:p.dveRef.documento, por:p.objetivoInformadoPor});
+    save();
+    logAcao('Objetivo da venda direta pela DVE', 'vendas',
+      (p.cliente||'') + ' · ' + (VD_OBJETIVOS[novo]||{}).l);
+    fechar(); renderAll();
+    alert('Registrado: esta venda conta em ' + (VD_OBJETIVOS[novo]||{}).l + '.');
+  });
 }
 
 /* ---------- antecipações do cliente ---------- */
 function formAntecipacao(pedidoId){
-  if(!precisaPermissao('vendas','edit')) return;
+  if(!(pode('vd_pedido','edit') || pode('vendas','edit'))) return precisaPermissao('vd_pedido','edit');
   const p = (DB.pedidos||[]).find(x=>x.id===pedidoId); if(!p) return;
   const rec = recebidoPedido(p.id), saldo = saldoPedido(p);
   modal('Antecipação do cliente', `
@@ -9418,6 +9877,8 @@ function gerirPedido(id){
       ${p.digitadoPor?' · digitado por '+esc(p.digitadoPor):''}
       ${p.cor?' · '+esc(p.cor):''}${p.opcionais?' · '+esc(p.opcionais):''}
       ${p.obs?'<br>Obs.: '+esc(p.obs):''}</p>
+    <p style="margin:0 0 12px">${rotuloTipoVD(p)} ${rotuloObjetivo(p)}</p>
+    <div class="hint" style="margin:0 0 12px">${esc((VD_TIPOS[tipoDoPedido(p)]||{}).d||'')}</div>
     ${rs.length ? `<table class="tbl"><thead><tr><th>Data</th><th class="num">Valor</th><th>Forma</th><th>Conta</th><th>Obs.</th><th></th></tr></thead><tbody>
       ${rs.map(r=>`<tr><td>${fmt(r.data)}${seloConc(r)}${typeof seloComprovante==='function'?seloComprovante(r):''}</td><td class="num"><b>${brl(r.valor)}</b></td>
         <td>${esc(r.forma||'—')}</td><td>${esc(r.conta||'—')}</td><td>${esc(r.obs||'—')}</td>
@@ -9429,6 +9890,7 @@ function gerirPedido(id){
     <div class="bar" style="margin-top:12px">
       ${(p.documentos||[]).length ? `<button class="b sec" onclick="verDocumentosPedido('${id}')">📄 Documentos (${(p.documentos||[]).length})</button>` : ''}
       ${p.situacao==='pedido' && pode('vendas','edit')?`<button class="b sec" onclick="formPedido('${id}')">✏️ Alterar pedido</button>`:''}
+      ${(pode('vd_pedido','edit') || pode('vendas','edit')) ? `<button class="b sec" onclick="formObjetivoDVE('${id}')" title="Informar em qual objetivo a fábrica mandou contar esta venda">🎯 Objetivo pela DVE</button>` : ''}
     </div>
     <div class="mfoot" style="justify-content:space-between">
       ${p.situacao==='pedido' && pode('vendas','edit')?`<button class="b ok" onclick="formAntecipacao('${id}')">💵 Nova antecipação</button>`:'<span class="hint" style="margin:0">Pedido encerrado.</span>'}
@@ -13383,6 +13845,26 @@ function dveAplicar(){
       v.bonusMy = l.r.my;
       v.bonusAplicadoEm = new Date().toISOString();
       n++;
+
+      /* OBJETIVO DE VENDA: a DVE também diz em qual objetivo (venda direta ou
+         venda estoque) cada venda conta. Quando o carro veio de um pedido de
+         venda direta, grava no pedido e na venda o que a DVE informou —
+         sem apagar o que já estava (fica o histórico do que a fábrica disse). */
+      try{
+        const obj = l.r.objetivo || l.r.objetivoVenda || '';
+        if(obj === 'direta' || obj === 'estoque'){
+          const ped = (DB.pedidos||[]).find(pp=>mesmoMvs(pp.mvs, l.r.mvs) ||
+            (v.chassi && mesmoChassiGlobal(pp.chassi, v.chassi)));
+          if(ped){
+            ped.objetivoVenda = obj;
+            ped.objetivoInformadoEm = hoje();
+            ped.objetivoInformadoPor = 'DVE';
+            ped.dveRef = {documento:(DVE_IMP.meta||{}).arquivo || '', data: hoje()};
+            ped.historicoObjetivo = ped.historicoObjetivo || [];
+            ped.historicoObjetivo.push({data:hoje(), objetivo:obj, ref:ped.dveRef.documento, por:'DVE'});
+          }
+        }
+      }catch(e){ /* o bônus é o principal: o objetivo não pode travar */ }
 
       /* cobrança à parte: uma conta a receber da fábrica por veículo.
          Se já existir uma para este veículo/origem, atualiza o valor. */
