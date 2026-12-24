@@ -2573,7 +2573,8 @@ function redefinirSenhaUsuario(id, nome, email){
 function resumoPerm(u){
   const p = u.permissoes || {};
   const ver = PERMS.filter(x=>(p[x.k]||{}).ver).map(x=>x.l);
-  const area = (u.areaConc || (p.areaConc||'')) ? ` <span class="tag t-div">concilia: ${esc((AREA_ROTULO||{})[u.areaConc||p.areaConc] ? AREA_ROTULO[u.areaConc||p.areaConc].l : (u.areaConc||p.areaConc))}</span>` : '';
+  /* a área de conciliação não existe mais: só o master concilia */
+  const area = '';
   return (ver.length? `<span class="hint">${esc(ver.join(' · '))}</span>` : '<span class="tag t-vencido">Sem acesso</span>') + area;
 }
 async function renderLogNuvem(){
@@ -2653,19 +2654,18 @@ function formNovoUsuarioCloud(){
       salvarSessao({access_token:j.access_token, refresh_token:j.refresh_token,
         expires_at: Date.now()+3600*1000, email, uid: uidNovo});
       CLOUD.usuarioId = uidNovo;
-      const areaConc = '';
       perm.conciliacao = {ver:false, edit:false, del:false};
       await apiRest('usuarios', {method:'POST', prefer:'return=minimal', body:{
         id: uidNovo, nome, login: email.split('@')[0], email,
         master:false, ativo:false,
         permissoes: comAreaConc({permissoes: (typeof perfilComSenhaPadrao==='function'
-            ? perfilComSenhaPadrao(perm) : perm), areaConc}).permissoes
+            ? perfilComSenhaPadrao(perm) : perm)})
       }});
 
       // volta para a sessão do master e libera o acesso com as permissões
       salvarSessao(sessMaster); CLOUD.usuarioId = sessMaster.uid;
       const permFinal = (typeof perfilComSenhaPadrao==='function') ? perfilComSenhaPadrao(perm) : perm;
-      await atualizarPerfil(uidNovo, {ativo:true, permissoes:permFinal, nome, areaConc});
+      await atualizarPerfil(uidNovo, {ativo:true, permissoes:permFinal, nome});
       salvarLog('Criou usuário','usuarios', nome+' ('+email+')');
       fechar(); renderUsuarios();
       alert('Usuário criado e liberado.\n\n' +
@@ -2890,7 +2890,8 @@ function formUsuario(id){
       /* a conciliação não é dada por aqui: é exclusiva do master */
       perm.conciliacao = {ver:false, edit:false, del:false};
       try{
-        await atualizarPerfil(id, {nome: val('m-nome').trim(), ativo: val('m-ativo')==='1', permissoes: perm, areaConc});
+        /* areaConc NÃO vai mais: a conciliação é exclusiva do master (24/12/2026) */
+        await atualizarPerfil(id, {nome: val('m-nome').trim(), ativo: val('m-ativo')==='1', permissoes: perm});
         /* ============================================================
            CONFERIR SE O BANCO REALMENTE ACEITOU (24/12/2026)
            O gatilho de segurança protege o perfil. Se por algum motivo a
