@@ -397,8 +397,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.3.9</div>
-  <script>const VERSAO_SISTEMA = '0.3.9';</script>
+  <div class="logo-sub">Contas a Receber · v0.4.0</div>
+  <script>const VERSAO_SISTEMA = '0.4.0';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -459,7 +459,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.3.9</span>
+      <span class="verchip" title="versão em uso">v0.4.0</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -8218,6 +8218,42 @@ function excluirBoleto(id){
 /* ============================================================
    CADASTRO DO VEÍCULO (com fotos)
    ============================================================ */
+/* ============================================================
+   OS MODELOS VÊM DOS CARROS CADASTRADOS, NÃO DE UM EXEMPLO FIXO
+   ------------------------------------------------------------
+   Dr. Frank, 25/12/2026: o campo Modelo abria com "FIAT/ARGO DRIVE 1.0"
+   em cinza. Ele leu aquilo como se fosse o carro da Icavel aparecendo na
+   Assisvel — e a leitura dele está certa: um texto fixo aponta sempre
+   para a mesma loja. Agora a lista sai da própria base da empresa em uso:
+   ao clicar no campo aparecem os modelos JÁ CADASTRADOS nela, e o texto
+   de exemplo é o primeiro modelo dela (ou um genérico, se não houver).
+   ============================================================ */
+function modelosCadastrados(){
+  const vistos = {};
+  (DB.veiculos||[]).forEach(v=>{
+    const m = String(v.modelo||v.veiculo||'').trim();
+    if(!m) return;
+    const k = m.toUpperCase();
+    if(!vistos[k]) vistos[k] = m;
+  });
+  return Object.values(vistos).sort((a,b)=>String(a).localeCompare(String(b)));
+}
+/* as cores também: o que já existe nesta empresa */
+function coresCadastradas(){
+  const vistos = {};
+  (DB.veiculos||[]).forEach(v=>{
+    const c = String(v.cor||'').trim();
+    if(c) vistos[c.toUpperCase()] = c;
+  });
+  return Object.values(vistos).sort((a,b)=>String(a).localeCompare(String(b)));
+}
+/* o EXEMPLO do campo é neutro — nunca um modelo.
+   Um modelo real em cinza parece campo PREENCHIDO: foi exatamente o que
+   gerou a dúvida ("inicia com a prévia FIAT/ARGO DRIVE 1.0"). O campo
+   fica vazio e a lista com os carros da EMPRESA abre no clique. */
+function exemploModelo(){
+  return modelosCadastrados().length ? 'digite ou escolha da lista' : 'digite o modelo';
+}
 function formVeiculo(chassi){
   if(!precisaPermissao('estoque','edit')) return;
   const v = chassi ? (DB.veiculos.find(x=>x.chassi===chassi)||{}) : {};
@@ -8227,8 +8263,14 @@ function formVeiculo(chassi){
     <div class="fld"><label>Natureza</label><select id="v-nat">
       ${Object.entries(NAT).map(([k,x])=>`<option value="${k}" ${natDe(v)===k?'selected':''}>${x.l} — ${x.d}</option>`).join('')}
     </select></div>
-    <div class="fld"><label>Modelo</label><input id="v-modelo" value="${esc(v.modelo||'')}" placeholder="FIAT/ARGO DRIVE 1.0"></div>
-    <div class="fld"><label>Cor</label><input id="v-cor" value="${esc(v.cor||'')}"></div>
+    <div class="fld"><label>Modelo</label>
+      <input id="v-modelo" value="${esc(v.modelo||'')}" list="dl-v-modelo"
+        placeholder="${esc(exemploModelo())}" style="text-transform:uppercase">
+      <datalist id="dl-v-modelo">${modelosCadastrados().map(m=>`<option value="${esc(m)}">`).join('')}</datalist>
+      ${modelosCadastrados().length ? `<div class="hint" style="margin:2px 0 0">${modelosCadastrados().length} modelo(s) já cadastrado(s) nesta empresa — clique para escolher.</div>` : ''}</div>
+    <div class="fld"><label>Cor</label>
+      <input id="v-cor" value="${esc(v.cor||'')}" list="dl-v-cor" style="text-transform:uppercase">
+      <datalist id="dl-v-cor">${coresCadastradas().map(m=>`<option value="${esc(m)}">`).join('')}</datalist></div>
     <div class="fld"><label>Ano/modelo</label><input id="v-ano" value="${esc(v.anoModelo||'')}" placeholder="2026/2027"></div>
     <div class="fld"><label>Nota fiscal</label><input id="v-nf" value="${esc(v.nf||'')}"></div>
     <div class="fld"><label>Faturamento fábrica</label><input id="v-fat" type="date" value="${v.dataFaturamento||''}"></div>
@@ -11474,8 +11516,11 @@ function formPedido(id){
   }
   const p = id ? (DB.pedidos||[]).find(x=>x.id===id) : null;
   const n = p || {data: hoje(), situacao:'pedido'};
-  const sugeridos = ['FIAT/MOBI LIKE','FIAT/ARGO DRIVE 1.0','FIAT/STRADA FREEDOM','FIAT/PULSE DRIVE 1.3',
-    'FIAT/CRONOS DRIVE 1.3','FIAT/FASTBACK TURBO 200','FIAT/TORO FREEDOM','FIAT/STRADA RANCH','FIAT/PULSE ABARTH'];
+  /* A LISTA DE MODELOS É A DA EMPRESA EM USO (Dr. Frank, 25/12/2026).
+     Antes era uma lista fixa de modelos Fiat, igual em toda loja — e na
+     Assisvel apareciam modelos da Icavel. Agora sai do que já existe
+     cadastrado na base da empresa; sem nenhum carro, o campo fica livre. */
+  const sugeridos = (typeof modelosCadastrados==='function') ? modelosCadastrados() : [];
   modal(id ? 'Editar pedido de venda direta' : 'Novo pedido de venda direta', `
     <p class="hint" style="margin:0 0 12px">Registre o pedido <b>antes</b> do faturamento da fábrica. As antecipações do cliente
     ficam controladas aqui e, quando o carro for faturado, o sistema liga o pedido à venda.</p>
@@ -11505,7 +11550,9 @@ function formPedido(id){
         ${typeof botaoCadastroRapido==='function'?botaoCadastroRapido('cliente','pd-cliente'):''}</div>
       <div class="fld"><label>CPF/CNPJ</label><input id="pd-doc" value="${esc(n.doc||'')}" data-mask="doc"></div>
       <div class="fld"><label>Veículo *</label><input id="pd-modelo" list="dl-pd-mod" value="${esc(n.modelo||'')}"
-          placeholder="FIAT/ARGO DRIVE 1.0" style="text-transform:uppercase">
+          list="dl-pd-modelos" placeholder="${esc(typeof exemploModelo==='function'?exemploModelo():'digite o modelo')}"
+          style="text-transform:uppercase">
+        <datalist id="dl-pd-modelos">${(typeof modelosCadastrados==='function'?modelosCadastrados():[]).map(m=>`<option value="${esc(m)}">`).join('')}</datalist>
         <datalist id="dl-pd-mod">${sugeridos.map(x=>`<option value="${x}">`).join('')}
           ${[...new Set((DB.veiculos||[]).map(v=>veicRotulo(v)).filter(Boolean))].slice(0,80).map(x=>`<option value="${esc(x)}">`).join('')}</datalist></div>
       <div class="fld full" id="pd-bloco-chassi" style="border-top:1px solid var(--line);padding-top:12px">
@@ -20171,7 +20218,9 @@ function blocoTrocaHTML(){
           <input id="vt-chassi" value="${esc((t&&t.chassi)||'')}" style="text-transform:uppercase"
             oninput="trocaMudou()"></div>
         <div class="fld"><label>Modelo</label>
-          <input id="vt-modelo" value="${esc((t&&t.modelo)||'')}" placeholder="ex.: VW/GOL 1.6"></div>
+          <input id="vt-modelo" value="${esc((t&&t.modelo)||'')}" list="dl-vt-mod"
+            placeholder="${esc(typeof exemploModelo==='function'?exemploModelo():'digite o modelo')}" style="text-transform:uppercase">
+          <datalist id="dl-vt-mod">${(typeof modelosCadastrados==='function'?modelosCadastrados():[]).map(m=>`<option value="${esc(m)}">`).join('')}</datalist></div>
         <div class="fld"><label>Cor</label><input id="vt-cor" value="${esc((t&&t.cor)||'')}"></div>
         <div class="fld"><label>Ano/modelo</label><input id="vt-ano" value="${esc((t&&t.anoModelo)||'')}" placeholder="2020/2021"></div>
         <div class="fld"><label>Placa</label><input id="vt-placa" value="${esc((t&&t.placa)||'')}" style="text-transform:uppercase"></div>
@@ -20277,7 +20326,9 @@ function formCompraUsado(chassiEditar){
     <div class="grid">
       <div class="fld"><label>Chassi *</label>
         <input id="uc-chassi" value="${esc(n.chassi||'')}" ${chassiEditar?'disabled':''} style="text-transform:uppercase"></div>
-      <div class="fld"><label>Modelo</label><input id="uc-modelo" value="${esc(n.modelo||'')}" placeholder="ex.: VW/GOL 1.6"></div>
+      <div class="fld"><label>Modelo</label><input id="uc-modelo" value="${esc(n.modelo||'')}" list="dl-uc-mod"
+            placeholder="${esc(typeof exemploModelo==='function'?exemploModelo():'digite o modelo')}" style="text-transform:uppercase">
+          <datalist id="dl-uc-mod">${(typeof modelosCadastrados==='function'?modelosCadastrados():[]).map(m=>`<option value="${esc(m)}">`).join('')}</datalist></div>
       <div class="fld"><label>Cor</label><input id="uc-cor" value="${esc(n.cor||'')}"></div>
       <div class="fld"><label>Ano/modelo</label><input id="uc-ano" value="${esc(n.anoModelo||'')}" placeholder="2020/2021"></div>
       <div class="fld"><label>Placa</label><input id="uc-placa" value="${esc(n.placa||'')}" style="text-transform:uppercase"></div>
