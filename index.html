@@ -503,6 +503,9 @@
       e não altera o custo do veículo.</p>
     <div class="bar">
       <button class="b ok" onclick="formBonusVendidos()">＋ Cadastrar relação de bônus</button>
+      <input id="f-busca-bkv" placeholder="Filtrar por chassi (ou parte dele)…" oninput="renderBonusVendidos()"
+        style="flex:1;min-width:180px">
+      <button class="b sec" onclick="verBonusDosVeiculosFiltrados()" title="Ver todos os bônus dos veículos filtrados, com o que veio do estoque">🔍 Conferir bônus do veículo</button>
       <span class="hint" style="margin:0">Master e Gerente de Vendas</span>
     </div>
     <div id="bkv-kpis" class="kpis" style="margin-bottom:12px"></div>
@@ -15378,6 +15381,63 @@ function dveExcluir(i){
 
 const R_POR_PERCENTUAL = 0.012;          /* cada R = 1,2% do valor financiado */
 
+/* QUEM PAGA O BÔNUS (Dr. Frank, 25/12/2026) — lista fechada, igual para
+   todo bônus de veículo vendido. "Outros" pede o nome de quem paga. */
+const PAGADORES_BONUS = [
+  {k:'fabrica',   l:'Fábrica'},
+  {k:'banco',     l:'Banco Financiador'},
+  {k:'outros',    l:'Outros'}
+];
+function normalizarPagadorBonus(valor){
+  const t = String(valor||'').trim();
+  if(!t) return '';
+  const porChave = PAGADORES_BONUS.find(p=>p.k===t.toLowerCase());
+  if(porChave) return porChave.l;
+  const tl = t.toLowerCase();
+  if(t === 'Outros') return 'Outros';
+  /* A ORDEM IMPORTA: 'Banco Fiat' tem 'fiat' no nome, mas quem paga e o BANCO.
+     Por isso o banco e testado ANTES da fabrica. */
+  const ehBanco = tl.indexOf('banco') >= 0 || tl.indexOf('financeir') >= 0 ||
+    ['bgm','safra','bnb','sicred','bradesco','caixa','itau','santander','bv'].some(x=>tl.indexOf(x)>=0);
+  if(ehBanco) return 'Banco Financiador';
+  const ehFabrica = t === 'Fábrica' || t === 'Fabrica' || tl.indexOf('stellantis') >= 0 ||
+    tl.indexOf('fiat') >= 0 || tl.indexOf('chevrolet') >= 0 || tl === 'gm';
+  if(ehFabrica) return 'Fábrica';
+  return t;   /* nome livre (quando e 'Outros' com nome) */
+}
+/* o que fica gravado: Fábrica / Banco Financiador / o nome digitado em Outros */
+function pagadorBonusEscolhido(sel, nomeDigitado, familia){
+  const k = String(sel||'').toLowerCase();
+  if(k === 'fabrica') return 'Fábrica';
+  if(k === 'banco')   return 'Banco Financiador';
+  if(k === 'outros')  return (String(nomeDigitado||'').trim() || 'Outros');
+  return normalizarPagadorBonus(sel);
+}
+/* HTML do campo: um select + o nome quando é "Outros" */
+function campoPagadorBonusHTML(idSel, idNome, valorAtual, familia){
+  const atual = String(valorAtual||'').trim();
+  let k = '';
+  if(atual){
+    const norm = normalizarPagadorBonus(atual);
+    if(norm === 'Fábrica') k = 'fabrica';
+    else if(norm === 'Banco Financiador') k = 'banco';
+    else k = 'outros';
+  }
+  if(!k) k = familia==='varejo' ? 'fabrica' : familia==='financiamento' ? 'banco' : 'outros';
+  const nomeOutros = (k==='outros' && atual && atual!=='Outros') ? atual : '';
+  return `<select id="${idSel}" onchange="trocarPagadorBonus('${idSel}','${idNome}')">
+      ${PAGADORES_BONUS.map(p=>`<option value="${p.k}" ${k===p.k?'selected':''}>${esc(p.l)}</option>`).join('')}
+    </select>
+    <input id="${idNome}" value="${esc(nomeOutros)}" placeholder="quem paga? (escreva o nome)"
+      style="margin-top:6px;display:${k==='outros'?'block':'none'}">`;
+}
+function trocarPagadorBonus(idSel, idNome){
+  const sel = document.getElementById(idSel), nome = document.getElementById(idNome);
+  if(!sel || !nome) return;
+  nome.style.display = sel.value==='outros' ? 'block' : 'none';
+  if(sel.value==='outros' && !nome.value) nome.focus();
+}
+
 const FAMILIAS_BONUS = {
   financiamento: {k:'financiamento', l:'Retorno de financiamento', quem:'Banco / Financeira', cor:'#0ea5e9'},
   varejo:        {k:'varejo',        l:'Bônus de varejo (DVE)',    quem:'Fábrica',           cor:'#22c55e'},
@@ -15468,12 +15528,30 @@ function salvarBonusDoVeiculo(dados){
     : familia === 'varejo' ? 'Bônus de varejo' : 'Outro bônus');
   const cfg = categoriasBonus(familia, dados.origem);
 
-  const existente = DB.receitasDiversas.find(r=>
+  /* ------------------------------------------------------------
+     VÁRIOS BÔNUS DO MESMO TIPO NO MESMO CARRO (Dr. Frank, 25/12)
+     ------------------------------------------------------------
+     Antes a "chave" era veículo + tipo + competência, então o segundo
+     bônus de varejo do mesmo carro no mesmo mês SOBRESCREVIA o primeiro.
+     Uma DVE pode trazer vários bônus para o mesmo carro — e o mesmo mês
+     pode ter mais de uma DVE.
+     REGRA DO DR. FRANK (25/12): "um veículo pode ter vários bônus com o
+     mesmo pagador, muda apenas a DVE ou o nome do bônus."
+     Ou seja, o que IDENTIFICA o bônus é veículo + tipo + competência +
+     DVE + NOME DO BÔNUS + pagador. Se a DVE ou o nome mudar, é OUTRO
+     bônus e entra como lançamento novo. Se for exatamente o mesmo
+     (mesma DVE, mesmo nome e mesmo pagador), ATUALIZA. */
+  const norm = a => String(a||'').trim().toUpperCase();
+  const nomeBonus = norm(dados.nomeBonus || dados.descricaoExtra || '');
+  const existente = dados.forcarNovo ? null : DB.receitasDiversas.find(r=>
     r.chassi && typeof chassiIgualSimples==='function' && chassiIgualSimples(r.chassi, chassi) &&
     r.naturezaReceita === 'bonus' &&
     (r.familiaBonus || '') === familia &&
     (r.tipoBonus || '') === tipo &&
-    (r.competencia || '') === competencia);
+    (r.competencia || '') === competencia &&
+    norm(r.dveRef) === norm(dados.dveRef) &&
+    norm(r.nomeBonus) === nomeBonus &&
+    String(r.pagador||'').trim().toLowerCase() === String(dados.pagador || cfg.pagador || '').trim().toLowerCase());
 
   if(existente){
     existente.valor = valor;
@@ -15484,6 +15562,7 @@ function salvarBonusDoVeiculo(dados){
     existente.qtdR = dados.qtdR;
     existente.valorFinanciado = dados.valorFinanciado;
     existente.dveRef = dados.dveRef || existente.dveRef;
+    if(dados.nomeBonus !== undefined) existente.nomeBonus = dados.nomeBonus;
     existente.atualizadoEm = new Date().toISOString();
     existente.atualizadoPor = (usuarioAtual()||{}).nome || '';
     return {conta: existente, atualizado: true};
@@ -15510,6 +15589,7 @@ function salvarBonusDoVeiculo(dados){
     qtdR: dados.qtdR,
     valorFinanciado: dados.valorFinanciado,
     dveRef: dados.dveRef || '',
+    nomeBonus: dados.nomeBonus || '',
     naturezaReceita: 'bonus',
     criadoEm: new Date().toISOString(),
     criadoPor: (usuarioAtual()||{}).nome || ''
@@ -15519,7 +15599,7 @@ function salvarBonusDoVeiculo(dados){
 }
 
 function descricaoBonus(dados, tipo){
-  const partes = [tipo];
+  const partes = [dados.nomeBonus ? (tipo + ' · ' + dados.nomeBonus) : tipo];
   if(dados.qtdR) partes.push('R' + dados.qtdR + ' · ' + percentualDoR(dados.qtdR) + '% de ' + brl(dados.valorFinanciado||0));
   if(dados.dveRef) partes.push('DVE ' + dados.dveRef);
   if(dados.modelo) partes.push(dados.modelo);
@@ -15594,8 +15674,10 @@ function formBonusVeiculoNovo(chassi, familia){
       <div class="fld"><label>Vencimento</label>
         <input id="bvn-venc" type="date" value="${somarDias(hoje(),30)}"></div>
 
-      <div class="fld"><label>Referência da DVE <span class="hint" style="display:inline;margin:0">(bônus de varejo)</span></label>
+      <div class="fld"><label>Referência da DVE</label>
         <input id="bvn-dve" placeholder="ex.: DVE 12/2026"></div>
+      <div class="fld"><label>Nome do bônus</label>
+        <input id="bvn-nome" placeholder="ex.: Bônus de venda, Campanha…"></div>
       <div class="fld"><label>Documento / NF</label><input id="bvn-doc" placeholder="opcional"></div>
     </div>
     <div id="bvn-preview" class="hint" style="margin-top:10px"></div>`, ()=>{
@@ -15607,6 +15689,7 @@ function formBonusVeiculoNovo(chassi, familia){
       competencia: val('bvn-comp') || hoje().slice(0,7),
       vencimento: val('bvn-venc'),
       dveRef: (val('bvn-dve')||'').trim(),
+      nomeBonus: (val('bvn-nome')||'').trim(),
       documento: (val('bvn-doc')||'').trim(),
       qtdR: val('bvn-familia')==='financiamento' ? (+val('bvn-r')||0) : null,
       valorFinanciado: val('bvn-familia')==='financiamento' ? (valorMoeda('bvn-financiado')||0) : null
@@ -15851,7 +15934,8 @@ function renderBonus(){
     ${linhas.map(l=>`<tr>
       <td><b>${esc(l.chassi||'—')}</b>${l.vendido?' <span class="tag t-quitado">vendido</span>':''}
         <div class="hint" style="margin:0">${esc(l.modelo||'')}</div></td>
-      <td>${esc(l.tipoBonus||'Bônus')}<div class="hint" style="margin:0">${esc(l.pagador||'')}${l.qtdR?' · R'+l.qtdR:''}${l.dveRef?' · '+esc(l.dveRef):''}</div></td>
+      <td>${esc(l.tipoBonus||'Bônus')}${l.nomeBonus?`<div class="hint" style="margin:0"><b>${esc(l.nomeBonus)}</b></div>`:''}
+        <div class="hint" style="margin:0">${esc(l.pagador||'')}${l.qtdR?' · R'+l.qtdR:''}${l.dveRef?' · '+esc(l.dveRef):''}</div></td>
       <td>${esc(l.competencia||'—')}</td>
       <td class="num">${brl(l.valor)}</td>
       <td class="num ${l.recebido>0.005?'pos':''}">${brl(l.recebido)}</td>
@@ -15979,6 +16063,7 @@ function formBonusVendidos(){
         competencia: l.competencia || hoje().slice(0,7),
         vencimento: l.vencimento || somarDias(hoje(),30),
         dveRef: l.dveRef || '',
+        nomeBonus: l.nomeBonus || '',
         documento: l.documento || '',
         modelo: veicRotulo(v)||'',
         qtdR: l.familia==='financiamento' ? (+l.qtdR||0) : null,
@@ -15990,9 +16075,9 @@ function formBonusVendidos(){
     save();
     logAcao('Cadastrou relação de bônus de veículos vendidos','vendas',
       n + ' bônus · ' + brl(total));
-    fechar(); renderAll();
-    alert('Relação cadastrada.\n\n' + n + ' bônus · ' + brl(total) +
-      '\n\nCada um virou uma conta a receber com o pagador informado (banco ou fábrica).');
+    /* CONFIRMAÇÃO (Dr. Frank, 25/12): mostra TODOS os bônus a receber de cada
+       veículo depois do cadastro — inclusive os que já vinham do estoque. */
+    confirmarBonusSalvos(BV_LINHAS.map(l=>l.chassi), n, total);
   }, true);
 
   setTimeout(()=>{ bvAdicionarLinha(); }, 60);
@@ -16010,7 +16095,8 @@ function bvAdicionarLinha(chassi, familia, valor, extras){
   BV_LINHAS.push(Object.assign({
     uid: uid(), chassi: chassi||'', busca:'', familia: familia||'financiamento',
     valor: valor||0, pagador:'', competencia: hoje().slice(0,7),
-    vencimento: somarDias(hoje(),30), qtdR:'', valorFinanciado:'', dveRef:'', documento:''
+    vencimento: somarDias(hoje(),30), qtdR:'', valorFinanciado:'', dveRef:'',
+    nomeBonus:'', documento:''
   }, extras||{}));
   bvPintar();
   /* foca a busca da linha nova */
@@ -16035,16 +16121,29 @@ function bvLerFormulario(){
     const fam = g('familia'); if(fam) l.familia = fam;
     const bruto = String(g('valor')||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',', '.');
     l.valor = +bruto || 0;
-    const pag = g('pagador'); if(pag !== undefined) l.pagador = String(pag).trim();
+    const pag = g('pagador');
+    const pagNome = g('pagadornome');
+    if(pag !== undefined) l.pagador = pagadorBonusEscolhido(pag, pagNome, l.familia);
     const comp = g('competencia'); if(comp) l.competencia = comp;
     const venc = g('vencimento'); if(venc) l.vencimento = venc;
     l.dveRef = (g('dve')||'').trim();
+    l.nomeBonus = (g('nomebonus')||'').trim();
     const busca = g('busca'); if(busca !== undefined) l.busca = String(busca).trim();
   });
   return BV_LINHAS;
 }
 
 /* ---------- busca do chassi ---------- */
+function bvTrocarPagador(uid){
+  const card = document.querySelector('#bv-linhas [data-uid="'+uid+'"]');
+  if(!card) return;
+  const sel = card.querySelector('[data-f="pagador"]');
+  const nome = card.querySelector('[data-f="pagadornome"]');
+  if(!sel || !nome) return;
+  nome.style.display = sel.value==='Outros' ? 'block' : 'none';
+  if(sel.value==='Outros' && !nome.value) nome.focus();
+}
+
 function bvBuscar(uid){
   const l = BV_LINHAS.find(x=>x.uid===uid); if(!l) return;
   const el = document.getElementById('bv-busca-'+uid);
@@ -16143,14 +16242,26 @@ function bvPintar(){
         <div class="fld"><label>Valor do bônus (R$) *</label>
           <input data-f="valor" type="text" inputmode="decimal" data-mask="moeda"
             value="${l.valor?String(l.valor).replace('.',','):''}" oninput="bvPintarValorAuto('${l.uid}')"></div>
-        <div class="fld"><label>Quem paga</label>
-          <input data-f="pagador" value="${esc(l.pagador||'')}" placeholder="Banco / Fábrica"></div>
+        <div class="fld"><label>Quem paga *</label>
+          <select data-f="pagador" onchange="bvTrocarPagador('${l.uid}')">
+            ${PAGADORES_BONUS.map(p=>`<option value="${p.l}" ${(normalizarPagadorBonus(l.pagador)===p.l) || (!l.pagador && ((p.k==='fabrica'&&l.familia==='varejo') || (p.k==='banco'&&l.familia==='financiamento') || (p.k==='outros'&&l.familia==='outro')))?'selected':''}>${esc(p.l)}</option>`).join('')}
+          </select>
+          <input data-f="pagadornome" value="${esc(l.pagadorNome||'')}" placeholder="quem paga? (escreva o nome)"
+            style="margin-top:6px;display:${normalizarPagadorBonus(l.pagador)==='Outros'||(l.pagador&&!PAGADORES_BONUS.some(p=>p.l===normalizarPagadorBonus(l.pagador)))?'block':'none'}"></div>
         <div class="fld"><label>Competência</label>
           <input data-f="competencia" type="month" value="${esc(l.competencia||'')}"></div>
         <div class="fld"><label>Vencimento</label>
           <input data-f="vencimento" type="date" value="${esc(l.vencimento||'')}"></div>
-        <div class="fld"><label>DVE <span class="hint" style="display:inline;margin:0">(varejo)</span></label>
+        <div class="fld"><label>DVE</label>
           <input data-f="dve" value="${esc(l.dveRef||'')}" placeholder="ex.: 12/2026"></div>
+        <div class="fld"><label>Nome do bônus</label>
+          <input data-f="nomebonus" value="${esc(l.nomeBonus||'')}"
+            placeholder="ex.: Bônus de venda, Campanha fim de ano"></div>
+        <div class="fld" style="grid-column:1/-1">
+          <div class="hint" style="margin:0">Um veículo pode ter <b>vários bônus com o mesmo pagador</b> —
+            basta mudar a <b>DVE</b> ou o <b>nome do bônus</b>. Só é atualizado quando a DVE, o nome e o pagador
+            forem exatamente os mesmos.</div>
+        </div>
       </div>
     </div>`;
   }).join('');
@@ -16189,12 +16300,10 @@ function bvPintarValorAuto(uid){
     const bruto = String(g('valor')||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',', '.');
     l.valor = +bruto || 0;
     const fam = g('familia'); if(fam) l.familia = fam;
-    /* dica de quem paga */
+    /* lê O QUE ESTÁ NA TELA do pagador (select + nome quando é Outros) */
     const pag = card.querySelector('[data-f="pagador"]');
-    if(pag && !pag.value.trim()){
-      pag.placeholder = l.familia==='financiamento' ? 'Banco / financeira'
-        : l.familia==='varejo' ? 'Fábrica' : 'Seguradora / consórcio';
-    }
+    const pagNome = card.querySelector('[data-f="pagadornome"]');
+    if(pag) l.pagador = pagadorBonusEscolhido(pag.value, pagNome ? pagNome.value : '', l.familia);
   });
   if(!t) return;
   const soma = BV_LINHAS.reduce((s,l)=>s+(+l.valor||0),0);
@@ -16230,7 +16339,15 @@ function bvSomarTodasDVE(){
 /* lista dos bônus já cadastrados nos carros vendidos */
 function renderBonusVendidos(){
   const el = document.getElementById('tbl-bonusvend'); if(!el) return;
-  const vendidos = (DB.veiculos||[]).filter(v=> typeof veicVendido==='function' && veicVendido(v));
+  const filtro = (val('f-busca-bkv')||'').trim();
+  let vendidos = (DB.veiculos||[]).filter(v=> typeof veicVendido==='function' && veicVendido(v));
+  /* FILTRO POR CHASSI (ou parte dele): confere veículo por veículo */
+  if(filtro){
+    vendidos = vendidos.filter(v=>
+      (typeof chassiContem==='function' && chassiContem(v.chassi, filtro)) ||
+      String(v.chassi||'').toUpperCase().includes(filtro.toUpperCase()) ||
+      String(veicRotulo(v)||'').toUpperCase().includes(filtro.toUpperCase()));
+  }
   const contas = (DB.receitasDiversas||[]).filter(r=>
     (r.naturezaReceita==='bonus' || r.familiaBonus) &&
     vendidos.some(v=> typeof chassiIgualSimples==='function'
@@ -16261,13 +16378,16 @@ function renderBonusVendidos(){
   el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
       <th>Veículo</th><th>Tipo</th><th>Pagador</th><th>Competência</th>
       <th class="num">Valor</th><th class="num">Recebido</th><th class="num">Falta</th><th>Situação</th>
+      <th class="acts-th"></th>
     </tr></thead><tbody>
     ${contas.map(c=>{
       const rec = recebido(c), saldo = Math.max(0,(+c.valor||0)-rec);
       const venc = c.vencimento && diasAte(c.vencimento) < 0 && saldo>0.005;
       return `<tr>
         <td><b>${esc(c.chassi||'')}</b><div class="hint" style="margin:0">${esc(c.modelo||'')}</div></td>
-        <td>${esc(rot[c.familiaBonus]||c.tipoBonus||'Bônus')}${c.dveRef?`<div class="hint" style="margin:0">${/^dve/i.test(String(c.dveRef).trim())?esc(c.dveRef):'DVE '+esc(c.dveRef)}</div>`:''}</td>
+        <td>${esc(rot[c.familiaBonus]||c.tipoBonus||'Bônus')}
+          ${c.nomeBonus?`<div class="hint" style="margin:0"><b>${esc(c.nomeBonus)}</b></div>`:''}
+          ${c.dveRef?`<div class="hint" style="margin:0">${/^dve/i.test(String(c.dveRef).trim())?esc(c.dveRef):'DVE '+esc(c.dveRef)}</div>`:''}</td>
         <td>${esc(c.pagador||'')}</td>
         <td>${esc(c.competencia||'—')}</td>
         <td class="num">${brl(c.valor)}</td>
@@ -16275,9 +16395,149 @@ function renderBonusVendidos(){
         <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b></td>
         <td><span class="tag ${saldo<=0.005?'t-quitado':venc?'t-vencido':'t-aberto'}">${
           saldo<=0.005?'✔ Recebido':venc?'⏰ Vencido':'Em aberto'}</span></td>
+        <td><div class="acts"><button class="b sm sec" onclick="formConfirmacaoBonus(['${esc(c.chassi||'')}'],null)"
+          title="Ver todos os bônus deste veículo (inclusive os do estoque)">🔍</button></div></td>
       </tr>`;
     }).join('')}</tbody></table></div>
     <div class="hint">${contas.length} bônus · total ${brl(total)} · falta receber ${brl(aberto)}</div>`;
+}
+
+/* ============================================================
+   CONFIRMAÇÃO — TODOS OS BÔNUS DAQUELE VEÍCULO
+   Pedido do Dr. Frank (25/12/2026): depois de cadastrar a relação,
+   mostrar todos os bônus a receber do veículo, inclusive os que já
+   vinham do ESTOQUE (bônus de varejo das DVEs), para conferência.
+   ============================================================ */
+
+/* todos os bônus de um veículo, com a ORIGEM de cada um */
+function bonusCompletosDoVeiculo(chassi){
+  const out = [];
+  const v = (DB.veiculos||[]).find(x=> x.chassi && (typeof chassiIgualSimples==='function'
+    ? chassiIgualSimples(x.chassi, chassi) : String(x.chassi)===String(chassi))) || null;
+
+  /* 1) os que já existem como conta a receber (lançados ou conciliados) */
+  (DB.receitasDiversas||[]).forEach(r=>{
+    const ehBonus = (r.naturezaReceita==='bonus' || r.familiaBonus);
+    if(!ehBonus || !r.chassi) return;
+    const casa = typeof chassiIgualSimples==='function'
+      ? chassiIgualSimples(r.chassi, chassi) : String(r.chassi)===String(chassi);
+    if(!casa) return;
+    const recebido = (DB.recebimentosDiversos||[]).filter(p=>p.contaId===r.id && concOk(p))
+      .reduce((s,p)=>s+(+p.valor||0),0);
+    out.push({
+      id: r.id, nome: r.nomeBonus || '', tipo: r.tipoBonus || 'Bônus',
+      familia: r.familiaBonus || 'outro', pagador: r.pagador || '',
+      dve: r.dveRef || '', valor: +(r.valor||0), recebido,
+      saldo: Math.max(0, +(r.valor||0) - recebido),
+      origem: r.origemBonus==='dve_varejo' ? 'estoque' : 'lancado',
+      vencimento: r.vencimento || '', competencia: r.competencia || ''
+    });
+  });
+
+  /* 2) os que estão no ESTOQUE e ainda NÃO viraram conta (só informação) */
+  if(v && typeof bonusVarejoDoVeiculo==='function'){
+    const bv = bonusVarejoDoVeiculo(v);
+    const jaTem = new Set(out.filter(o=>o.origem==='estoque').map(o=>String(o.dve||'').toUpperCase()));
+    (bv.itens||[]).forEach(i=>{
+      const dve = String(i.dveCodigo||'').toUpperCase();
+      if(jaTem.has(dve)) return;       /* já virou conta: não repete */
+      jaTem.add(dve);
+      out.push({
+        id:'', nome:i.nome||'', tipo:'Bônus de varejo (DVE)',
+        familia:'varejo', pagador:'Fábrica', dve: i.dveCodigo||'',
+        valor:+(i.valor||0), recebido:0, saldo:+(i.valor||0),
+        origem:'estoque-pendente', vencimento:'', competencia:i.competencia||''
+      });
+    });
+  }
+  return {veiculo:v, itens:out,
+    total: out.reduce((s,o)=>s+o.valor,0),
+    recebido: out.reduce((s,o)=>s+o.recebido,0),
+    saldo: out.reduce((s,o)=>s+o.saldo,0)};
+}
+
+/* tela de confirmação, por veículo */
+function formConfirmacaoBonus(chassis, resumoSalvo){
+  const lista = (chassis && chassis.length ? chassis : []).filter(Boolean);
+  if(!lista.length) return;
+
+  const blocos = lista.map(ch=>{
+    const p = bonusCompletosDoVeiculo(ch);
+    const v = p.veiculo || {};
+    const venda = bvVendaDoChassi(ch) || {};
+    const pendEstoque = p.itens.filter(i=>i.origem==='estoque-pendente');
+    return {chassi:ch, pacote:p, veiculo:v, venda, pendEstoque};
+  });
+
+  const rot = {lancado:'lançado aqui', estoque:'do estoque (conciliado)', 'estoque-pendente':'do estoque (informativo)'};
+
+  modal('✅ Confirmado · bônus a receber do veículo', `
+    <p class="hint" style="margin:0 0 12px">
+      ${resumoSalvo? `<b>${resumoSalvo.n}</b> bônus cadastrado(s) · ${brl(resumoSalvo.total)}.` : ''}
+      Abaixo está <b>tudo o que o veículo tem a receber</b> — o que você acabou de lançar e o que já
+      vinha do estoque (bônus de varejo das DVEs).</p>
+
+    ${blocos.map(b=>`
+      <div style="border:1px solid var(--line2);border-radius:12px;padding:12px 14px;margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline">
+          <div>
+            <b style="font-size:14.5px">${esc(b.chassi)}</b>
+            <span style="opacity:.85"> · ${esc(veicRotulo(b.veiculo)||'')}${b.veiculo.cor?' · '+esc(b.veiculo.cor):''}</span>
+            <div class="hint" style="margin:2px 0 0">Cliente: <b>${esc(b.venda.cliente||'não informado')}</b>${
+              b.venda.data?' · vendido em '+fmt(b.venda.data):''}</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:11px;color:var(--mut)">total a receber</div>
+            <b style="font-size:16px;color:#22c55e">${brl(b.pacote.total)}</b>
+          </div>
+        </div>
+
+        ${b.pacote.itens.length ? `<div class="tblwrap" style="margin-top:10px"><table class="tbl"><thead><tr>
+            <th>Bônus</th><th>Quem paga</th><th>DVE</th><th>Origem</th>
+            <th class="num">Valor</th><th class="num">Recebido</th><th class="num">Falta</th>
+          </tr></thead><tbody>
+          ${b.pacote.itens.map(i=>`<tr>
+            <td><b>${esc(i.nome || i.tipo)}</b>${i.nome?`<div class="hint" style="margin:0">${esc(i.tipo)}</div>`:''}</td>
+            <td>${esc(i.pagador||'—')}</td>
+            <td>${esc(i.dve||'—')}</td>
+            <td><span class="tag ${i.origem==='lancado'?'t-quitado':i.origem==='estoque'?'t-parcial':'t-aberto'}"
+              style="font-size:10.5px">${rot[i.origem]||i.origem}</span></td>
+            <td class="num">${brl(i.valor)}</td>
+            <td class="num ${i.recebido>0.005?'pos':''}">${brl(i.recebido)}</td>
+            <td class="num ${i.saldo>0.005?'amb':'pos'}"><b>${brl(i.saldo)}</b></td>
+          </tr>`).join('')}
+          </tbody></table></div>`
+        : '<p class="hint" style="margin:8px 0 0">Nenhum bônus encontrado para este veículo.</p>'}
+
+        ${b.pendEstoque.length ? `<div class="hint" style="margin:8px 0 0;color:#f59e0b">
+          ⚠ ${b.pendEstoque.length} bônus do estoque ainda é só <b>informativo</b> — ele vira conta a receber
+          quando a venda for conciliada.</div>` : ''}
+      </div>`).join('')}
+  `, null, true);
+}
+
+/* botão da tela: confere os bônus do veículo filtrado (ou de todos) */
+function verBonusDosVeiculosFiltrados(){
+  const filtro = (val('f-busca-bkv')||'').trim();
+  let vendidos = (DB.veiculos||[]).filter(v=> typeof veicVendido==='function' && veicVendido(v));
+  if(filtro){
+    vendidos = vendidos.filter(v=>
+      (typeof chassiContem==='function' && chassiContem(v.chassi, filtro)) ||
+      String(v.chassi||'').toUpperCase().includes(filtro.toUpperCase()) ||
+      String(veicRotulo(v)||'').toUpperCase().includes(filtro.toUpperCase()));
+  }
+  if(!vendidos.length) return alert('Nenhum veículo vendido com esse chassi.');
+  if(vendidos.length > 6 && !filtro)
+    return alert('São ' + vendidos.length + ' veículos.\n\nDigite parte do chassi no filtro para conferir um veículo por vez.');
+  formConfirmacaoBonus(vendidos.map(v=>v.chassi), null);
+}
+
+/* depois de salvar a relação: mostra a confirmação de cada veículo */
+function confirmarBonusSalvos(chassis, n, total){
+  const unicos = [...new Set((chassis||[]).filter(Boolean))];
+  fechar();
+  renderAll();
+  formConfirmacaoBonus(unicos, {n, total});
 }
 
 /* ============================================================
