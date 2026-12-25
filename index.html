@@ -1355,6 +1355,58 @@ function empresaDeTrabalho(){
 }
 function grupoDeTrabalho(){ return grupoEmpresa(empresaDeTrabalho()); }
 
+/* ------------------------------------------------------------
+   MIGRAÇÃO AINDA NÃO APLICADA (25/12/2026)
+   ------------------------------------------------------------
+   Se o SQL da base única ainda não rodou, a coluna `empresa` não
+   existe e TODA leitura com o filtro falha — a tela abria VAZIA e
+   parecia que os dados tinham sumido (foi o que aconteceu).
+   Enquanto a coluna não existir, o sistema lê/escreve do jeito
+   antigo e avisa na tela. Nada se perde e ninguém fica no escuro.
+   ------------------------------------------------------------ */
+const COLUNA_EMPRESA_OK = {valor:null};   /* null = ainda não testado */
+function semColunaEmpresa(){ return COLUNA_EMPRESA_OK.valor === false; }
+function marcarColunaEmpresa(existe){
+  const antes = COLUNA_EMPRESA_OK.valor;
+  COLUNA_EMPRESA_OK.valor = !!existe;
+  if(existe === false && antes !== false) mostrarAvisoMigracao();
+  if(existe === true) esconderAvisoMigracao();
+}
+function sufixoEmpresa(){
+  return semColunaEmpresa() ? '' : '&empresa=eq.' + grupoDeTrabalho();
+}
+function mostrarAvisoMigracao(){
+  try{
+    if(document.getElementById('aviso-migracao')) return;
+    const d = document.createElement('div');
+    d.id = 'aviso-migracao';
+    d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#7c2d12;'+
+      'border-bottom:2px solid #f59e0b;color:#fed7aa;padding:9px 14px;font-size:13px;font-weight:600;'+
+      'text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.4)';
+    d.innerHTML = '⚠ O SQL da base única ainda não foi aplicado — o sistema está lendo do modo antigo. '+
+      'Rode <b>migrar-empresa-unica.sql</b> no SQL Editor do Supabase. '+
+      '<span style="opacity:.8">Seus dados estão todos aqui: nada foi perdido.</span>';
+    document.body.appendChild(d);
+  }catch(e){}
+}
+/* Sonda a coluna SEM precisar de login: o erro 42703 aparece mesmo com a
+   política de acesso (o PostgREST valida a coluna antes de filtrar linhas).
+   Serve para a tela de entrada já saber se a base única está ativa. */
+async function sondarColunaEmpresa(){
+  try{
+    const r = await fetch(supaUrl() + '/rest/v1/registros?select=empresa&limit=1',
+      {headers:{'apikey':supaKey()}});
+    if(r.ok){ marcarColunaEmpresa(true); return true; }
+    const t = await r.text();
+    if(/42703|does not exist/i.test(t)){ marcarColunaEmpresa(false); return false; }
+    return null;
+  }catch(e){ return null; }
+}
+
+function esconderAvisoMigracao(){
+  try{ const d=document.getElementById('aviso-migracao'); if(d) d.remove(); }catch(e){}
+}
+
 function empresaAtiva(){
   if(CONEXAO_ATIVA) return empresaPorK(CONEXAO_ATIVA.empresa);
   const k = (function(){ try{ return localStorage.getItem('icavel_cr_empresa'); }catch(e){ return null; } })();
@@ -1517,7 +1569,26 @@ async function lerTudo(base){
   let offset = 0, out = [], veio = 0;
   for(let i = 0; i < 200; i++){
     const sep = base.indexOf('?') >= 0 ? '&' : '?';
-    const rows = await apiRest(base + sep + 'limit=' + PAGINA + '&offset=' + offset);
+    let rows;
+    try{
+      rows = await apiRest(base + sep + 'limit=' + PAGINA + '&offset=' + offset);
+      /* Só confirma que a coluna existe se esta leitura AINDA pedia a empresa.
+         A releitura de recuperação vai sem o filtro: ali não se pode concluir
+         que a coluna existe, senão o aviso some e o sistema volta a filtrar. */
+      if(i === 0 && /empresa=eq\./.test(base)) marcarColunaEmpresa(true);
+    }catch(e){
+      /* A COLUNA `empresa` NÃO EXISTE AINDA (SQL da base única não rodou).
+         Antes isto derrubava a leitura inteira e a tela abria VAZIA — dava a
+         impressão de que os dados tinham sumido. Agora o sistema percebe,
+         avisa e relê do jeito antigo: o que existe continua aparecendo. */
+      if(/empresa/i.test(e.message) && /column|42703|PGRST204/i.test(e.message)
+         && /empresa=eq\./.test(base)){
+        marcarColunaEmpresa(false);
+        const semFiltro = base.replace(/&empresa=eq\.[^&]*/g, '');
+        return lerTudo(semFiltro);
+      }
+      throw e;
+    }
     if(!rows || !rows.length) break;
     out = out.concat(rows);
     veio = rows.length;
@@ -1546,7 +1617,7 @@ async function lerPorPeriodo(ano){
   /* A EMPRESA entra em TODA leitura. O master pode ver tudo no banco, mas na
      tela ele trabalha em UMA empresa por vez — sem este filtro, os dados da
      Assisvel e da Icavel apareceriam misturados para ele. */
-  const base = 'registros?select=tabela,id,payload,atualizado_em&empresa=eq.' + grupoDeTrabalho();
+  const base = 'registros?select=tabela,id,payload,atualizado_em' + sufixoEmpresa();
   if(!ano){
     return {rows: await lerTudo(base), truncado:false};
   }
@@ -1587,8 +1658,7 @@ async function lerPorPeriodo(ano){
 async function carregarAnos(){
   let anos = [];
   try{
-    const rows = await apiRest('registros?select=payload&tabela=eq.veiculos&empresa=eq.' +
-      grupoDeTrabalho() + '&limit=1000');
+    const rows = await apiRest('registros?select=payload&tabela=eq.veiculos' + sufixoEmpresa() + '&limit=1000');
     const set = new Set();
     (rows||[]).forEach(r=>{
       const p = r.payload || {};
@@ -1797,7 +1867,7 @@ async function baixarTudo(ano){
 async function baixarMudancas(){
   if(!CLOUD.ultimaSync) return 0;
   const since = encodeURIComponent(CLOUD.ultimaSync);
-  const rows = await apiRest(`registros?select=tabela,id,payload,atualizado_em&empresa=eq.${grupoDeTrabalho()}&atualizado_em=gt.${since}&limit=5000`);
+  const rows = await apiRest(`registros?select=tabela,id,payload,atualizado_em${sufixoEmpresa()}&atualizado_em=gt.${since}&limit=5000`);
   if(!rows || !rows.length) { CLOUD.ultimaSync = new Date().toISOString(); return 0; }
   let n = 0;
   rows.forEach(r=>{
@@ -1844,11 +1914,19 @@ async function enviarMudancas(){
     COLS.forEach(c=>{
       (DB[c]||[]).forEach(x=>{
         const k = c+':'+x.id, s = JSON.stringify(x);
-        if(SNAP[k] !== s) upserts.push({tabela:c, id:String(x.id), payload:x, empresa:grupoDeTrabalho()});
+        if(SNAP[k] !== s){
+          const reg = {tabela:c, id:String(x.id), payload:x};
+          if(!semColunaEmpresa()) reg.empresa = grupoDeTrabalho();
+          upserts.push(reg);
+        }
       });
     });
     const j = JSON.stringify(DB.juros||{});
-    if(SNAP['juros:juros'] !== j) upserts.push({tabela:'juros', id:'juros', payload: DB.juros||{}, empresa:grupoDeTrabalho()});
+    if(SNAP['juros:juros'] !== j){
+      const regJ = {tabela:'juros', id:'juros', payload: DB.juros||{}};
+      if(!semColunaEmpresa()) regJ.empresa = grupoDeTrabalho();
+      upserts.push(regJ);
+    }
 
     /* o que sumiu da memória, apaga no banco.
        SNAP é refeito a cada carga (inclusive ao trocar de ano), então ele
@@ -1860,12 +1938,14 @@ async function enviarMudancas(){
     });
 
     if(upserts.length){
-      await apiRest('registros?on_conflict=tabela,id,empresa', {
+      const conflito = semColunaEmpresa() ? 'registros?on_conflict=tabela,id'
+                                          : 'registros?on_conflict=tabela,id,empresa';
+      await apiRest(conflito, {
         method:'POST', body: upserts, prefer:'resolution=merge-duplicates,return=minimal'
       });
     }
     for(const d of deletes){
-      await apiRest(`registros?tabela=eq.${d.tab}&id=eq.${encodeURIComponent(d.id)}&empresa=eq.${grupoDeTrabalho()}`, {method:'DELETE'});
+      await apiRest(`registros?tabela=eq.${d.tab}&id=eq.${encodeURIComponent(d.id)}${sufixoEmpresa()}`, {method:'DELETE'});
     }
     tiraSnapshot();
   }catch(e){
@@ -1875,8 +1955,9 @@ async function enviarMudancas(){
        dados continuam na memória e o próximo envio tenta de novo. Avisa com
        o caminho certo, em vez de um erro técnico de PostgREST. */
     if(/empresa/i.test(e.message) && /column|42703|PGRST204/i.test(e.message)){
-      return mostrarFalhaSync('Falta aplicar a coluna `empresa` no banco. ' +
-        'Rode o arquivo "migrar-empresa-unica.sql" no SQL Editor do Supabase.');
+      marcarColunaEmpresa(false);
+      return mostrarFalhaSync('O SQL da base única ainda não foi aplicado. ' +
+        'Rode "migrar-empresa-unica.sql" no SQL Editor do Supabase. Nada foi perdido.');
     }
     mostrarFalhaSync(e.message);
   }finally{
@@ -2145,14 +2226,30 @@ function aviso(msg){
 function opcoesEmpresaHTML(){
   const atual = (empresaAtiva()||{}).k || '';
   return EMPRESAS.map(e=>{
-    const disp = empresaDisponivel(e.k);
+    /* A ASSISVEL SÓ PODE SER ESCOLHIDA COM A BASE ÚNICA ATIVA.
+       Sem a coluna `empresa`, o banco não separa nada: quem entrasse na
+       Assisvel veria os dados da Icavel. Melhor bloquear do que misturar. */
+    const disp = empresaDisponivel(e.k) &&
+      !(e.k === 'assisvel' && semColunaEmpresa());
     const sel = (e.k === atual) ? 'selected' : '';
-    return `<option value="${e.k}" ${sel} ${disp?'':'disabled'}>${esc(e.l)}${disp?'':' — banco não criado ainda'}</option>`;
+    const nota = disp ? '' : (e.k === 'assisvel'
+      ? ' — requer o SQL da base única' : ' — indisponível');
+    return `<option value="${e.k}" ${sel} ${disp?'':'disabled'}>${esc(e.l)}${nota}</option>`;
   }).join('');
 }
 function empresaEscolhidaNoLogin(){
   const el = document.getElementById('lg-empresa');
   return (el && el.value) || (empresaAtiva()||{}).k || 'icavel_matriz';
+}
+function atualizarOpcoesEmpresa(){
+  const sel = document.getElementById('lg-empresa');
+  if(!sel) return;
+  const atual = sel.value;
+  sel.innerHTML = opcoesEmpresaHTML();
+  const ops = [...sel.options];
+  if(ops.some(o=>o.value===atual && !o.disabled)) sel.value = atual;
+  else { const primeiro = ops.find(o=>!o.disabled); if(primeiro) sel.value = primeiro.value; }
+  trocarEmpresaLogin();
 }
 function trocarEmpresaLogin(){
   const k = empresaEscolhidaNoLogin();
@@ -2197,7 +2294,11 @@ function telaLoginNuvem(motivo){
     <p class="hint" style="margin-top:12px">O primeiro usuário criado é o master (acesso total). Os demais entram bloqueados até o master liberar.</p>`;
   document.getElementById('login').classList.add('on');
   document.getElementById('app').style.display = 'none';
-  setTimeout(()=>{ try{ trocarEmpresaLogin(); }catch(e){} }, 30);
+  setTimeout(async ()=>{
+    try{ trocarEmpresaLogin(); }catch(e){}
+    /* descobre se a base única já está ativa e ajusta a lista de empresas */
+    try{ await sondarColunaEmpresa(); atualizarOpcoesEmpresa(); }catch(e){}
+  }, 30);
 }
 
 function telaPrimeiroAcesso(){
