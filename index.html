@@ -397,8 +397,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.3.1</div>
-  <script>const VERSAO_SISTEMA = '0.3.1';</script>
+  <div class="logo-sub">Contas a Receber · v0.3.2</div>
+  <script>const VERSAO_SISTEMA = '0.3.2';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -458,7 +458,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.3.1</span>
+      <span class="verchip" title="versão em uso">v0.3.2</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -895,7 +895,17 @@
     <h1>Conciliação de movimentações</h1>
     <p class="sub">Todo recebimento e todo pagamento lançado pelo financeiro entra aqui como <b>a conciliar</b>. Só o <b>master</b> ou quem ele autorizar concilia. O usuário seleciona os movimentos e usa um dos dois botões: <b>Conciliar</b> — que abre a conferência obrigatória, item por item, com o comprovante, e só confirma quando todos estiverem conferidos — ou <b>Cancelar</b>. Cada decisão fica registrada com data, hora e autor.</p>
     <div class="cards" id="conc-kpis"></div>
-    <div class="bar">
+    <div class="bar" style="align-items:flex-start">
+      <div style="display:flex;flex-direction:column;gap:4px;min-width:270px">
+        <label style="font-size:11px;color:var(--mut);font-weight:600">Qual conciliação você está fazendo?</label>
+        <select id="f-conc-nat" onchange="trocarConciliacaoAtiva()" style="font-weight:600">
+          <option value="cliente">👤 Cliente (venda)</option>
+          <option value="bonus">🎁 Bônus (fábrica / banco)</option>
+          <option value="fabrica">🏭 Fábrica (pagamentos)</option>
+          <option value="tudo">Ver todas juntas</option>
+        </select>
+        <span class="hint" id="conc-nat-info" style="margin:0"></span>
+      </div>
       <select id="f-conc-status" onchange="renderConciliacao()">
         <option value="pendente">A conciliar</option>
         <option value="conciliado">Conciliados</option>
@@ -5012,7 +5022,8 @@ function itensConciliacao(){
       chassi:v.chassi||'', carro:veicRotulo(v)||'', cliente:v.cliente||'',
       desc:(t.tipoNome||'Recebimento') + (r.forma? ' · '+r.forma : ''),
       quem:r.criadoPor || '—',
-      conc:r.conc || 'conciliado'
+      conc:r.conc || 'conciliado',
+      nat: (t && t.origemBonus) ? naturezaConcDoBonus(t) : 'cliente'
     });
   });
   (DB.pagamentosFabrica||[]).forEach(p=>{
@@ -5022,7 +5033,7 @@ function itensConciliacao(){
       chassi:p.chassi||'', carro:veicRotulo(v)||'', cliente:'',
       desc:'Boleto à fábrica' + (p.numero? ' · '+p.numero : ''),
       quem:p.criadoPor || '—',
-      conc:p.conc || 'conciliado'
+      conc:p.conc || 'conciliado', nat:'fabrica'
     });
   });
   /* contas diversas (a pagar e a receber) */
@@ -5036,7 +5047,9 @@ function itensConciliacao(){
     const d = (DB.receitasDiversas||[]).find(x=>x.id===p.contaId) || {};
     out.push({tipo:'recebimento', id:p.id, data:p.data||'', valor:+p.valor||0, reg:p,
       chassi:'', carro:'', cliente:d.cliente||'', desc:'Diverso · '+(d.categoria||''),
-      quem:p.criadoPor||'—', conc:p.conc||'conciliado', area:'receber'});
+      quem:p.criadoPor||'—', conc:p.conc||'conciliado', area:'receber',
+      /* natureza da conciliação: bônus é conciliação SEPARADA */
+      nat: naturezaConcDoBonus(d), bonus:d && (d.naturezaReceita==='bonus' || d.familiaBonus) ? true : false});
   });
   return out.sort((a,b)=>(b.data||'').localeCompare(a.data||''));
 }
@@ -5051,7 +5064,9 @@ function escopoConc(lista){
 /* ---------- tela ---------- */
 function renderConciliacao(){
   if(!document.getElementById('conc-tabela')) return;
-  const todos = escopoConc(itensConciliacao());
+  const todosBase = escopoConc(itensConciliacao());
+  const natSel0 = (typeof conciliacaoAtiva==='function') ? conciliacaoAtiva() : 'tudo';
+  const todos = (natSel0 === 'tudo') ? todosBase : todosBase.filter(x=> (x.nat || 'cliente') === natSel0);
   const podeFazer = podeConciliar();
   const pend = todos.filter(x=>x.conc==='pendente' || x.conc==='conferido');
   const rej  = todos.filter(x=>x.conc==='rejeitado');
@@ -5071,7 +5086,12 @@ function renderConciliacao(){
 
   const st = (val('f-conc-status') || 'pendente');
   const tp = (val('f-conc-tipo') || '');
+  /* QUAL CONCILIAÇÃO: cliente, bônus ou fábrica (Dr. Frank, 25/12).
+     Os bônus quase sempre são pagos pela fábrica, então têm conciliação
+     própria — conciliar um bônus na conciliação do cliente não faz sentido. */
+  const natSel = (typeof conciliacaoAtiva==='function') ? conciliacaoAtiva() : 'tudo';
   let lista = todos;
+  if(natSel !== 'tudo') lista = lista.filter(x=> (x.nat || 'cliente') === natSel);
   if(st === 'pendente') lista = lista.filter(x=>x.conc==='pendente' || x.conc==='conferido');
   else if(st !== 'todos') lista = lista.filter(x=>x.conc===st);
   if(tp) lista = lista.filter(x=>x.tipo===tp);
@@ -5183,6 +5203,19 @@ function abrirConciliacaoGuiada(){
   }
   let itens = itensSelecionadosConc();
   if(!itens.length) return alert('Selecione ao menos um movimento para conciliar.');
+
+  /* A CONCILIAÇÃO IDENTIFICA O QUE ESTÁ SENDO CONCILIADO (Dr. Frank, 25/12).
+     Bônus e cliente são conciliações DIFERENTES: o bônus é pago pela fábrica
+     ou pelo banco, não pelo cliente que comprou o carro. Misturar as duas numa
+     mesma confirmação embaralharia as duas conferências. */
+  const nats = [...new Set(itens.map(x=> x.nat || 'cliente'))];
+  if(nats.length > 1){
+    return alert('Você selecionou movimentos de conciliações diferentes:\n\n' +
+      nats.map(n=>'· ' + ((CONC_NATUREZAS[n]||{}).l || n)).join('\n') +
+      '\n\nConcilie uma de cada vez: escolha acima qual conciliação você está fazendo.');
+  }
+  const nat = nats[0];
+  const rot = (typeof CONC_NATUREZAS!=='undefined' && CONC_NATUREZAS[nat]) ? CONC_NATUREZAS[nat] : {l:nat};
   const ja = itens.filter(x=>x.conc==='conciliado');
   if(ja.length){
     itens = itens.filter(x=>x.conc!=='conciliado');
@@ -5200,9 +5233,14 @@ function abrirConciliacaoGuiada(){
 
   document.getElementById('mbox-in').className = 'modal wide';
   document.getElementById('mbox-body').innerHTML = `
-    <h2>Conciliar · conferência obrigatória</h2>
+    <h2>Conciliar · ${esc(rot.l)}</h2>
+    <div style="border:1px solid ${esc(rot.cor||'#3b82f6')}66;background:${esc(rot.cor||'#3b82f6')}18;
+                border-radius:10px;padding:8px 12px;margin-bottom:10px">
+      <b>${esc(rot.l)}</b>
+      <div class="hint" style="margin:2px 0 0">${esc(rot.d||'')}</div>
+    </div>
     <div class="hint" style="margin:0 0 10px">
-      Confira <b>cada recebimento</b>: abra o comprovante, veja os dados e marque <b>Conferido</b>.
+      Confira <b>cada movimento</b>: abra o comprovante, veja os dados e marque <b>Conferido</b>.
       O botão de confirmar só é liberado quando <b>todos</b> estiverem marcados.
     </div>
     <div id="cwg-lista"></div>
@@ -7593,6 +7631,11 @@ function renderAll(){
   if(typeof renderTodosItens==='function') renderTodosItens();
   if(typeof renderCPR==='function') renderCPR();
   if(typeof renderBonus==='function') renderBonus();
+  /* TELA DE BÔNUS DOS VEÍCULOS VENDIDOS: precisa ser redesenhada junto com as
+     outras. Sem esta linha, os cartões do topo (total cadastrado / falta
+     receber) só mudavam ao reabrir a tela — o número ficava velho logo após
+     salvar (Dr. Frank, 25/12). */
+  if(typeof renderBonusVendidos==='function'){ try{ renderBonusVendidos(); }catch(e){} }
   if(typeof renderConciliacao==='function'){ renderConciliacao(); atualizarBadgeConc(); }
   if(typeof renderUsuarios==='function') renderUsuarios();
   renderPeriodoHint();
@@ -8720,14 +8763,42 @@ function renderDashDef(){
    PERMISSÕES E RENDER
    ============================================================ */
 /* renderAll ampliado */
+/* ============================================================
+   REDESENHO GERAL
+   ------------------------------------------------------------
+   ATENÇÃO: existem DUAS definições de renderAll (esta e a do
+   cre-app.js) e ESTA vence, porque o cre-estoque é carregado depois.
+   Ela estava incompleta: não redesenhava bônus, recebimento, pedidos,
+   fases, CPR nem a tela de bônus dos veículos vendidos — então os
+   totais ficavam velhos na tela até reabrir (Dr. Frank, 25/12).
+   A partir daqui as duas fazem exatamente as MESMAS chamadas.
+   ============================================================ */
 function renderAll(){
   renderDash();  renderDashDef(); renderEstoque();
   renderVendas(); renderTitulos();
   renderTipos(); renderPagadores(); renderClientes(); renderVendedores(); renderDados();
   renderPagar(); renderJuros();
+  if(typeof renderPrazoFab==='function'){ try{ renderPrazoFab(); }catch(e){} }
+  if(typeof renderPedidos==='function'){ try{ renderPedidos(); }catch(e){} }
+  if(typeof renderDiversos==='function'){ try{ renderDiversos(); }catch(e){} }
+  if(typeof renderReceitas==='function'){ try{ renderReceitas(); }catch(e){} }
+  if(typeof renderTiposReceber==='function'){ try{ renderTiposReceber(); }catch(e){} }
+  if(typeof renderTiposPagar==='function'){ try{ renderTiposPagar(); }catch(e){} }
+  if(typeof renderFornecedores==='function'){ try{ renderFornecedores(); }catch(e){} }
+  if(typeof renderFasesVD==='function'){ try{ renderFasesVD(); }catch(e){} }
+  if(typeof renderVisaoCadastros==='function'){ try{ renderVisaoCadastros(); }catch(e){} }
+  if(typeof renderTodosItens==='function'){ try{ renderTodosItens(); }catch(e){} }
+  if(typeof renderCPR==='function'){ try{ renderCPR(); }catch(e){} }
+  if(typeof renderBonus==='function'){ try{ renderBonus(); }catch(e){} }
+  /* TELA DE BÔNUS DOS VEÍCULOS VENDIDOS: era a que faltava e deixava o
+     total cadastrado desatualizado logo após salvar. */
+  if(typeof renderBonusVendidos==='function'){ try{ renderBonusVendidos(); }catch(e){} }
+  if(typeof renderRecebimento==='function'){ try{ renderRecebimento(); }catch(e){} }
+  if(typeof renderDVECadastro==='function'){ try{ renderDVECadastro(); }catch(e){} }
   if(typeof renderConciliacao==='function'){ renderConciliacao(); atualizarBadgeConc(); }
   if(typeof renderUsuarios==='function') renderUsuarios();
   renderPeriodoHint();
+  if(typeof desenharSeletorEmpresa==='function'){ try{ desenharSeletorEmpresa(); }catch(e){} }
 }
 
 /* ============================================================
@@ -9720,6 +9791,8 @@ function criarContaReceberDoBonus(v, item, concilPor){
     naturezaReceita: 'bonus',
     origemBonus: 'dve_varejo',
     origemBonusRotulo: 'Fábrica',
+    /* conciliação PRÓPRIA do bônus (não é a conciliação do cliente) */
+    conciliacao: 'bonus',
     chassi: v.chassi,
     modelo: veicRotulo(v)||'',
     dveRef: item.dveCodigo||'',
@@ -15591,6 +15664,9 @@ function salvarBonusDoVeiculo(dados){
     dveRef: dados.dveRef || '',
     nomeBonus: dados.nomeBonus || '',
     naturezaReceita: 'bonus',
+    /* o bônus tem conciliação própria: quem paga é a fábrica ou o banco,
+       nunca o cliente que comprou o carro */
+    conciliacao: 'bonus',
     criadoEm: new Date().toISOString(),
     criadoPor: (usuarioAtual()||{}).nome || ''
   };
@@ -16538,6 +16614,66 @@ function confirmarBonusSalvos(chassis, n, total){
   fechar();
   renderAll();
   formConfirmacaoBonus(unicos, {n, total});
+}
+
+/* ============================================================
+   SEGUNDA CONCILIAÇÃO — A DO BÔNUS (não é a do cliente)
+   Pedido do Dr. Frank (25/12/2026)
+   ------------------------------------------------------------
+   O bônus quase sempre é pago pela FÁBRICA (ou pelo banco), nunca
+   pelo cliente que comprou o carro. Por isso ele tem a SUA PRÓPRIA
+   conciliação, separada da conciliação da venda:
+       · conciliação do CLIENTE  → recebimentos dos títulos da venda
+       · conciliação do BÔNUS    → o que a fábrica/banco pagou do bônus
+       · conciliação da FÁBRICA  → pagamentos de boleto à fábrica
+   ============================================================ */
+
+const CONC_NATUREZAS = {
+  cliente: {l:'👤 Cliente (venda)', curto:'Cliente', cor:'#0ea5e9',
+            d:'Recebimentos pagos pelo cliente que comprou o carro'},
+  bonus:   {l:'🎁 Bônus (fábrica / banco)', curto:'Bônus', cor:'#a855f7',
+            d:'O que a fábrica ou o banco paga de bônus — conciliação separada da do cliente'},
+  fabrica: {l:'🏭 Fábrica (pagamentos)', curto:'Fábrica', cor:'#f59e0b',
+            d:'Boletos e parcelas pagos à fábrica'}
+};
+
+/* de quem é este bônus: a fábrica ou o banco */
+function naturezaConcDoBonus(conta){
+  if(!conta) return 'bonus';
+  const c = conta;
+  const ehBonus = (c.naturezaReceita==='bonus' || c.origemBonus || c.familiaBonus);
+  if(!ehBonus) return 'cliente';
+  return 'bonus';   /* bônus sempre na conciliação própria */
+}
+
+/* o rótulo do pagador, para a tela deixar claro quem paga */
+function pagadorDaContaBonus(conta){
+  if(!conta) return '';
+  return conta.pagador || conta.cliente || '';
+}
+
+/* ------------------------------------------------------------
+   SELETOR DA CONCILIAÇÃO NA TELA
+   O master escolhe QUAL conciliação está fazendo. O botão de
+   conciliar identifica a natureza dos itens selecionados e barra
+   a mistura (conciliação de cliente com a de bônus).
+   ------------------------------------------------------------ */
+function conciliacaoAtiva(){
+  const el = document.getElementById('f-conc-nat');
+  return (el && el.value) || 'cliente';
+}
+function trocarConciliacaoAtiva(){
+  const nat = conciliacaoAtiva();
+  const n = CONC_NATUREZAS[nat] || CONC_NATUREZAS.cliente;
+  const h = document.getElementById('conc-nat-info');
+  if(h) h.innerHTML = n.d;
+  if(typeof renderConciliacao==='function') renderConciliacao();
+}
+
+/* natureza do que está selecionado (para o botão saber o que conciliar) */
+function naturezasSelecionadas(itens){
+  const set = new Set((itens||[]).map(x=>x.nat || 'cliente'));
+  return [...set];
 }
 
 /* ============================================================
