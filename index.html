@@ -397,8 +397,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.3.2</div>
-  <script>const VERSAO_SISTEMA = '0.3.2';</script>
+  <div class="logo-sub">Contas a Receber · v0.3.4</div>
+  <script>const VERSAO_SISTEMA = '0.3.4';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -458,7 +458,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.3.2</span>
+      <span class="verchip" title="versão em uso">v0.3.4</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -1990,16 +1990,80 @@ async function enviarMudancas(){
       if(!(DB[tab]||[]).some(x=>String(x.id)===id)) deletes.push({tab, id});
     });
 
-    if(upserts.length){
-      const conflito = semColunaEmpresa() ? 'registros?on_conflict=tabela,id'
-                                          : 'registros?on_conflict=tabela,id,empresa';
-      await apiRest(conflito, {
-        method:'POST', body: upserts, prefer:'resolution=merge-duplicates,return=minimal'
-      });
+    /* ------------------------------------------------------------
+       ENVIO EM LOTES (Dr. Frank, 25/12 — erro "statement timeout")
+       ------------------------------------------------------------
+       Antes TODOS os registros alterados iam numa única requisição. Cada
+       veículo carrega fotos em base64 e pesa bastante; um lote grande fazia
+       o Postgres estourar o tempo da instrução e a gravação falhava inteira.
+       Agora vai em lotes pequenos (e por peso): cada lote que passa fica
+       gravado, e o que faltar é reenviado na rodada seguinte — nada se perde.
+       ------------------------------------------------------------ */
+    const LOTE_MAX = 8;                 /* registros por requisição */
+    const LOTE_BYTES = 350 * 1024;      /* ~350 KB por requisição */
+    const lotes = [];
+    let atual = [], peso = 0;
+    upserts.forEach(u=>{
+      const tam = JSON.stringify(u).length;
+      if(atual.length && (atual.length >= LOTE_MAX || peso + tam > LOTE_BYTES)){
+        lotes.push(atual); atual = []; peso = 0;
+      }
+      atual.push(u); peso += tam;
+    });
+    if(atual.length) lotes.push(atual);
+
+    const conflito = semColunaEmpresa() ? 'registros?on_conflict=tabela,id'
+                                        : 'registros?on_conflict=tabela,id,empresa';
+    let enviados = 0, falhouLote = null;
+    for(let i = 0; i < lotes.length; i++){
+      try{
+        await apiRest(conflito, {
+          method:'POST', body: lotes[i], prefer:'resolution=merge-duplicates,return=minimal'
+        });
+        enviados += lotes[i].length;
+        /* marca o que JÁ foi gravado, para o próximo envio não repetir */
+        lotes[i].forEach(u=>{
+          const reg = (DB[u.tabela]||[]).find(x=>String(x.id)===String(u.id));
+          if(reg) SNAP[u.tabela+':'+u.id] = JSON.stringify(reg);
+        });
+      }catch(e){
+        falhouLote = e;
+        /* tenta de novo UMA vez este lote (o tempo do banco pode ter sido
+           momentâneo); se falhar de novo, para e retoma na próxima rodada */
+        try{
+          await new Promise(r=>setTimeout(r, 800));
+          await apiRest(conflito, {
+            method:'POST', body: lotes[i], prefer:'resolution=merge-duplicates,return=minimal'
+          });
+          enviados += lotes[i].length;
+          lotes[i].forEach(u=>{
+            const reg = (DB[u.tabela]||[]).find(x=>String(x.id)===String(u.id));
+            if(reg) SNAP[u.tabela+':'+u.id] = JSON.stringify(reg);
+          });
+          falhouLote = null;
+        }catch(e2){ falhouLote = e2; break; }
+      }
     }
+
+    /* se um lote falhou, reagenda o restante em vez de desistir */
+    if(falhouLote){
+      CLOUD.pendenteReenvio = (CLOUD.pendenteReenvio||0) + 1;
+      const msg = /timeout|canceling statement/i.test(falhouLote.message)
+        ? 'o banco demorou para gravar' +
+          (enviados ? ' (' + enviados + ' de ' + upserts.length + ' já salvos)' : '') +
+          '. Vou reenviar em partes automaticamente — nada foi perdido.'
+        : falhouLote.message;
+      mostrarFalhaSync(msg);
+      agendarReenvio();
+      if(enviados) tiraSnapshot();
+      return;
+    }
+
     for(const d of deletes){
       await apiRest(`registros?tabela=eq.${d.tab}&id=eq.${encodeURIComponent(d.id)}${sufixoEmpresa()}`, {method:'DELETE'});
     }
+    CLOUD.pendenteReenvio = 0;
+    esconderFalhaSync();
     tiraSnapshot();
   }catch(e){
     console.warn('Falha ao enviar:', e.message);
@@ -2026,8 +2090,33 @@ function mostrarFalhaSync(msg){
     el.style.cssText = 'position:fixed;bottom:14px;left:14px;z-index:200;background:#4a1414;border:1px solid #ef4444;color:#f58e8e;padding:10px 14px;border-radius:10px;font-size:12.5px;max-width:380px';
     document.body.appendChild(el);
   }
-  el.innerHTML = '⚠ Não consegui salvar na nuvem: '+esc(msg)+' <a href="#" onclick="enviarMudancas();return false" style="color:#fff;text-decoration:underline">tentar de novo</a>';
+  /* MENSAGEM EM PORTUGUÊS: "statement timeout" (erro do banco) significa, na
+     prática, que ele não conseguiu gravar dentro do tempo. NÃO é perda de
+     dado — o que faltou fica na memória e é reenviado automaticamente. */
+  let texto = msg;
+  if(/statement timeout|canceling statement/i.test(msg)){
+    texto = 'o banco demorou para gravar (volume grande de uma vez). ' +
+      'Estou reenviando em partes, automaticamente — nada foi perdido.';
+  }
+  el.innerHTML = '⚠ Ainda não consegui salvar na nuvem: '+esc(texto)+
+    ' <a href="#" onclick="enviarMudancas();return false" style="color:#fff;text-decoration:underline">tentar agora</a>';
   setTimeout(()=>{ if(el && el.parentNode) el.style.opacity = '.85'; }, 4000);
+}
+
+/* reenvio automático: se um lote falhou, tenta de novo sozinho, com espera
+   crescente (1s, 2s, 4s… até 30s), sem o usuário precisar clicar em nada */
+function agendarReenvio(){
+  if(CLOUD.timerReenvio) return;
+  const tentativa = CLOUD.pendenteReenvio || 1;
+  const espera = Math.min(30000, 1000 * Math.pow(2, Math.min(tentativa, 5)));
+  CLOUD.timerReenvio = setTimeout(()=>{
+    CLOUD.timerReenvio = null;
+    if(typeof enviarMudancas==='function') enviarMudancas();
+  }, espera);
+}
+function esconderFalhaSync(){
+  const el = document.getElementById('sync-erro');
+  if(el && el.parentNode) el.remove();
 }
 
 /* ---------- ciclo automático ---------- */
@@ -5397,19 +5486,28 @@ function abrirCancelamentoConc(){
    o MASTER retire a conciliação. Vale para todos, inclusive para o
    master: ele primeiro retira, depois altera.
    ============================================================ */
-/* todos os recebimentos de uma venda: os títulos dela + o bônus/F&I
-   lançado no chassi (que mora em receitasDiversas) */
+/* RECEBIMENTOS DO CLIENTE DE UMA VENDA = só os títulos da venda.
+   ------------------------------------------------------------
+   Antes esta função também somava os recebimentos de BÔNUS do chassi.
+   Consequência (Dr. Frank, 25/12): conciliar um bônus fazia a venda
+   parecer "já conciliada" e o sistema recusava conciliar o outro bônus.
+   Bônus tem conciliação PRÓPRIA (o pagador é a fábrica ou o banco), então
+   ele não entra nesta conta.
+   `recebimentosBonusDaVendaConc` existe separada, só para conferência. */
 function recebimentosDaVendaConc(v){
   if(!v) return [];
   const idsTit = (DB.titulos||[]).filter(t=>t.vendaId===v.id).map(t=>t.id);
-  const recs = (DB.recebimentos||[]).filter(r=> idsTit.indexOf(r.tituloId) >= 0);
+  return (DB.recebimentos||[]).filter(r=> idsTit.indexOf(r.tituloId) >= 0);
+}
+/* os recebimentos de BÔNUS do chassi da venda (conciliação separada) */
+function recebimentosBonusDaVendaConc(v){
+  if(!v) return [];
   const igual = (typeof chassiIgualSimples === 'function')
     ? (a,b)=>chassiIgualSimples(a,b)
     : (a,b)=>String(a||'').toUpperCase() === String(b||'').toUpperCase();
   const contas = (DB.receitasDiversas||[]).filter(r=> r.chassi &&
       (r.naturezaReceita === 'bonus' || r.origemBonus) && igual(r.chassi, v.chassi)).map(r=>r.id);
-  const recsBonus = (DB.recebimentosDiversos||[]).filter(p=> contas.indexOf(p.contaId) >= 0);
-  return recs.concat(recsBonus);
+  return (DB.recebimentosDiversos||[]).filter(p=> contas.indexOf(p.contaId) >= 0);
 }
 /* a venda está travada? devolve {travada, n, total} */
 function vendaTravadaPorConc(v){
@@ -11664,9 +11762,12 @@ function limparDocumentosAgora(){
    não inchar: foto de celular (3–5 MB) vira ~120 KB.
    ============================================================ */
 
-const COMPR_MAX_PX   = 1400;   // comprovante precisa ser legível
-const COMPR_Q        = 0.72;
-const COMPR_MAX_KB   = 260;
+/* O banco estava estourando o tempo ao gravar muitos registros de uma vez
+   porque as fotos em base64 pesam. Reduzido o peso SEM perder a leitura do
+   comprovante (ainda dá para ler valores, datas e assinatura). */
+const COMPR_MAX_PX   = 1200;   // legível e bem mais leve
+const COMPR_Q        = 0.68;
+const COMPR_MAX_KB   = 150;
 const COMPR_LIMITE   = 4;      // comprovantes por lançamento
 
 /* ---------- reduz a imagem no navegador ---------- */
@@ -12618,8 +12719,9 @@ function lancarBonusFabricante(v, bonus, anterior, vencimento){
 function formBonusVeiculo(chassi, origem){
   if(!precisaPermissao('diversos','edit')) return;
   const v = chassi ? (DB.veiculos||[]).find(x=>x.chassi===chassi) : null;
-  { const vd = v ? (DB.vendas||[]).find(x=> chassiIgualSimples(x.chassi, v.chassi)) : null;
-    if(vd && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(vd)) return; }
+  /* O BÔNUS NÃO SEGUE A TRAVA DA VENDA: quem paga é a fábrica ou o banco, e a
+     conciliação dele é separada da do cliente (Dr. Frank, 25/12/2026). Antes
+     esta linha impedia lançar o bônus de um carro com a venda conciliada. */
   const o = origemDoBonus(origem || (v && v.fabricante === 'GM' ? 'gm' : 'fiat'));
 
   const optsVeic = (DB.veiculos||[]).map(x=>
@@ -12744,10 +12846,27 @@ function bonusPreview(){
 }
 
 
-/* a conta a receber pertence a uma venda (bônus/F&I do chassi)? então ela
-   segue a mesma trava: venda conciliada não aceita alteração. */
+/* ============================================================
+   A CONTA A RECEBER DO BÔNUS NÃO SEGUE A TRAVA DA VENDA
+   ------------------------------------------------------------
+   Dr. Frank, 25/12/2026: o sistema recusava CONCILIAR o recebimento do
+   bônus dizendo "a venda já está conciliada".
+   A trava da venda existe para o que é do CLIENTE: depois de conciliado,
+   os dados da venda, os títulos e os recebimentos do cliente não mudam.
+   O BÔNUS não é do cliente — quem paga é a fábrica ou o banco, e ele tem
+   a SUA PRÓPRIA conciliação. Portanto a conta de bônus continua editável
+   e recebível mesmo com a venda conciliada.
+   ============================================================ */
+function ehContaDeBonus(r){
+  if(!r) return false;
+  return !!(r.naturezaReceita === 'bonus' || r.origemBonus || r.familiaBonus ||
+            r.conciliacao === 'bonus');
+}
 function exigirReceitaEditavel(r){
-  if(!r || !r.chassi) return true;
+  if(!r) return true;
+  /* bônus: conciliação própria — a venda conciliada não trava nada aqui */
+  if(ehContaDeBonus(r)) return true;
+  if(!r.chassi) return true;
   if(typeof chassiIgualSimples !== 'function' || typeof vendaTravadaPorConc !== 'function') return true;
   const v = (DB.vendas||[]).find(x=> chassiIgualSimples(x.chassi, r.chassi));
   if(!v) return true;
