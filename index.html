@@ -396,9 +396,11 @@
 
 <div id="app">
 <nav>
-  <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.4.2</div>
-  <script>const VERSAO_SISTEMA = '0.4.2';</script>
+  <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
+       mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
+  <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
+  <div class="logo-sub">Contas a Receber · v0.4.3</div>
+  <script>const VERSAO_SISTEMA = '0.4.3';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -451,15 +453,16 @@
 <main>
   <div id="topbar">
     <button id="btn-menu" onclick="toggleMenu()" title="Menu">☰</button>
-    <div class="crumb">ICAVEL <span style="opacity:.45">/</span> <b id="crumb-atual">Dashboard</b></div>
+    <div class="crumb"><span id="crumb-empresa">ICAVEL</span> <span style="opacity:.45">/</span> <b id="crumb-atual">Dashboard</b></div>
     <div class="right">
-      <span class="perwrap" id="empwrap" style="display:none">
-        <select id="sel-empresa" onchange="trocarEmpresaAtiva(this.value)" title="Empresa em que você está trabalhando"></select>
-      </span>
+      <!-- A EMPRESA NÃO É TROCADA AQUI (Dr. Frank, 25/12/2026):
+           para mudar de empresa, sair para a tela de usuário e senha.
+           A empresa em uso aparece no alto, no nome da esquerda. -->
+      <span class="perwrap" id="empwrap" style="display:none"></span>
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.4.2</span>
+      <span class="verchip" title="versão em uso">v0.4.3</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -1263,6 +1266,54 @@ const FUNCOES = [
 ];
 const funcaoPorK = k => FUNCOES.find(f=>f.k===k) || null;
 
+/* ============================================================
+   QUEM É VENDEDOR = QUEM ESTÁ CADASTRADO COMO VENDEDOR EM USUÁRIOS
+   ------------------------------------------------------------
+   Dr. Frank, 25/12/2026: "na venda os vendedores disponíveis têm de
+   estar cadastrados em usuário vendedor".
+   Antes a venda lia a lista de Cadastros → Vendedores, que era uma
+   lista solta e podia ter nome que não é usuário do sistema. Agora a
+   fonte é o cadastro de USUÁRIOS: entra quem tem a função "Vendedor"
+   (ou "Gerente de vendas", que também vende), e só quem está ativo.
+   A lista de Cadastros → Vendedores continua existindo para histórico
+   e para quem já vendeu, e aparece no fim para não perder venda antiga.
+   ============================================================ */
+function ehUsuarioVendedor(u){
+  if(!u) return false;
+  let p = u.permissoes || {};
+  if(typeof p === 'string'){ try{ p = JSON.parse(p); }catch(e){ p = {}; } }
+  const f = (p && p.funcao) || '';
+  if(f === 'vendedor' || f === 'gerente_vendas') return true;
+  /* quem não tem função marcada mas tem permissão de vender também entra */
+  const v = p && p.vendas;
+  if(v && typeof v === 'object' && (v.edit === true || v.edit === 'true' || v.edit === 1)) return true;
+  return false;
+}
+/* a lista usada pela VENDA: usuários vendedores ativos, por nome */
+function vendedoresDoUsuario(){
+  const out = [];
+  const vistos = {};
+  (DB.usuarios||[]).forEach(u=>{
+    if(!u || u.ativo === false) return;
+    if(!ehUsuarioVendedor(u)) return;
+    const nome = String(u.nome||'').trim();
+    if(!nome) return;
+    const k = nome.toLowerCase();
+    if(vistos[k]) return;
+    vistos[k] = 1;
+    out.push({id:u.id, nome, usuario:true});
+  });
+  /* completa com quem já vendeu (histórico), sem duplicar */
+  (DB.vendedores||[]).forEach(x=>{
+    const nome = String(x && x.nome || '').trim();
+    if(!nome) return;
+    const k = nome.toLowerCase();
+    if(vistos[k]) return;
+    vistos[k] = 1;
+    out.push({id:x.id, nome, usuario:false});
+  });
+  return out.sort((a,b)=>String(a.nome).localeCompare(String(b.nome)));
+}
 /* aplica o pacote da função às caixinhas (só para função ≠ personalizado) */
 function permissoesDaFuncao(fk){
   const f = funcaoPorK(fk);
@@ -1349,10 +1400,10 @@ const EMPRESAS = [
   {k:'assisvel',      l:'Assisvel',       curto:'ASSISVEL',
    banco:'assisvel',  grupo:'Assisvel',
    d:'Concessionária Assisvel — dados totalmente separados.'},
-  {k:'icavel_matriz', l:'Icavel Matriz',  curto:'ICAVEL MATRIZ',
+  {k:'icavel_matriz', l:'Icavel Matriz',  curto:'ICAVEL',
    banco:'icavel',    grupo:'Icavel',
    d:'Só a matriz da Icavel.'},
-  {k:'icavel_filial', l:'Icavel Filial',  curto:'ICAVEL FILIAL',
+  {k:'icavel_filial', l:'Icavel Filial',  curto:'ICAVEL',
    banco:'icavel',    grupo:'Icavel',
    d:'Só a filial da Icavel (mesmo banco da matriz).'}
 ];
@@ -2904,49 +2955,54 @@ async function iniciarAppNuvem(){
 }
 
 /* ============================================================
-   EMPRESA À VISTA NO TOPO
-   O nome da empresa em que se está trabalhando aparece sempre, com a
-   cor da empresa. Para o master é um seletor; para os demais é texto
-   fixo (ele não troca de empresa). Sem isso, a única forma de saber
-   era lembrar em qual empresa se entrou.
+   O NOME DO ALTO É A EMPRESA EM USO
+   ------------------------------------------------------------
+   Dr. Frank, 25/12/2026: "o nome do sistema que fica no alto da tela
+   à esquerda deve alterar para o nome da empresa que o usuário está
+   usando — deve mostrar Icavel ou Assisvel".
+   E a TROCA DE EMPRESA SAIU DO TOPO: "uma vez entrando no sistema, o
+   usuário só troca de empresa saindo para a tela de usuário e senha".
+   Aqui o logo e a migalha passam a dizer a empresa, com a cor dela.
+   A função continua se chamando pintarEmpresaNoTopo porque é chamada
+   em vários pontos do sistema.
    ============================================================ */
 const COR_EMPRESA = {assisvel:'#f59e0b', icavel_matriz:'#3b82f6', icavel_filial:'#22c55e'};
+/* nome curto que vai no alto: ICAVEL ou ASSISVEL */
+function nomeCurtoEmpresa(e){
+  e = e || {};
+  if(e.curto) return e.curto;
+  if(e.k === 'assisvel') return 'ASSISVEL';
+  return 'ICAVEL';
+}
 function pintarEmpresaNoTopo(){
   try{
     const e = (typeof empresaAtiva==='function') ? (empresaAtiva()||{}) : {};
     const cor = COR_EMPRESA[e.k] || '#3b82f6';
+    const nome = nomeCurtoEmpresa(e);
+    const logoNome = document.getElementById('logo-nome');
+    const logoMark = document.getElementById('logo-mark');
+    if(logoNome) logoNome.textContent = nome;
+    if(logoMark){
+      logoMark.textContent = (e.k === 'assisvel') ? 'AS' : 'IC';
+      logoMark.style.background = cor;
+    }
+    const crumb = document.getElementById('crumb-empresa');
+    if(crumb) crumb.textContent = nome;
+    /* a área da empresa no topo não tem mais seletor: só o nome */
     const wrap = document.getElementById('empwrap');
-    const sel  = document.getElementById('sel-empresa');
-    const eu = (typeof PERFIL!=='undefined' && PERFIL) ? PERFIL : null;
-    const master = !!(eu && eu.master);
     if(wrap){
       wrap.style.display = 'flex';
-      wrap.title = 'Empresa em que você está trabalhando: ' + (e.l||'—');
+      wrap.title = 'Empresa em que você está trabalhando: ' + (e.l||'—') +
+        ' — para trocar, saia para a tela de usuário e senha.';
       wrap.style.border = '1px solid ' + cor;
       wrap.style.borderRadius = '8px';
-      wrap.style.padding = '1px 4px';
+      wrap.style.padding = '1px 6px';
       wrap.style.background = cor + '22';
-    }
-    if(sel){
-      if(master){
-        sel.style.display = '';
-        const atual = e.k || '';
-        sel.innerHTML = EMPRESAS.map(x=>
-          `<option value="${x.k}" ${x.k===atual?'selected':''}>${esc(x.l)}</option>`).join('');
-        sel.style.color = cor; sel.style.fontWeight = '700';
-      } else {
-        /* quem não é master não escolhe: vê a empresa em que trabalha */
-        sel.style.display = 'none';
-        let fixo = document.getElementById('emp-fixa');
-        if(!fixo){
-          fixo = document.createElement('span');
-          fixo.id = 'emp-fixa';
-          wrap.appendChild(fixo);
-        }
-        fixo.textContent = e.l || '—';
-        fixo.style.color = cor; fixo.style.fontWeight = '700';
-        fixo.style.fontSize = '12.5px'; fixo.style.padding = '0 4px';
-      }
+      let fixo = document.getElementById('emp-fixa');
+      if(!fixo){ fixo = document.createElement('span'); fixo.id = 'emp-fixa'; wrap.appendChild(fixo); }
+      fixo.textContent = e.l || nome;
+      fixo.style.color = cor; fixo.style.fontWeight = '700';
+      fixo.style.fontSize = '12px'; fixo.style.whiteSpace = 'nowrap';
     }
   }catch(err){}
 }
@@ -10957,8 +11013,21 @@ function formVenderVeiculo(chassi){
       <div class="fld"><label>Telefone</label><input id="vv-tel" data-mask="telefone"></div>
       <div class="fld"><label>E-mail</label><input id="vv-mail" type="email"></div>
       <div class="fld full"><label>Endereço</label><input id="vv-end"></div>
-      <div class="fld"><label>Vendedor</label><input id="vv-vendedor" list="dl-vv-vend">
-        <datalist id="dl-vv-vend">${DB.vendedores.map(x=>`<option value="${esc(x.nome)}">`).join('')}</datalist></div>
+      <div class="fld"><label>Vendedor</label>
+        ${(()=>{
+          /* A LISTA É DOS USUÁRIOS COM FUNÇÃO VENDEDOR (Dr. Frank, 25/12/2026) */
+          const vs = (typeof vendedoresDoUsuario==='function') ? vendedoresDoUsuario() : (DB.vendedores||[]);
+          if(!vs.length){
+            return `<input id="vv-vendedor" placeholder="nenhum vendedor cadastrado em Usuários" autocomplete="off">
+              <div class="hint" style="margin:2px 0 0">Cadastre o vendedor em <b>Sistema → Usuários</b> com a função
+              <b>Vendedor</b> e ele aparece aqui.</div>`;
+          }
+          return `<select id="vv-vendedor">
+            <option value="">— escolha o vendedor —</option>
+            ${vs.map(x=>`<option value="${esc(x.nome)}">${esc(x.nome)}${x.usuario?'':' (histórico)'}</option>`).join('')}
+          </select>
+          <div class="hint" style="margin:2px 0 0">${vs.filter(x=>x.usuario).length} vendedor(es) cadastrado(s) em Usuários.</div>`;
+        })()}</div>
       <div class="fld"><label>Nota fiscal / pedido</label><input id="vv-nf"></div>
     </div>
     <div class="sect" style="margin-top:16px">Plano de recebimento</div>
@@ -16491,50 +16560,19 @@ function renderBonus(){
    reconecta no banco daquela empresa e recarrega as telas — sem
    sair e entrar de novo. Quem não é master não vê o seletor.
    ============================================================ */
+/* A TROCA DE EMPRESA NO TOPO FOI REMOVIDA (Dr. Frank, 25/12/2026):
+   "uma vez entrando no sistema, o usuário para alterar a empresa em uso
+   somente saindo para a tela de usuário e senha".
+   Esta função agora só desenha o NOME da empresa; não há mais seletor.
+   Quem quiser trocar, sai (↩ Sair) e escolhe outra empresa na entrada. */
 function desenharSeletorEmpresa(){
-  const wrap = document.getElementById('empwrap');
-  const sel  = document.getElementById('sel-empresa');
-  if(!wrap || !sel) return;
-  try{
-    const eu = (typeof PERFIL !== 'undefined' && PERFIL) ? PERFIL : null;
-    const pode = !!(eu && eu.master);
-    wrap.style.display = pode ? 'flex' : 'none';
-    if(!pode) return;
-    const atual = (empresaAtiva()||{}).k || '';
-    sel.innerHTML = EMPRESAS.map(e=>
-      `<option value="${e.k}" ${e.k===atual?'selected':''}>${esc(e.l)}</option>`).join('');
-  }catch(e){ /* sem nuvem (offline): não há o que trocar */ }
+  if(typeof pintarEmpresaNoTopo === 'function'){ try{ pintarEmpresaNoTopo(); }catch(e){} }
+}
+/* continua existindo para chamadas antigas, mas não é usada pela tela */
+async function trocarEmpresaAtiva(k){
+  return alert('Para trocar de empresa, saia do sistema (↩ Sair) e escolha a empresa na tela de entrada.');
 }
 
-async function trocarEmpresaAtiva(k){
-  const e = empresaPorK(k);
-  if(!e) return;
-  const eu = (typeof PERFIL !== 'undefined' && PERFIL) ? PERFIL : null;
-  if(!eu || !eu.master) return alert('Só o master troca de empresa.');
-  if(!confirm('Trocar para ' + e.l + '?\n\nO sistema vai recarregar os dados desta empresa.')) {
-    desenharSeletorEmpresa(); return;
-  }
-  try{
-    /* ORDEM QUE IMPORTA (base única, 25/12/2026):
-       1) manda para a nuvem o que estava pendente — com a empresa ANTIGA,
-          porque o envio usa a empresa de trabalho no momento da chamada;
-       2) só então troca a empresa e TRAVA o envio (CLOUD.pronto=false), para
-          que nada seja gravado na empresa errada durante a recarga;
-       3) recarrega a base da nova empresa e refaz o snapshot.
-       Sem os passos 1 e 2, o que estava na memória seria regravado na
-       empresa para a qual se está trocando. */
-    if(typeof enviarMudancas==='function') await enviarMudancas();
-    const cx = conectarEmpresa(k);
-    if(!cx.ok) return alert(cx.motivo);
-    CLOUD.pronto = false;
-    await baixarTudo(CLOUD.ano);
-    if(typeof tiraSnapshot==='function') tiraSnapshot();
-    if(typeof renderAll==='function') renderAll();
-    if(typeof desenharSeletorEmpresa==='function') desenharSeletorEmpresa();
-    if(typeof renderPeriodoHint==='function'){ try{ renderPeriodoHint(); }catch(e){} }
-    alert('Agora você está na ' + e.l + '.');
-  }catch(err){ CLOUD.pronto = true; alert('Não foi possível trocar: ' + err.message); }
-}
 
 /* ============================================================
    RELAÇÃO DE BÔNUS A RECEBER DOS VEÍCULOS JÁ VENDIDOS
