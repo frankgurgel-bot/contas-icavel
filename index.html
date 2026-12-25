@@ -397,8 +397,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.3.4</div>
-  <script>const VERSAO_SISTEMA = '0.3.4';</script>
+  <div class="logo-sub">Contas a Receber · v0.3.5</div>
+  <script>const VERSAO_SISTEMA = '0.3.5';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -458,7 +458,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.3.4</span>
+      <span class="verchip" title="versão em uso">v0.3.5</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -5515,17 +5515,30 @@ function vendaTravadaPorConc(v){
   const conc = recs.filter(r=> r.conc === 'conciliado' || r.conc === 'conferido');
   return {travada: conc.length > 0, n: conc.length, total: recs.length};
 }
-/* chamar ANTES de abrir qualquer alteração da venda. true = pode seguir. */
-function exigirVendaEditavel(v){
+/* chamar ANTES de abrir qualquer ALTERAÇÃO da venda. true = pode seguir.
+   `oQue` diz o que se pretende fazer, para a mensagem ser honesta:
+   registrar um recebimento NOVO não altera nada do que já foi conciliado. */
+function exigirVendaEditavel(v, oQue){
   if(!v) return true;
   const t = vendaTravadaPorConc(v);
   if(!t.travada) return true;
+  const acao = oQue || 'alterar a venda';
   alert('Esta venda está CONCILIADA (' + t.n + ' recebimento(s) conciliado(s) de ' + t.total + ').\n\n' +
-    'Depois da conciliação o sistema não aceita alteração na venda — dados, títulos, ' +
-    'recebimentos e o bônus/F&I.\n\n' +
-    'Para alterar, o MASTER precisa primeiro RETIRAR a conciliação ' +
+    'Depois da conciliação o sistema não aceita ' + acao + ' — dados da venda, títulos e ' +
+    'os recebimentos já registrados.\n\n' +
+    'Registrar um recebimento NOVO continua liberado (é dinheiro que entrou agora).\n\n' +
+    'Para ' + acao + ', o MASTER precisa primeiro RETIRAR a conciliação ' +
     '(Dossiê da venda → 🔓 Retirar conciliação).');
   return false;
+}
+/* REGISTRAR RECEBIMENTO NOVO NOVA numa venda conciliada (Dr. Frank, 25/12/2026).
+   A venda pode ser paga em partes: o cliente paga a entrada hoje, o financiamento
+   cai daqui a 15 dias. A primeira baixa conciliada NÃO pode impedir a segunda —
+   dinheiro que entra depois não altera o que já foi conferido. O que continua
+   travado é ALTERAR ou EXCLUIR o recebimento que já está conciliado. */
+function exigirBaixaNovaPermitida(t){
+  if(!t) return true;
+  return true;
 }
 /* O MASTER retira a conciliação da venda: os recebimentos voltam para "a conciliar" */
 function retirarConciliacaoDaVenda(vendaId){
@@ -6671,8 +6684,9 @@ function dossie(id){
     ${(typeof vendaTravadaPorConc==='function' && vendaTravadaPorConc(v).travada) ? `
       <div class="hint neg" style="margin:-6px 0 14px;border:1px solid var(--line2);border-radius:8px;padding:8px 10px">
         🔒 <b>Venda conciliada</b> — ${vendaTravadaPorConc(v).n} recebimento(s) conciliado(s).
-        O sistema não aceita alteração na venda (dados, títulos, recebimentos, bônus/F&I)
+        Não aceita alterar os dados da venda, títulos nem os recebimentos já registrados
         ${usuarioEhMaster() ? 'até você retirar a conciliação.' : 'até o master retirar a conciliação.'}
+        <br><b>Registrar um recebimento novo continua liberado</b> — o cliente pode pagar em partes.
       </div>` : ''}
     <p class="hint" style="margin:0 0 12px">
       <b>${esc(v.chassi||'—')}</b> · ${esc(v.veiculo||'—')} · venda ${fmt(v.data)} · ${esc(v.cliente||'—')}${v.doc?' ('+esc(v.doc)+')':''} · vendedor ${esc(v.vendedor||'—')}${v.nf?' · NF/pedido '+esc(v.nf):''}
@@ -6897,7 +6911,12 @@ function excluirTitulo(id){
 function formBaixa(tituloId, vendaId){
   if(!precisaPermissao('titulos','edit')) return;
   let t = tituloId ? titulo(tituloId) : null;
-  if(t && t.vendaId && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(t.vendaId))) return;
+  /* REGISTRAR RECEBIMENTO NOVO NÃO É ALTERAR A VENDA (Dr. Frank, 25/12/2026).
+     Antes esta linha chamava exigirVendaEditavel e barrava a segunda baixa de
+     um carro cuja primeira baixa já tinha sido conciliada — o cliente paga a
+     entrada, a financeira paga depois, e o sistema recusava o dinheiro que
+     entrou. A trava continua em ALTERAR/EXCLUIR o recebimento já conciliado
+     (formEditarBaixa, excluirBaixa) e nos dados/títulos da venda. */
   if(!t){
     const abertos = DB.titulos.filter(x=>saldoTitulo(x)>0.005 && (!vendaId || x.vendaId===vendaId));
     if(!abertos.length) return alert('Não há títulos em aberto'+(vendaId?' nesta venda':'')+'.');
