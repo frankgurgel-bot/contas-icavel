@@ -397,8 +397,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.3.5</div>
-  <script>const VERSAO_SISTEMA = '0.3.5';</script>
+  <div class="logo-sub">Contas a Receber · v0.3.7</div>
+  <script>const VERSAO_SISTEMA = '0.3.7';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -410,6 +410,7 @@
   <div class="nav-group">
     <div class="nav-lbl">Veículos</div>
     <button data-v="estoque">🏷 Estoque</button>
+    <button data-v="usados">🚙 Carros usados</button>
     <button data-v="recebimento">🔍 Recebimento de veículos</button>
     <button data-v="dvecad">🧾 Cadastro de DVE</button>
     <button data-v="bonusvend">🎁 Bônus de veículos vendidos</button>
@@ -458,7 +459,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.3.5</span>
+      <span class="verchip" title="versão em uso">v0.3.7</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -571,15 +572,16 @@
       <select id="f-nat-e" onchange="renderEstoque()">
         <option value="">Todas as naturezas</option>
         <option value="estoque">Estoque</option>
+        <option value="usado">Usado</option>
         <option value="vendaDireta">Venda direta</option>
         <option value="testDrive">Test-drive</option>
       </select>
       <select id="f-sit-e" onchange="renderEstoque()">
         <option value="disponivel">Todo o estoque (livres e reservados)</option>
-        <option value="faturada">🧾 Faturada</option>
-        <option value="embarcado">📦 Faturado embarcado</option>
-        <option value="oficina">🔧 Chegou · na oficina</option>
-        <option value="recebido">✅ Disponível para venda (recebido)</option>
+        <option value="faturada">🧾 Faturado Fábrica</option>
+        <option value="embarcado">📦 Embarcado</option>
+        <option value="oficina">🔧 Chegou Avariado (oficina)</option>
+        <option value="recebido">✅ Disponível</option>
         <option value="pago">✔ Pagos à fábrica</option>
         <option value="naopago">✖ Não pagos à fábrica</option>
         <option value="reservado">🔖 Reservados</option>
@@ -591,6 +593,26 @@
       <button class="b ok" data-perm="vendas:edit" onclick="escolherVeiculoParaVender()">💰 Vender um carro</button>
     </div>
     <div id="tbl-estoque"></div>
+  </section>
+
+  <section class="view" id="v-usados">
+    <h1>Carros usados</h1>
+    <p class="sub">O usado entra de dois jeitos: <b>recebido em troca</b> na venda de um carro novo,
+      ou por <b>compra direta</b> (a loja compra e paga por ele). O custo do usado é o valor que a loja
+      pagou — ele <b>não</b> é dívida com a fábrica e não entra no FDIC/Floor Plan.</p>
+    <div id="usados-kpis" class="kpis" style="margin-bottom:12px"></div>
+    <div class="bar">
+      <button class="b ok" data-perm="estoque:edit" onclick="formCompraUsado()">＋ Comprar usado</button>
+      <button class="b sec" data-perm="vendas:edit" onclick="escolherUsadoParaVender()">💰 Vender um usado</button>
+      <input id="f-busca-us" placeholder="Buscar chassi, modelo, placa, quem vendeu…"
+        oninput="renderUsados()" style="flex:1;min-width:170px">
+      <select id="f-sit-us" onchange="renderUsados()">
+        <option value="estoque">No estoque (disponíveis)</option>
+        <option value="vendidos">Vendidos</option>
+        <option value="todos">Todos</option>
+      </select>
+    </div>
+    <div id="tbl-usados"></div>
   </section>
 
   <section class="view" id="v-pedidos">
@@ -1190,10 +1212,17 @@ const FUNCOES = [
          titulos:{ver:true,edit:true}, relatorios:{ver:true}}},
   {k:'vendedor', l:'Vendedor',
    d:'Acessa o estoque (consulta), cria pedido de venda direta dos dois tipos (direto de fábrica e refaturamento do estoque) e registra as antecipações do cliente. Não libera reserva de outro vendedor nem vê a NF fábrica→concessionária.',
-   perm:{estoque:{ver:true,edit:false,del:false}, recebimento:{ver:true},
+   perm:{estoque:{ver:true,edit:false,del:false}, recebimento:{ver:true,edit:false},
          vendas:{ver:true,edit:true,del:false},
          vd_pedido:{ver:true,edit:true,del:false}, fases:{ver:true},
          titulos:{ver:true,edit:true}, relatorios:{ver:true}}},
+
+  /* ---------- RECEBIMENTO ---------- */
+  {k:'recebedor', l:'Recebedor de veículos',
+   d:'Recebe o carro novo que a fábrica faturou: confirma o embarque, registra a chegada com avaria (fotos) e libera para venda. Vê o estoque para saber o que chegou.',
+   perm:{recebimento:{ver:true,edit:true},
+         estoque:{ver:true},
+         dash:{ver:true}, relatorios:{ver:true}}},
 
   /* ---------- FINANCEIRO ---------- */
   {k:'gerente_receber', l:'Gerente de contas a receber',
@@ -3571,6 +3600,8 @@ function descontoNFde(v){
    (antes estava subtraindo, e o carro aparecia mais barato do que é) */
 function custoFabrica(v){
   if(!v) return 0;
+  /* usado: o custo é o valor pago ao dono (nunca o pé da NF da fábrica) */
+  if(typeof ehUsado === 'function' && ehUsado(v)) return Math.max(0, +(v.custoCompra||0));
   return (+v.peNF||0) + descontoNFde(v);
 }
 
@@ -3610,6 +3641,8 @@ function bonusFabricaDoVeiculo(v){
    data) ou até hoje, se ainda não pagou. NÃO depende de quanto foi pago. */
 function juroApurado(v){
   if(!v) return 0;
+  /* usado comprado pelo loja não tem FDIC/Floor Plan: não há juro de fábrica */
+  if(typeof ehUsado === 'function' && ehUsado(v)) return 0;
   const cond = v.condicao || (v.tipoJuros === 'floorPlan' ? 'floorPlan' : v.tipoJuros === 'fdic' ? 'fdic' : '');
   const c = COND_PAG[cond];
   if(!c || c.dias == null) return 0;                 // à vista: sem juros
@@ -3723,6 +3756,11 @@ function excedenteFabrica(v){
 
 /* custo + juros: o total que sai do caixa da empresa */
 function totalFabrica(v){
+  /* O CARRO USADO NÃO É DÍVIDA COM A FÁBRICA (Dr. Frank, 25/12/2026):
+     ele foi comprado de um cliente/loja e o que se deve por ele é a conta
+     a pagar ao vendedor, que mora em despesasDiversas. Se ele entrasse
+     aqui, apareceria em "Pagar à fábrica" e inflaria o saldo da fábrica. */
+  if(typeof ehUsado === 'function' && ehUsado(v)) return 0;
   return custoFabrica(v) + juroEfetivoFabrica(v);
 }
 function pagoFabricaFabricaConta(chassi){
@@ -3750,6 +3788,8 @@ function pagoFabricaBruto(chassi){
    Veículo marcado como QUITADO (a fábrica fechou por menos) não tem saldo. */
 function saldoFabrica(v){
   if(!v) return 0;
+  /* nada a pagar à fábrica por um carro usado */
+  if(typeof ehUsado === 'function' && ehUsado(v)) return 0;
   if(v.quitacaoFabrica && v.quitacaoFabrica.data) return 0;
   /* sem filtro de "está no estoque": carro vendido e não pago também deve
      à fábrica. Ver a nota em cre-estoque.js (caso YJD4468). */
@@ -6328,6 +6368,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   if(b.dataset.v === 'fases' && typeof renderFasesVD==='function') renderFasesVD();
   if(b.dataset.v === 'bonus' && typeof renderBonus==='function') renderBonus();
   if(b.dataset.v === 'recebimento' && typeof renderRecebimento==='function'){ try{ renderRecebimento(); }catch(e){} }
+  if(b.dataset.v === 'usados' && typeof renderUsados==='function'){ try{ renderUsados(); }catch(e){} }
   if(b.dataset.v === 'dvecad' && typeof renderDVECadastro==='function'){ try{ renderDVECadastro(); }catch(e){} }
   if(b.dataset.v === 'bonusvend' && typeof renderBonusVendidos==='function'){ try{ renderBonusVendidos(); }catch(e){} }
   if(b.dataset.v === 'dados' && typeof conferirDadosAntigos==='function'){ try{ conferirDadosAntigos(); }catch(e){} }
@@ -7790,9 +7831,15 @@ function veicRotulo(v){
 /* ---------- natureza do veículo ---------- */
 const NAT = {
   estoque:    {l:'Estoque',     c:'#3b82f6', d:'Disponível para venda'},
+  usado:      {l:'Usado',       c:'#f97316', d:'Comprado pela loja (troca ou compra direta)'},
   vendaDireta:{l:'Venda direta',c:'#a78bfa', d:'Já faturado para um cliente'},
   testDrive:  {l:'Test-drive',  c:'#22c55e', d:'Veículo da loja (frota)'}
 };
+/* CARRO USADO NÃO É DÍVIDA COM A FÁBRICA (Dr. Frank, 25/12/2026):
+   o usado é comprado de um cliente/loja. O custo dele é o valor da compra
+   (ou da avaliação, na troca) e NÃO entra no pagamento à fábrica. Sem esta
+   regra, o usado apareceria em "Pagar à fábrica" e no juro FDIC/Floor Plan. */
+const ehUsado = v => !!(v && v.natureza === 'usado');
 const natDe = v => NAT[v && v.natureza] ? v.natureza : 'estoque';
 const natLabel = v => NAT[natDe(v)].l;
 const badgeNat = v => { const n = NAT[natDe(v)]; return `<span class="tag" style="background:${n.c}22;color:${n.c}">${n.l}</span>`; };
@@ -7989,12 +8036,20 @@ function descontoNFde(v){
    (antes estava subtraindo, e o carro aparecia mais barato do que é) */
 function custoFabrica(v){
   if(!v) return 0;
+  /* usado: o custo é o valor pago ao dono (nunca o pé da NF da fábrica) */
+  if(typeof ehUsado === 'function' && ehUsado(v)) return Math.max(0, +(v.custoCompra||0));
   return (+v.peNF||0) + descontoNFde(v);
 }
 /* saldo total do veículo com a fábrica = carro + juros.
    Carro VENDIDO não entra: ele saiu do estoque (ver noEstoque no cre-pagar) */
 function saldoFabrica(v){
   if(!v) return 0;
+  /* CARRO USADO NÃO TEM CONTA COM A FÁBRICA: quem se paga é o dono dele
+     (conta em Contas a pagar). Sem esta guarda o usado aparecia devendo
+     à fábrica e inflava o saldo da fábrica (Dr. Frank, 25/12/2026).
+     ATENÇÃO: esta função existe também em cre-pagar.js e ESTA vence,
+     porque o cre-estoque é montado depois no build. */
+  if(typeof ehUsado === 'function' && ehUsado(v)) return 0;
   /* quitação declarada fecha a conta com a fábrica, mesmo por menos */
   if(v.quitacaoFabrica && v.quitacaoFabrica.data) return 0;
   /* ATENÇÃO: aqui NÃO se filtra por "está no estoque".
@@ -8137,7 +8192,22 @@ function formVeiculo(chassi){
         : FOTOS_TMP.slice()
     };
     if(chassi){ Object.assign(v, dados); }
-    else DB.veiculos.push(Object.assign({id:uid()}, dados));
+    else {
+      /* CARRO NOVO DA FÁBRICA ENTRA NO RECEBIMENTO (Dr. Frank, 25/12/2026).
+         Antes o cadastro manual criava o carro JÁ DISPONÍVEL: ele nascia
+         fora das 4 etapas e o recebedor nunca o via em "Recebimento de
+         veículos". Agora o carro de estoque nasce FATURADO FÁBRICA e segue
+         o caminho Embarcado → Chegou Avariado (oficina) / Disponível.
+         Venda direta e test-drive NÃO passam pelo recebimento: a VD já vem
+         faturada para o cliente e o test-drive é carro da loja. */
+      const novoV = Object.assign({id:uid()}, dados);
+      if(dados.natureza === 'estoque'){
+        novoV.aguardandoRecebimento = true;
+        novoV.recebimento = {situacao:'faturada', por:(PERFIL&&PERFIL.nome)||'',
+          classificadoEm:new Date().toISOString(), avarias:[], liberadoEm:''};
+      }
+      DB.veiculos.push(novoV);
+    }
     save(); fechar(); renderAll();
   }, true);
   setTimeout(pintarFotos, 0);
@@ -8911,6 +8981,7 @@ function renderAll(){
      total cadastrado desatualizado logo após salvar. */
   if(typeof renderBonusVendidos==='function'){ try{ renderBonusVendidos(); }catch(e){} }
   if(typeof renderRecebimento==='function'){ try{ renderRecebimento(); }catch(e){} }
+  if(typeof renderUsados==='function'){ try{ renderUsados(); }catch(e){} }
   if(typeof renderDVECadastro==='function'){ try{ renderDVECadastro(); }catch(e){} }
   if(typeof renderConciliacao==='function'){ renderConciliacao(); atualizarBadgeConc(); }
   if(typeof renderUsuarios==='function') renderUsuarios();
@@ -9129,11 +9200,14 @@ function cobrancaTodos(){
 const RECEB_MODULO = 'recebimento';
 
 /* ---------- AS 4 ETAPAS (nomes usados na tela) ---------- */
+/* OS NOMES SÃO OS DO DR. FRANK (25/12/2026) — não trocar por sinônimo.
+   Ele descreveu o caminho: Faturado Fábrica → Embarcado →
+   Chegou Avariado (oficina) ou Disponível. */
 const RECEB_SIT = {
-  faturada:  {l:'🧾 Faturada',                 c:'#64748b', d:'A fábrica faturou; ainda não embarcou'},
-  embarcado: {l:'📦 Faturado embarcado',       c:'#3b82f6', d:'Na transportadora, a caminho da loja'},
-  oficina:   {l:'🔧 Chegou · na oficina',      c:'#ef4444', d:'Chegou com avaria — bloqueio oficina'},
-  liberado:  {l:'✅ Disponível para venda',    c:'#22c55e', d:'Vistoriado e liberado no estoque'}
+  faturada:  {l:'🧾 Faturado Fábrica',            c:'#64748b', d:'A fábrica faturou — entra assim no cadastro do faturamento'},
+  embarcado: {l:'📦 Embarcado',                   c:'#3b82f6', d:'A transportadora carregou, a caminho da loja'},
+  oficina:   {l:'🔧 Chegou Avariado (oficina)',   c:'#ef4444', d:'Chegou com avaria — bloqueio oficina'},
+  liberado:  {l:'✅ Disponível',                  c:'#22c55e', d:'Vistoriado e liberado para venda'}
 };
 const RECEB_ORDEM = ['faturada','embarcado','oficina','liberado'];
 
@@ -9224,10 +9298,10 @@ function renderRecebimento(){
   const conta = s => base.filter(v=>recebimentoDoVeiculo(v).situacao === s).length;
   const k = document.getElementById('receb-kpis');
   if(k) k.innerHTML = `
-    <div class="kpi"><div class="l">🧾 Faturadas</div><div class="v">${conta('faturada')}</div><div class="s">a fábrica ainda não embarcou</div></div>
-    <div class="kpi"><div class="l">📦 Faturado embarcado</div><div class="v inf">${conta('embarcado')}</div><div class="s">vindo na transportadora</div></div>
-    <div class="kpi"><div class="l">🔧 Chegou · na oficina</div><div class="v neg">${conta('oficina')}</div><div class="s">com avaria · fora da venda</div></div>
-    <div class="kpi"><div class="l">✅ Disponível para venda</div><div class="v pos">${conta('liberado')}</div><div class="s">vistoriado e liberado</div></div>`;
+    <div class="kpi"><div class="l">🧾 Faturado Fábrica</div><div class="v">${conta('faturada')}</div><div class="s">a fábrica faturou, ainda não embarcou</div></div>
+    <div class="kpi"><div class="l">📦 Embarcado</div><div class="v inf">${conta('embarcado')}</div><div class="s">vindo na transportadora</div></div>
+    <div class="kpi"><div class="l">🔧 Chegou Avariado (oficina)</div><div class="v neg">${conta('oficina')}</div><div class="s">com avaria · fora da venda</div></div>
+    <div class="kpi"><div class="l">✅ Disponível</div><div class="v pos">${conta('liberado')}</div><div class="s">vistoriado e liberado para venda</div></div>`;
 
   const podeEdit = (typeof pode==='function') && pode(RECEB_MODULO,'edit');
 
@@ -9261,11 +9335,11 @@ function renderRecebimento(){
             ${!podeEdit ? '<span class="hint" style="margin:0">só consulta</span>' : (()=>{
               if(r.situacao === 'faturada')
                 return `<button class="b wide sm sec" onclick="marcarEmbarcado('${v.chassi}')" title="A transportadora carregou">📦 Embarcado</button>
-                        <button class="b wide sm ok" onclick="liberarVeiculoRapido('${v.chassi}')" title="Já chegou e está bom">✅ Chegou</button>
-                        <button class="b wide sm amb" onclick="formAvariaRapida('${v.chassi}')" title="Chegou com avaria">⚠ Avaria</button>`;
+                        <button class="b wide sm ok" onclick="liberarVeiculoRapido('${v.chassi}')" title="Já chegou e está bom: disponível">✅ Chegou · Disponível</button>
+                        <button class="b wide sm amb" onclick="formAvariaRapida('${v.chassi}')" title="Chegou com avaria: vai para a oficina">⚠ Chegou Avariado</button>`;
               if(r.situacao === 'embarcado')
-                return `<button class="b wide sm ok" onclick="liberarVeiculoRapido('${v.chassi}')" title="Chegou bom: liberar para venda">✅ Chegou liberado</button>
-                        <button class="b wide sm amb" onclick="formAvariaRapida('${v.chassi}')" title="Chegou com avaria">⚠ Com avaria</button>`;
+                return `<button class="b wide sm ok" onclick="liberarVeiculoRapido('${v.chassi}')" title="Chegou bom: liberar para venda">✅ Chegou · Disponível</button>
+                        <button class="b wide sm amb" onclick="formAvariaRapida('${v.chassi}')" title="Chegou com avaria: vai para a oficina">⚠ Chegou Avariado</button>`;
               if(r.situacao === 'oficina')
                 return `<button class="b wide sm ok" onclick="liberarVeiculoRapido('${v.chassi}')" title="Oficina corrigiu: liberar">✅ Liberar</button>
                         <button class="b sm sec" onclick="verAvariasVeiculo('${v.chassi}')" title="Ver avarias e fotos">📷</button>`;
@@ -9297,7 +9371,7 @@ function marcarEmbarcado(chassi){
   }]);
   if(typeof salvarLog==='function') salvarLog('Veículo embarcado','recebimento',v.chassi);
   save(); renderAll();
-  if(typeof toast==='function') toast('📦 '+v.chassi+' faturado embarcado');
+  if(typeof toast==='function') toast('📦 '+v.chassi+' embarcado');
 }
 
 /* ============================================================
@@ -9329,7 +9403,7 @@ function liberarVeiculoRapido(chassi){
     salvarLog(daOficina?'Oficina liberou o veículo':'Chegou sem avaria — disponível','recebimento',
       v.chassi+' · '+((typeof veicRotulo==='function'&&veicRotulo(v))||''));
   save(); renderAll();
-  if(typeof toast==='function') toast('✅ '+v.chassi+' disponível para venda');
+  if(typeof toast==='function') toast('✅ '+v.chassi+' disponível');
 }
 
 /* ============================================================
@@ -9384,7 +9458,7 @@ function formAvariaRapida(chassi){
       }]);
       if(typeof salvarLog==='function') salvarLog('Chegou com avaria — na oficina','recebimento',v.chassi+' · '+desc);
       save(); fechar(); renderAll();
-      if(typeof toast==='function') toast('🔧 '+v.chassi+' na oficina');
+      if(typeof toast==='function') toast('🔧 '+v.chassi+' chegou avariado · oficina');
     }, true);
 
   setTimeout(pintarFotosAvaria, 0);
@@ -10689,6 +10763,7 @@ function formVenderVeiculo(chassi){
   VENDA_TMP.clienteId = ''; VENDA_TMP.clienteNome = '';
   VENDA_TMP.clienteConfirmado = false;
   VENDA_TMP.itens = [{formaId: formaPadraoVenda(), bancoId:'', valor: 0, venc: hoje(), pagador:''}];
+  VENDA_TMP.troca = null;
 
   modal('Vender veículo · '+esc(v.chassi), `
     <div class="cards" style="margin-bottom:14px">
@@ -10728,7 +10803,8 @@ function formVenderVeiculo(chassi){
       <button class="b sec sm" onclick="planoParcelar(3)">3x</button>
       <button class="b sec sm" onclick="planoParcelar(4)">4x</button>
       <span class="hint" style="margin:0">As parcelas viram <b>títulos a receber</b> ao salvar.</span>
-    </div>`, ()=>salvarVendaVeiculo(), true);
+    </div>
+    ${(typeof blocoTrocaHTML==='function') ? blocoTrocaHTML() : ''}`, ()=>salvarVendaVeiculo(), true);
 
   pintarPlanoVenda();
   /* o campo do valor tem máscara de moeda: sem isto ele nasce mostrando
@@ -10781,6 +10857,10 @@ function pintarTotalPlano(){
   const valor = valorMoeda('vv-valor');
   const dif = Math.round((valor - plano)*100)/100;
   let txt = `Plano: <b>${brl(plano)}</b> em ${VENDA_TMP.itens.length} parcela(s)`;
+  const usadoTroca = (VENDA_TMP.troca && +VENDA_TMP.troca.valor) || 0;
+  if(usadoTroca > 0.005){
+    txt += ` · usado na troca: <b>${brl(usadoTroca)}</b> · o cliente paga <b>${brl(Math.max(0, valor - usadoTroca))}</b>`;
+  }
   if(valor > 0.005){
     if(Math.abs(dif) <= 0.005){
       txt += ' · <b class="pos">✔ fecha com o valor da venda — pode salvar</b>';
@@ -10832,12 +10912,16 @@ function planoParcelar(n){
 }
 /* ao mudar o valor da venda: se só há uma parcela, acompanha */
 function planoAjustarAoTotal(){
+  /* COM TROCA, o alvo do plano é o valor do novo MENOS o usado entregue
+     (é isso que o cliente precisa pagar). Sem troca, é o valor cheio. */
+  const alvo = (typeof alvoDoPlano==='function') ? alvoDoPlano() : valorMoeda('vv-valor');
   if(VENDA_TMP.itens.length === 1){
-    VENDA_TMP.itens[0].valor = valorMoeda('vv-valor');
+    VENDA_TMP.itens[0].valor = alvo;
     const inp = document.querySelectorAll('#vv-plano tbody input[type=number]');
-    if(inp[0]) inp[0].value = (valorMoeda('vv-valor')).toFixed(2);
+    if(inp[0]) inp[0].value = alvo.toFixed(2);
   }
   pintarTotalPlano();
+  if(typeof trocaMudou==='function' && VENDA_TMP.troca) trocaMudou();
 }
 
 /* ---------- gravar ---------- */
@@ -10926,8 +11010,19 @@ function salvarVendaVeiculo(){
   if(!cliente) return alert('Informe o cliente.');
   if(valor <= 0) return alert('Informe o valor da venda.');
 
+  /* lê a troca ANTES de qualquer validação de plano */
+  const trocaAtual = (typeof trocaLerDoForm==='function') ? trocaLerDoForm() : null;
+  const valorUsadoAgora = (trocaAtual && +trocaAtual.valor > 0.005) ? +trocaAtual.valor : 0;
+
+  /* TROCA SIMPLES (usado vale o mesmo que o novo) e TROCA COM TROCO
+     (usado vale mais): não há nada a receber, então o plano pode ficar
+     zerado. Antes o sistema exigia uma parcela com valor e recusava
+     salvar — o cliente já pagou com o carro dele. */
   const itens = VENDA_TMP.itens.filter(i=>+i.valor > 0.005);
-  if(!itens.length) return alert('O plano de recebimento precisa de pelo menos uma parcela com valor.');
+  const nadaAReceber = valorUsadoAgora > 0.005
+    && Math.round((valor - valorUsadoAgora)*100)/100 <= 0.005;
+  if(!itens.length && !nadaAReceber)
+    return alert('O plano de recebimento precisa de pelo menos uma parcela com valor.');
 
   /* ---- O PLANO TEM DE FECHAR COM O VALOR DA VENDA (regra 20/12/2026) ----
      Antes dava para salvar uma venda de R$ 150.000 com títulos somando
@@ -10936,25 +11031,32 @@ function salvarVendaVeiculo(){
      a prazo, financiamento, consórcio, cartão — todos) não somarem
      exatamente o valor do bem. A tela mostra a diferença e o que fazer. */
   const planoTotal = Math.round(itens.reduce((s,i)=>s+(+i.valor||0), 0) * 100) / 100;
-  const alvo = Math.round(valor * 100) / 100;
+  /* COM TROCA o alvo cai: o usado entregue paga parte do carro novo.
+     Se o usado vale MAIS que o novo, o plano fica zerado e o troco vira
+     título a pagar ao cliente (não pode haver título a receber). */
+  const troca = trocaAtual;
+  const valorUsado = valorUsadoAgora;
+  const alvo = Math.max(0, Math.round((valor - valorUsado) * 100) / 100);
   const diferenca = Math.round((alvo - planoTotal) * 100) / 100;
   if(Math.abs(diferenca) > 0.005){
     const faltando = diferenca > 0;
     const linha = document.getElementById('vv-total');
     if(linha){
       linha.innerHTML = faltando
-        ? `<b class="neg">Não dá para salvar:</b> os títulos somam <b>${brl(planoTotal)}</b> e a venda é
-           <b>${brl(alvo)}</b>. Faltam <b>${brl(diferenca)}</b> — ajuste as parcelas (ou o valor da venda).`
-        : `<b class="neg">Não dá para salvar:</b> os títulos somam <b>${brl(planoTotal)}</b> e a venda é
-           <b>${brl(alvo)}</b>. Passam <b>${brl(-diferenca)}</b> — ajuste as parcelas (ou o valor da venda).`;
+        ? `<b class="neg">Não dá para salvar:</b> os títulos somam <b>${brl(planoTotal)}</b> e o cliente deve
+           <b>${brl(alvo)}</b>. Faltam <b>${brl(diferenca)}</b> — ajuste as parcelas.`
+        : `<b class="neg">Não dá para salvar:</b> os títulos somam <b>${brl(planoTotal)}</b> e o cliente deve
+           <b>${brl(alvo)}</b>. Passam <b>${brl(-diferenca)}</b> — ajuste as parcelas.`;
     }
     return alert(
       'A venda NÃO foi salva.\n\n' +
-      'Valor do bem: ' + brl(alvo) + '\n' +
+      'Valor da venda: ' + brl(valor) + '\n' +
+      (valorUsado > 0.005 ? 'Usado na troca: ' + brl(valorUsado) + '\n' : '') +
+      'A receber do cliente: ' + brl(alvo) + '\n' +
       'Títulos lançados: ' + brl(planoTotal) + '\n\n' +
       (faltando
-        ? 'Faltam ' + brl(diferenca) + ' para fechar o valor da venda.\n'
-        : 'Os títulos passam ' + brl(-diferenca) + ' do valor da venda.\n') +
+        ? 'Faltam ' + brl(diferenca) + ' nos títulos.\n'
+        : 'Os títulos passam ' + brl(-diferenca) + ' do que o cliente deve.\n') +
       '\nAjuste as parcelas do plano (inclusive a parte à vista) até somarem ' +
       brl(alvo) + '.\n\n' +
       'É o que garante que o saldo a receber e o resultado da venda fiquem certos.'
@@ -10994,12 +11096,60 @@ function salvarVendaVeiculo(){
     DB.clientes.push({id: uid(), nome: cliente, doc: nova.doc || '', tel: '', obs: ''});
   }
 
+  /* ============================================================
+     TROCA · o usado que o cliente entregou (Dr. Frank, 25/12/2026)
+     ------------------------------------------------------------
+     O usado entra no estoque como USADO, com o custo = valor da
+     avaliação. Se o usado valer MAIS que o carro novo, a loja devolve
+     a diferença ao cliente e isso vira CONTA A PAGAR (CPR).
+     Se valer menos, a diferença já está no plano como título a receber
+     (o plano foi conferido contra valor − usado).
+     ============================================================ */
+  let trocaResumo = '';
+  if(troca && +troca.valor > 0.005){
+    if(!troca.chassi) troca.chassi = 'USADO-' + String(nova.id).slice(0,6);
+    const carroUsado = criarUsadoNoEstoque({
+      chassi: troca.chassi, modelo: troca.modelo, cor: troca.cor,
+      anoModelo: troca.anoModelo, placa: troca.placa, km: troca.km,
+      custoCompra: troca.valor, origem: 'troca',
+      fornecedor: troca.dono || cliente, dataCompra: nova.data
+    });
+    nova.troca = {
+      chassi: troca.chassi, modelo: troca.modelo, cor: troca.cor,
+      anoModelo: troca.anoModelo, placa: troca.placa, km: troca.km,
+      valor: +troca.valor, dono: troca.dono || cliente,
+      usadoId: carroUsado ? carroUsado.id : '',
+      em: new Date().toISOString()
+    };
+    const volta = Math.round(((+troca.valor) - valor) * 100) / 100;
+    if(volta > 0.005){
+      nova.trocoAoCliente = volta;
+      lancarContaPagarUsado(carroUsado || {chassi:troca.chassi, modelo:troca.modelo},
+        volta, {
+          fornecedor: cliente,
+          vencimento: nova.data,
+          documento: troca.chassi,
+          categoria: 'Troca de veículo · troco ao cliente',
+          motivo: 'troco',
+          descricao: 'Troco da troca · ' + (veicRotulo(v)||v.chassi) + ' por ' + (veicRotulo(carroUsado||{})||troca.chassi)
+        });
+      trocaResumo = '\nTroca: a loja devolve ' + brl(volta) + ' ao cliente (conta a pagar).';
+    } else if(valor - (+troca.valor) > 0.005){
+      trocaResumo = '\nTroca: usado de ' + brl(+troca.valor) + ' · cliente paga ' + brl(valor - (+troca.valor)) + '.';
+    } else {
+      trocaResumo = '\nTroca simples, sem diferença.';
+    }
+    if(typeof salvarLog==='function')
+      salvarLog('Veículo usado recebido em troca','vendas',
+        troca.chassi + ' · ' + brl(+troca.valor) + ' · troca do ' + v.chassi);
+  }
+
   save();
   logAcao('Vendeu veículo', 'vendas', v.chassi + ' · ' + cliente + ' · ' + brl(valor));
   fechar(); renderAll();
 
   alert('Venda registrada.\n\n' + (veicRotulo(v)||v.chassi) + '\nCliente: ' + cliente +
-    '\nValor: ' + brl(valor) + '\nTítulos criados: ' + itens.length +
+    '\nValor: ' + brl(valor) + '\nTítulos criados: ' + itens.length + trocaResumo +
     '\n\nEla já aparece em "Carros vendidos" e os títulos em "Títulos a receber".');
 }
 
@@ -18771,8 +18921,10 @@ async function conferenciaCorrigirVenda(id, chassi){
    6. Carros novos no estoque      — quantidade de carros disponíveis
    ============================================================ */
 
-/* valor de um carro para o painel: o que ele vale hoje (pé da NF) */
-const valorDoCarro = v => (+v.peNF || 0) + ((typeof descontoNFde==='function') ? descontoNFde(v) : 0);
+/* valor de um carro para o painel: o que ele vale hoje.
+   Passa por custoFabrica porque o carro USADO vale o que foi pago a ele,
+   e não o pé da NF da fábrica (que ele não tem). */
+const valorDoCarro = v => (typeof custoFabrica === 'function') ? custoFabrica(v) : ((+v.peNF||0));
 
 /* condição de compra do carro, tolerando as duas formas de gravar
    (id do cadastro novo e a chave antiga 'fdic'/'floorPlan') */
@@ -19124,7 +19276,9 @@ function cprPagarLinhas(){
     out.push({
       chave:'d:'+r.id, id:r.id, tipoReg:'despesa', ref:r,
       origem:'diversos', origemL:'Fornecedor',
-      nome:(r.fornecedor || '—'), chassi:'',
+      /* o chassi aparece quando a conta é de um carro (compra de usado,
+         por exemplo), para a pendência não ficar sem referência */
+      nome:(r.fornecedor || '—'), chassi:(r.chassi || ''),
       tipo:(r.categoria || '—'), centro:(r.centro || 'adm'),
       data:(r.competencia || r.data || ''), venc:(r.vencimento || ''), doc:(r.documento || ''),
       valor:(+r.valor||0), pago:pagoDiverso(r), saldo:saldoDiverso(r),
@@ -19747,6 +19901,454 @@ function irParaCPRRelatorio(qual){
 document.querySelectorAll('#v-cpr .ctabs button[data-cpr]').forEach(b=>{
   b.addEventListener('click', ()=>abrirAbaCPR(b.dataset.cpr));
 });
+
+/* ============================================================
+   VEÍCULOS USADOS — CONTROLE E COMPRA
+   Pedido do Dr. Frank (25/12/2026)
+   ------------------------------------------------------------
+   O usado entra na loja por DOIS caminhos:
+
+   1) RECEBIMENTO EM TROCA, dentro da venda de um NOVO:
+      o cliente deixa o carro dele e leva o novo. O valor do usado é
+      comparado com o valor do novo:
+        · usado MENOR que o novo  → o cliente paga a diferença
+                                    (título a receber no plano da venda)
+        · usado IGUAL ao novo     → simples troca, sem título nenhum
+        · usado MAIOR que o novo  → a loja devolve o troco ao cliente
+                                    (título a PAGAR ao cliente)
+
+   2) COMPRA DIRETA, sem venda casada: a loja compra o usado de
+      alguém (particular, outra loja, leilão) e paga por ele
+      (título a pagar ao vendedor do carro).
+
+   REGRAS QUE VALEM NOS DOIS:
+   · o usado NÃO é dívida com a fábrica — não entra em Pagar à fábrica
+     nem no juro FDIC/Floor Plan (ver custoFabrica/ehUsado);
+   · o custo do usado é o valor pago por ele (custoCompra);
+   · os títulos seguem EXATAMENTE as regras da CPR: a receber mora em
+     DB.titulos/receitasDiversas, a pagar em DB.despesasDiversas, com
+     centro de custo "usados";
+   · o usado entra no estoque DISPONÍVEL (não passa pelo recebimento
+     da fábrica, que é só para carro novo faturado).
+   ============================================================ */
+
+const USADO_ORIGENS = [
+  {k:'troca',      l:'Recebimento em troca'},
+  {k:'particular', l:'Compra de particular'},
+  {k:'loja',       l:'Compra de outra loja'},
+  {k:'leilao',     l:'Leilão'},
+  {k:'outro',      l:'Outra origem'}
+];
+
+/* o carro usado desta loja? */
+const ehVeicUsado = v => !!(v && (v.natureza === 'usado'));
+
+/* usado que já foi vendido por nós */
+function usadosDaBase(){ return (DB.veiculos||[]).filter(ehVeicUsado); }
+
+/* custo do usado: o que a loja pagou (troca = valor da avaliação) */
+const custoDoUsado = v => Math.max(0, +(v&&v.custoCompra||0));
+
+/* ------------------------------------------------------------
+   CRIAR O USADO NO ESTOQUE
+   Chamado pela troca (dentro da venda do novo) e pela compra direta.
+   Devolve o veículo criado (ou o existente, se o chassi já estava lá).
+   ------------------------------------------------------------ */
+function criarUsadoNoEstoque(dados){
+  const d = dados || {};
+  const chassi = String(d.chassi||'').trim().toUpperCase();
+  if(!chassi) return null;
+  const ja = (DB.veiculos||[]).find(x=>String(x.chassi||'').toUpperCase() === chassi);
+  if(ja){
+    /* chassi repetido: não cria outro carro, só atualiza o custo */
+    ja.custoCompra = Math.max(0, +d.custoCompra||0) || ja.custoCompra || 0;
+    if(d.origem) ja.origemCompra = d.origem;
+    if(d.fornecedor) ja.fornecedorCompra = d.fornecedor;
+    return ja;
+  }
+  const novo = {
+    id: uid(),
+    chassi,
+    modelo: String(d.modelo||'').trim().toUpperCase(),
+    cor: String(d.cor||'').trim().toUpperCase(),
+    anoModelo: String(d.anoModelo||'').trim(),
+    placa: String(d.placa||'').trim().toUpperCase(),
+    renavam: String(d.renavam||'').trim(),
+    km: d.km!=null ? +d.km||0 : 0,
+    natureza: 'usado',
+    custoCompra: Math.max(0, +d.custoCompra||0),
+    peNF: 0, descontoNF: 0, bonusFabrica: 0,
+    condicao: '', inicioJuros: '',
+    /* aceita a chave do formulário de compra (origemCompra) e a curta (origem) */
+    origemCompra: d.origemCompra || d.origem || 'outro',
+    fornecedorCompra: String(d.fornecedor||'').trim(),
+    docFornecedor: String(d.docFornecedor||'').trim(),
+    telFornecedor: String(d.telFornecedor||'').trim(),
+    dataCompra: d.dataCompra || hoje(),
+    obs: String(d.obs||'').trim(),
+    fotos: [],
+    recebimento: {situacao:'liberado', por:(typeof PERFIL!=='undefined'&&PERFIL?PERFIL.nome:'')||'',
+      classificadoEm:new Date().toISOString(), avarias:[], liberadoEm:new Date().toISOString()},
+    recebimentoHistorico: [{em:new Date().toISOString(),
+      por:(typeof PERFIL!=='undefined'&&PERFIL?PERFIL.nome:'')||'',
+      o_que:'Usado entrou no estoque (' + ((USADO_ORIGENS.find(o=>o.k===(d.origem||'outro'))||{}).l||'compra') + ')'}]
+  };
+  DB.veiculos = DB.veiculos || [];
+  DB.veiculos.push(novo);
+  return novo;
+}
+
+/* ------------------------------------------------------------
+   TÍTULO A PAGAR AO DONO DO CARRO USADO
+   Usa a MESMA estrutura de contas a pagar da CPR (despesasDiversas),
+   com centro de custo "usados". Idempotente por (carro, motivo).
+   ------------------------------------------------------------ */
+function lancarContaPagarUsado(v, valor, dadosPagar){
+  const d = dadosPagar || {};
+  const val = Math.round((+valor||0)*100)/100;
+  if(!v || val <= 0.005) return null;
+  DB.despesasDiversas = DB.despesasDiversas || [];
+  const ref = 'usado:' + String(v.chassi||'') + ':' + (d.motivo||'compra');
+  const ja = DB.despesasDiversas.find(x=> x.origemUsado === ref);
+  if(ja){ ja.valor = val; if(d.vencimento) ja.vencimento = d.vencimento; return ja; }
+  const reg = {
+    id: uid(),
+    centro: 'usados',
+    categoria: d.categoria || 'Compra de veículo usado',
+    tipoId: '',
+    fornecedor: d.fornecedor || v.fornecedorCompra || 'Dono do veículo',
+    valor: val,
+    vencimento: d.vencimento || hoje(),
+    documento: d.documento || '',
+    competencia: (d.vencimento || hoje()).slice(0,7) + '-01',
+    descricao: d.descricao || ('Compra do usado ' + (veicRotulo(v)||v.chassi) + ' · ' + v.chassi),
+    criadoEm: new Date().toISOString(),
+    criadoPor: (typeof PERFIL!=='undefined'&&PERFIL?PERFIL.nome:'')||'',
+    origemUsado: ref,
+    chassi: v.chassi
+  };
+  DB.despesasDiversas.push(reg);
+  return reg;
+}
+
+/* ------------------------------------------------------------
+   TÍTULO A RECEBER DO CLIENTE (troca com troco é o contrario: a pagar)
+   A conta a receber da diferença vai no PLANO DA VENDA (DB.titulos),
+   porque ali ela já é conferida, conciliada e entra no resultado.
+   Esta função serve para o caso de a diferença ser cobrada à parte.
+   ------------------------------------------------------------ */
+function lancarContaReceberUsado(venda, valor, dadosReceber){
+  const d = dadosReceber || {};
+  const val = Math.round((+valor||0)*100)/100;
+  if(!venda || val <= 0.005) return null;
+  DB.receitasDiversas = DB.receitasDiversas || [];
+  const ref = 'troco:' + String(venda.id||'');
+  const ja = DB.receitasDiversas.find(x=> x.origemTroca === ref);
+  if(ja){ ja.valor = val; return ja; }
+  const reg = {
+    id: uid(),
+    centro: 'usados',
+    categoria: d.categoria || 'Troca de veículo · diferença',
+    pagador: venda.cliente || '',
+    cliente: venda.cliente || '',
+    valor: val,
+    vencimento: d.vencimento || hoje(),
+    competencia: (d.vencimento || hoje()).slice(0,7) + '-01',
+    descricao: 'Diferença da troca · ' + (venda.chassi||''),
+    criadoEm: new Date().toISOString(),
+    criadoPor: (typeof PERFIL!=='undefined'&&PERFIL?PERFIL.nome:'')||'',
+    origemTroca: ref,
+    chassi: venda.chassi || ''
+  };
+  DB.receitasDiversas.push(reg);
+  return reg;
+}
+/* ============================================================
+   TROCA DENTRO DA VENDA DO NOVO
+   ------------------------------------------------------------
+   O bloco fica na própria tela de vender: o vendedor informa o carro
+   que o cliente está deixando e o valor da avaliação. O sistema calcula
+   quem paga a diferença e avisa antes de salvar.
+   ============================================================ */
+function blocoTrocaHTML(){
+  const t = (typeof VENDA_TMP!=='undefined' && VENDA_TMP.troca) ? VENDA_TMP.troca : null;
+  return `
+    <div class="sect" style="margin-top:16px">Troca · o cliente deixa um usado</div>
+    <div class="hint" style="margin:0 0 8px">
+      Preencha <b>só se o cliente estiver dando um carro na troca</b>. O valor do usado entra como
+      <b>parte do pagamento</b>: se for menor que o novo, o cliente paga a diferença; igual, é troca
+      simples; maior, a loja devolve o troco ao cliente.
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;margin:0 0 8px;font-size:13px">
+      <input type="checkbox" id="vt-tem" ${t?'checked':''} onchange="trocaLigar(this.checked)"
+        style="width:16px;height:16px"> <b>Este cliente está dando um carro na troca</b>
+    </label>
+    <div id="vt-bloco" style="${t?'':'display:none'}">
+      <div class="grid">
+        <div class="fld"><label>Chassi do usado *</label>
+          <input id="vt-chassi" value="${esc((t&&t.chassi)||'')}" style="text-transform:uppercase"
+            oninput="trocaMudou()"></div>
+        <div class="fld"><label>Modelo</label>
+          <input id="vt-modelo" value="${esc((t&&t.modelo)||'')}" placeholder="ex.: VW/GOL 1.6"></div>
+        <div class="fld"><label>Cor</label><input id="vt-cor" value="${esc((t&&t.cor)||'')}"></div>
+        <div class="fld"><label>Ano/modelo</label><input id="vt-ano" value="${esc((t&&t.anoModelo)||'')}" placeholder="2020/2021"></div>
+        <div class="fld"><label>Placa</label><input id="vt-placa" value="${esc((t&&t.placa)||'')}" style="text-transform:uppercase"></div>
+        <div class="fld"><label>KM</label><input id="vt-km" type="number" value="${t&&t.km!=null?t.km:''}"></div>
+        <div class="fld"><label>Valor da avaliação (R$) *</label>
+          <input id="vt-valor" type="text" inputmode="decimal" data-mask="moeda"
+            value="${t&&t.valor?t.valor:''}" placeholder="quanto a loja paga pelo usado"
+            oninput="trocaMudou()"></div>
+        <div class="fld"><label>Dono do carro (quem entrega)</label>
+          <input id="vt-dono" value="${esc((t&&t.dono)||'')}" placeholder="nome do cliente"></div>
+      </div>
+      <div id="vt-resumo" class="hint" style="margin-top:6px"></div>
+    </div>`;
+}
+function trocaLigar(on){
+  if(!VENDA_TMP.troca) VENDA_TMP.troca = {chassi:'',modelo:'',cor:'',anoModelo:'',placa:'',km:0,valor:0,dono:''};
+  const b = document.getElementById('vt-bloco'); if(b) b.style.display = on ? '' : 'none';
+  if(!on){ VENDA_TMP.troca = null; }
+  trocaMudou();
+  planoAjustarAoTotal();
+}
+function trocaLerDoForm(){
+  if(!VENDA_TMP.troca) return null;
+  const g = id => { const e=document.getElementById(id); return e? e.value : ''; };
+  const t = {
+    chassi: String(g('vt-chassi')||'').trim().toUpperCase(),
+    modelo: String(g('vt-modelo')||'').trim().toUpperCase(),
+    cor: String(g('vt-cor')||'').trim().toUpperCase(),
+    anoModelo: String(g('vt-ano')||'').trim(),
+    placa: String(g('vt-placa')||'').trim().toUpperCase(),
+    km: +g('vt-km')||0,
+    valor: (typeof valorMoeda==='function') ? valorMoeda('vt-valor') : (+g('vt-valor')||0),
+    dono: String(g('vt-dono')||'').trim()
+  };
+  VENDA_TMP.troca = t;
+  return t;
+}
+/* quanto o cliente ainda tem de pagar depois de entregar o usado */
+function trocaDiferenca(){
+  const valorNovo = (typeof valorMoeda==='function') ? valorMoeda('vv-valor') : 0;
+  const t = VENDA_TMP.troca || {};
+  const valorUsado = +t.valor || 0;
+  const dif = Math.round((valorNovo - valorUsado) * 100) / 100;
+  return {valorNovo, valorUsado, dif,
+    clientePaga: dif > 0.005 ? dif : 0,
+    lojaDevolve: dif < -0.005 ? -dif : 0};
+}
+/* o alvo a receber do cliente: valor do novo MENOS o usado na troca */
+function alvoDoPlano(){
+  const valorNovo = (typeof valorMoeda==='function') ? valorMoeda('vv-valor') : 0;
+  const usado = (VENDA_TMP.troca && +VENDA_TMP.troca.valor) || 0;
+  return Math.max(0, Math.round((valorNovo - usado) * 100)/100);
+}
+function trocaMudou(){
+  if(VENDA_TMP.troca) trocaLerDoForm();
+  const el = document.getElementById('vt-resumo');
+  if(el && VENDA_TMP.troca){
+    const r = trocaDiferenca();
+    if(r.valorNovo <= 0.005){
+      el.innerHTML = '<span class="hint">Digite primeiro o <b>valor da venda</b> para ver o cálculo da troca.</span>';
+    } else if(r.lojaDevolve > 0.005){
+      el.innerHTML = `O novo é <b>${brl(r.valorNovo)}</b> e o usado foi avaliado em <b>${brl(r.valorUsado)}</b>.<br>
+        <b class="amb">A loja devolve ${brl(r.lojaDevolve)} ao cliente</b> — o sistema cria um
+        <b>título a pagar ao cliente</b>.`;
+    } else if(r.clientePaga > 0.005){
+      el.innerHTML = `O novo é <b>${brl(r.valorNovo)}</b> e o usado foi avaliado em <b>${brl(r.valorUsado)}</b>.<br>
+        <b class="pos">O cliente paga ${brl(r.clientePaga)}</b> — é esse valor que vai no plano de recebimento.`;
+    } else {
+      el.innerHTML = `<b class="pos">Troca simples:</b> usado e novo no mesmo valor (${brl(r.valorNovo)}) — sem título a receber nem a pagar.`;
+    }
+  }
+  /* O PLANO DE UMA PARCELA ACOMPANHA A TROCA.
+     Sem isto, ao digitar o valor do usado o plano continuava com o valor
+     cheio do carro e o sistema recusava salvar (os títulos passavam do
+     que o cliente deve pagar). Aqui o ajuste é feito direto no item —
+     NÃO por planoAjustarAoTotal(), que por sua vez chama esta função. */
+  if(VENDA_TMP.itens.length === 1){
+    VENDA_TMP.itens[0].valor = alvoDoPlano();
+    const inp = document.querySelectorAll('#vv-plano tbody input[type=number]');
+    if(inp[0]) inp[0].value = alvoDoPlano().toFixed(2);
+  }
+  if(typeof pintarTotalPlano==='function') pintarTotalPlano();
+}
+
+/* ============================================================
+   COMPRA DIRETA DE USADO (sem venda de novo)
+   ------------------------------------------------------------
+   A loja compra o carro de alguém e paga por ele. O carro entra no
+   estoque como USADO e o pagamento vira conta a pagar na CPR.
+   ============================================================ */
+function formCompraUsado(chassiEditar){
+  if(!precisaPermissao('estoque','edit') && !precisaPermissao('vendas','edit'))
+    return alert('Você não tem permissão para lançar a compra de usado.');
+  const v = chassiEditar ? (DB.veiculos||[]).find(x=>x.chassi===chassiEditar) : null;
+  if(chassiEditar && !v) return alert('Veículo não encontrado.');
+  const n = v || {dataCompra:hoje(), origemCompra:'particular'};
+  modal(v ? 'Alterar compra do usado' : 'Comprar veículo usado', `
+    <p class="hint" style="margin:0 0 12px">
+      A loja compra o carro de alguém <b>sem venda casada</b>. O carro entra no estoque como
+      <b>Usado</b> e o valor pago vira <b>conta a pagar</b> (centro de custo <b>Usados</b>), do jeito
+      que já funciona na CPR.
+    </p>
+    <div class="grid">
+      <div class="fld"><label>Chassi *</label>
+        <input id="uc-chassi" value="${esc(n.chassi||'')}" ${chassiEditar?'disabled':''} style="text-transform:uppercase"></div>
+      <div class="fld"><label>Modelo</label><input id="uc-modelo" value="${esc(n.modelo||'')}" placeholder="ex.: VW/GOL 1.6"></div>
+      <div class="fld"><label>Cor</label><input id="uc-cor" value="${esc(n.cor||'')}"></div>
+      <div class="fld"><label>Ano/modelo</label><input id="uc-ano" value="${esc(n.anoModelo||'')}" placeholder="2020/2021"></div>
+      <div class="fld"><label>Placa</label><input id="uc-placa" value="${esc(n.placa||'')}" style="text-transform:uppercase"></div>
+      <div class="fld"><label>KM</label><input id="uc-km" type="number" value="${n.km!=null?n.km:''}"></div>
+      <div class="fld"><label>Data da compra</label><input id="uc-data" type="date" value="${n.dataCompra||hoje()}"></div>
+      <div class="fld"><label>Valor pago pelo carro (R$) *</label>
+        <input id="uc-valor" type="text" inputmode="decimal" data-mask="moeda" value="${n.custoCompra||''}"></div>
+      <div class="fld"><label>Como compramos</label>
+        <select id="uc-origem">${USADO_ORIGENS.filter(o=>o.k!=='troca').map(o=>
+          `<option value="${o.k}" ${n.origemCompra===o.k?'selected':''}>${o.l}</option>`).join('')}</select></div>
+      <div class="fld"><label>Vendedor do carro (a quem pagamos) *</label>
+        <input id="uc-forn" value="${esc(n.fornecedorCompra||'')}" placeholder="nome de quem vendeu"></div>
+      <div class="fld"><label>CPF/CNPJ</label><input id="uc-doc" data-mask="doc" value="${esc(n.docFornecedor||'')}"></div>
+      <div class="fld"><label>Telefone</label><input id="uc-tel" data-mask="telefone" value="${esc(n.telFornecedor||'')}"></div>
+      <div class="fld"><label>Vencimento do pagamento</label><input id="uc-venc" type="date" value="${n.vencPagamento||somarDias(hoje(),0)}"></div>
+      <div class="fld full"><label>Observações</label><input id="uc-obs" value="${esc(n.obs||'')}"></div>
+    </div>`, ()=>{
+    const chassi = String((chassiEditar ? n.chassi : val('uc-chassi'))||'').trim().toUpperCase();
+    if(!chassi) return alert('Informe o chassi do carro usado.');
+    if(!chassiEditar && (DB.veiculos||[]).some(x=>String(x.chassi||'').toUpperCase()===chassi))
+      return alert('Já existe um veículo com este chassi.');
+    const valor = valorMoeda('uc-valor')||0;
+    if(valor <= 0) return alert('Informe o valor pago pelo carro.');
+    const forn = (val('uc-forn')||'').trim();
+    if(!forn) return alert('Informe de quem estamos comprando o carro.');
+    const dados = {
+      chassi, modelo:(val('uc-modelo')||'').trim().toUpperCase(),
+      cor:(val('uc-cor')||'').trim().toUpperCase(), anoModelo:(val('uc-ano')||'').trim(),
+      placa:(val('uc-placa')||'').trim().toUpperCase(), km:+val('uc-km')||0,
+      dataCompra:val('uc-data')||hoje(), custoCompra:valor,
+      origemCompra:val('uc-origem')||'particular',
+      fornecedorCompra:forn, docFornecedor:(val('uc-doc')||'').trim(),
+      telFornecedor:(val('uc-tel')||'').trim(),
+      vencPagamento:val('uc-venc')||hoje(), obs:(val('uc-obs')||'').trim()
+    };
+    let carro;
+    if(chassiEditar){ Object.assign(v, dados); carro = v; }
+    else carro = criarUsadoNoEstoque(dados);
+    lancarContaPagarUsado(carro, valor, {
+      fornecedor:forn, vencimento:dados.vencPagamento, documento:chassi,
+      categoria:'Compra de veículo usado',
+      descricao:'Compra do usado ' + (veicRotulo(carro)||chassi) + ' · ' + chassi
+    });
+    save();
+    logAcao(chassiEditar?'Alterou compra de usado':'Comprou veículo usado','estoque',
+      chassi + ' · ' + brl(valor) + ' · ' + forn);
+    fechar(); renderAll();
+    alert('Compra registrada.\n\n' + (veicRotulo(carro)||chassi) + '\nPago ao vendedor: ' + brl(valor) +
+      '\n\nO carro já está no estoque como USADO e o pagamento está em Contas a pagar (centro Usados).');
+  }, true);
+}
+/* ============================================================
+   TELA · USADOS
+   Lista o estoque de usados com custo, origem e o que já foi pago.
+   ============================================================ */
+function renderUsados(){
+  const el = document.getElementById('tbl-usados'); if(!el) return;
+  const q = (val('f-busca-us')||'').toLowerCase().trim();
+  const sit = val('f-sit-us') || 'estoque';
+
+  const todos = usadosDaBase();
+  const vendido = v => (typeof veicVendido==='function') && veicVendido(v);
+  let lista = todos.filter(v=>{
+    if(sit === 'estoque')  return !vendido(v);
+    if(sit === 'vendidos') return vendido(v);
+    return true;
+  });
+  if(q){
+    lista = lista.filter(v=>{
+      const alvo = [v.chassi,v.modelo,v.cor,v.placa,v.anoModelo,v.fornecedorCompra]
+        .filter(Boolean).join(' ').toLowerCase();
+      return alvo.includes(q) || (typeof chassiContem==='function' && chassiContem(v.chassi,q));
+    });
+  }
+
+  const disp = todos.filter(v=>!vendido(v));
+  const k = document.getElementById('usados-kpis');
+  if(k){
+    const custo = disp.reduce((s,v)=>s+custoDoUsado(v),0);
+    const emTroca = disp.filter(v=>v.origemCompra==='troca').length;
+    const diretos = disp.filter(v=>v.origemCompra!=='troca').length;
+    k.innerHTML = `
+      <div class="kpi"><div class="l">Usados no estoque</div><div class="v">${disp.length}</div>
+        <div class="s">${emTroca} de troca · ${diretos} de compra direta</div></div>
+      <div class="kpi"><div class="l">Investido nos usados</div><div class="v">${brl0(custo)}</div>
+        <div class="s">valor pago nos carros disponíveis</div></div>
+      <div class="kpi"><div class="l">Usados vendidos</div><div class="v pos">${todos.filter(vendido).length}</div>
+        <div class="s">já saíram da loja</div></div>`;
+  }
+
+  if(!lista.length){
+    el.innerHTML = `<div class="empty">
+      ${todasVazia(todos) ? 'Nenhum carro usado no estoque ainda.' : 'Nenhum usado com este filtro.'}
+      <br><br><span class="hint" style="margin:0">O usado entra de duas formas:
+      <b>＋ Comprar usado</b> (compra direta) ou pela <b>troca dentro da venda de um carro novo</b>.</span></div>`;
+    return;
+  }
+
+  const podeEdit = (typeof pode==='function') && (pode('estoque','edit') || pode('vendas','edit'));
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th style="min-width:86px">Chassi</th><th style="min-width:120px">Veículo</th>
+      <th data-wrap>Origem</th><th data-wrap>Comprado</th>
+      <th class="num" style="min-width:92px">Custo</th>
+      <th data-wrap>Situação</th><th class="acts-th">Ação</th>
+    </tr></thead><tbody>
+    ${lista.map(v=>{
+      const vd = vendido(v);
+      const org = (USADO_ORIGENS.find(o=>o.k===(v.origemCompra||'outro'))||{l:'—'}).l;
+      const pago = (DB.despesasDiversas||[]).filter(d=>d.chassi===v.chassi && d.origemUsado)
+        .reduce((s,d)=>s+(typeof pagoDiverso==='function'?pagoDiverso(d):0),0);
+      const conta = (DB.despesasDiversas||[]).find(d=>d.chassi===v.chassi && d.origemUsado);
+      const saldo = conta ? Math.max(0, (+conta.valor||0) - pago) : 0;
+      return `<tr>
+        <td><b>${esc(v.chassi)}</b><div class="hint" style="margin:0">${esc(v.anoModelo||'')}</div></td>
+        <td>${esc((typeof veicRotulo==='function'?veicRotulo(v):v.modelo)||'—')}
+          <div class="hint" style="margin:0">${esc(v.cor||'')}${v.placa?' · '+esc(v.placa):''}${v.km?' · '+v.km+' km':''}</div></td>
+        <td data-wrap>${esc(org)}
+          ${v.fornecedorCompra?`<div class="hint" style="margin:0">${esc(v.fornecedorCompra)}</div>`:''}</td>
+        <td data-wrap>${v.dataCompra?fmt(v.dataCompra):'<span class="hint">—</span>'}</td>
+        <td class="num"><b>${brl(custoDoUsado(v))}</b>
+          ${saldo > 0.005 ? `<div class="hint amb" style="margin:0">a pagar ${brl(saldo)}</div>` : ''}</td>
+        <td data-wrap>${vd
+          ? '<span class="tag t-parcial">Vendido</span>'
+          : ((typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))
+              ? seloReserva(v)
+              : '<span class="tag t-quitado">Disponível</span>')}</td>
+        <td class="acts-col">
+          ${!vd && podeEdit ? `<button class="b sm ok" onclick="formVenderVeiculo('${esc(v.chassi)}')" title="Vender este usado">💰</button>` : ''}
+          ${podeEdit ? `<button class="b sm sec" onclick="formCompraUsado('${esc(v.chassi)}')" title="Alterar os dados da compra">✏️</button>` : ''}
+        </td>
+      </tr>`;
+    }).join('')}
+    </tbody></table></div>`;
+}
+function todasVazia(lista){ return !lista || !lista.length; }
+
+/* ---------- escolher o usado para vender ---------- */
+function escolherUsadoParaVender(){
+  const disp = usadosDaBase().filter(v=>!(typeof veicVendido==='function' && veicVendido(v)));
+  if(!disp.length) return alert('Nenhum carro usado disponível no estoque.\n\nLance a compra em "＋ Comprar usado".');
+  modal('Vender um usado', `
+    <p class="hint" style="margin:0 0 12px">Escolha o carro usado que vai ser vendido.</p>
+    <div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Chassi</th><th>Veículo</th><th class="num">Custo</th><th></th></tr></thead><tbody>
+      ${disp.map(v=>`<tr>
+        <td><b>${esc(v.chassi)}</b></td>
+        <td>${esc((typeof veicRotulo==='function'?veicRotulo(v):v.modelo)||'—')}
+          <div class="hint" style="margin:0">${esc(v.cor||'')}${v.anoModelo?' · '+esc(v.anoModelo):''}</div></td>
+        <td class="num">${brl(custoDoUsado(v))}</td>
+        <td><button class="b sm ok" onclick="fechar();formVenderVeiculo('${esc(v.chassi)}')">Vender</button></td>
+      </tr>`).join('')}
+    </tbody></table></div>`, null, true);
+}
 
 /* ============================================================
    INSTALAR O APP (PWA) — Windows, Mac, Android, iOS
