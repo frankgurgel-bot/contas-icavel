@@ -397,8 +397,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.3.7</div>
-  <script>const VERSAO_SISTEMA = '0.3.7';</script>
+  <div class="logo-sub">Contas a Receber · v0.3.8</div>
+  <script>const VERSAO_SISTEMA = '0.3.8';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -459,7 +459,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.3.7</span>
+      <span class="verchip" title="versão em uso">v0.3.8</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -1502,7 +1502,7 @@ function supaProj(){ return (CONEXAO_ATIVA && CONEXAO_ATIVA.proj) || BANCOS.icav
 const SUPA_URL_PADRAO = BANCOS.icavel.url;
 Object.defineProperty(window, 'SUPA_URL', {configurable:true, get:()=>supaUrl()});
 Object.defineProperty(window, 'SUPA_KEY', {configurable:true, get:()=>supaKey()});
-const COLS = ['vendas','titulos','recebimentos','veiculos','tipos','pagadores','clientes','vendedores','usuarios','log','pagamentosFabrica','concLog','pedidos','recebimentosPedido','despesasDiversas','pagamentosDiversos','receitasDiversas','recebimentosDiversos','tiposPagar','fornecedores','dveArquivos','dves'];
+const COLS = ['vendas','titulos','recebimentos','veiculos','tipos','pagadores','clientes','vendedores','usuarios','log','pagamentosFabrica','concLog','pedidos','recebimentosPedido','despesasDiversas','pagamentosDiversos','receitasDiversas','recebimentosDiversos','tiposPagar','fornecedores','dveArquivos','dves','condicoesCompra','formasReceb','bancos'];
 
 const CLOUD = {
   sessao: null,        // {access_token, refresh_token, expires_at}
@@ -1691,7 +1691,7 @@ async function lerTudo(base){
    A lista é a mesma que baixarTudo() trata como "vêm sempre inteiros".
    ============================================================ */
 const TABELAS_SEM_DATA = ['tipos','tiposPagar','pagadores','clientes','vendedores',
-                          'fornecedores','usuarios','juros','dveArquivos','dves'];
+                          'fornecedores','usuarios','juros','dveArquivos','dves','condicoesCompra','formasReceb','bancos'];
 
 /* lê por ano: com filtro no servidor para o que tem data, e INTEIRO para
    o que não tem (sem isso os cadastros ficavam de fora) */
@@ -1917,7 +1917,11 @@ async function baixarTudo(ano){
   DB = {vendas:[], titulos:[], recebimentos:[], veiculos:[], tipos:[], pagadores:[], clientes:[],
         vendedores:[], usuarios:[], log:[], pagamentosFabrica:[], concLog:[], pedidos:[], recebimentosPedido:[],
         despesasDiversas:[], pagamentosDiversos:[], receitasDiversas:[], recebimentosDiversos:[],
-        tiposPagar:[], fornecedores:[], dveArquivos:[], dves:[], juros:{}};
+        tiposPagar:[], fornecedores:[], dveArquivos:[], dves:[], juros:{},
+        /* as LISTAS AO LADO DOS CAMPOS também são por empresa: sem zerá-las
+           aqui, a opção cadastrada na Icavel continuaria aparecendo ao abrir
+           a Assisvel (Dr. Frank, 25/12/2026). */
+        condicoesCompra:[], formasReceb:[], bancos:[]};
 
   /* os CADASTROS vêm sempre inteiros (não têm data de período) */
   const cadastros = ['tipos','tiposPagar','pagadores','clientes','vendedores','fornecedores','usuarios','juros','dveArquivos','dves'];
@@ -18706,7 +18710,11 @@ async function conferirBase(aviso){
     const naNuvem = {};
     for(const tab of COLS){
       try{
-        const r = await fetch(`${SUPA_URL}/rest/v1/registros?select=id&tabela=eq.${tab}`,
+        /* A CONTAGEM TEM DE SER DA EMPRESA ATUAL (Dr. Frank, 25/12/2026).
+           Sem o filtro, a conferência contava os registros de TODAS as empresas
+           e acusava "faltando" dados que são de outra loja. */
+        const r = await fetch(`${SUPA_URL}/rest/v1/registros?select=id&tabela=eq.${tab}` +
+            ((typeof sufixoEmpresa==='function') ? sufixoEmpresa() : ''),
           { method:'HEAD', headers:{ 'apikey':SUPA_KEY, 'Authorization':'Bearer '+CLOUD.sessao.access_token, 'Prefer':'count=exact' } });
         const cr = r.headers.get('content-range') || '';
         const n = +(cr.split('/')[1] || 0);
