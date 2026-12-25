@@ -405,9 +405,11 @@
   <div class="nav-group">
     <div class="nav-lbl">Veículos</div>
     <button data-v="estoque">🏷 Estoque</button>
+    <button data-v="recebimento">🔍 Recebimento de veículos</button>
     <button data-v="pedidos">📝 Pedidos de venda direta</button>
     <button data-v="fases">🔄 Fases da venda direta</button>
     <button data-v="vendas">🚗 Carros vendidos</button>
+    <button data-v="bonus">🎁 Bônus a receber</button>
   </div>
 
   <div class="nav-group">
@@ -443,6 +445,9 @@
     <button id="btn-menu" onclick="toggleMenu()" title="Menu">☰</button>
     <div class="crumb">ICAVEL <span style="opacity:.45">/</span> <b id="crumb-atual">Dashboard</b></div>
     <div class="right">
+      <span class="perwrap" id="empwrap" style="display:none">
+        <select id="sel-empresa" onchange="trocarEmpresaAtiva(this.value)" title="Empresa em que você está trabalhando"></select>
+      </span>
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
@@ -484,6 +489,27 @@
     </div>
   </section>
 
+  <section class="view" id="v-recebimento">
+    <h1>Recebimento de veículos</h1>
+    <p class="sub">Cada carro passa por quatro etapas — e é isso que aparece na consulta do estoque:
+      <b>🧾 Faturada</b> → <b>📦 Faturado embarcado</b> → <b>🔧 Chegou · na oficina</b> (quando tem avaria)
+      → <b>✅ Disponível para venda</b>. Um clique por etapa.</p>
+    <div id="receb-kpis" class="kpis" style="margin-bottom:12px"></div>
+    <div class="bar">
+      <input id="f-busca-r" placeholder="Buscar chassi, modelo, cor, NF…" oninput="renderRecebimento()" style="flex:1;min-width:180px">
+      <select id="f-sit-r" onchange="renderRecebimento()">
+        <option value="fila">⏳ Pendentes (todas as etapas)</option>
+        <option value="faturada">🧾 Faturadas</option>
+        <option value="embarcado">📦 Faturado embarcado</option>
+        <option value="oficina">🔧 Chegou · na oficina</option>
+        <option value="liberado">✅ Disponível para venda</option>
+        <option value="avaria">Carros com avaria registrada</option>
+        <option value="todos">Todos</option>
+      </select>
+    </div>
+    <div id="tbl-recebimento"></div>
+  </section>
+
   <section class="view" id="v-estoque">
     <h1>Estoque de veículos</h1>
     <p class="sub">Todo veículo faturado pela fábrica entra aqui. <b>Estoque</b> = disponível para venda · <b>Venda direta</b> = já vendido no faturamento · <b>Test-drive</b> = veículo da loja.
@@ -493,6 +519,8 @@
 
       <button class="b sec" data-perm="estoque:edit" onclick="abrirImportFabricante()">📥 Importar faturamento da fábrica</button>
       <button class="b sec" data-perm="estoque:edit" onclick="abrirImportDVE()">🎁 Bônus de fábrica (DVE)</button>
+      <button class="b sec" data-perm="diversos:edit" onclick="formBonusVeiculoNovo()" title="Lançar o bônus de um veículo (estoque ou vendido)">＋ Bônus de um veículo</button>
+      <button class="b sec" data-perm="diversos:edit" onclick="formBonusDVE()" title="Cadastrar o bônus de varejo da DVE e aplicar nos carros do estoque">🎯 Bônus de varejo da DVE</button>
       <button class="b" data-perm="estoque:edit" onclick="formVeiculo()">＋ Novo veículo</button>
       <button class="b sec" data-perm="estoque:ver" onclick="exportarEstoque()">📤 CSV</button>
       <button class="b sec" onclick="window.print()">🖨 PDF</button>
@@ -507,6 +535,10 @@
       </select>
       <select id="f-sit-e" onchange="renderEstoque()">
         <option value="disponivel">Todo o estoque (livres e reservados)</option>
+        <option value="faturada">🧾 Faturada</option>
+        <option value="embarcado">📦 Faturado embarcado</option>
+        <option value="oficina">🔧 Chegou · na oficina</option>
+        <option value="recebido">✅ Disponível para venda (recebido)</option>
         <option value="pago">✔ Pagos à fábrica</option>
         <option value="naopago">✖ Não pagos à fábrica</option>
         <option value="reservado">🔖 Reservados</option>
@@ -598,6 +630,34 @@
       <button class="b sec" onclick="window.print()">🖨 PDF</button>
     </div>
     <div id="tbl-titulos"></div>
+  </section>
+
+  <section class="view" id="v-bonus">
+    <h1>Bônus a receber por veículo</h1>
+    <p class="sub">Todo bônus que a concessionária vai receber por um carro, com pagador, competência e vencimento —
+    <b>retorno de financiamento</b> (1,2% por R sobre o valor financiado), <b>bônus de varejo</b> das condições da DVE e
+    <b>outros</b>. Vale para carro no estoque e para carro já vendido; o bônus não entra no custo do carro, é receita à parte.</p>
+    <div class="cards" id="bn-kpis"></div>
+    <div class="bar">
+      <button class="b ok" data-perm="diversos:edit" onclick="formBonusVeiculoNovo()">＋ Bônus de um veículo</button>
+      <button class="b sec" data-perm="diversos:edit" onclick="formBonusDVE()">🎯 Bônus de varejo da DVE</button>
+      <input id="f-busca-bn" placeholder="Buscar chassi, modelo, banco, competência…" oninput="renderBonus()" style="flex:1;min-width:170px">
+      <select id="f-fam-bn" onchange="renderBonus()">
+        <option value="">Todos os tipos</option>
+        <option value="financiamento">Retorno de financiamento</option>
+        <option value="varejo">Bônus de varejo (DVE)</option>
+        <option value="outro">Outros bônus</option>
+      </select>
+      <select id="f-sit-bn" onchange="renderBonus()">
+        <option value="">Todas as situações</option>
+        <option value="aberto">Em aberto</option>
+        <option value="parcial">Parcial</option>
+        <option value="vencido">Vencido</option>
+        <option value="recebido">Recebido</option>
+      </select>
+      <button class="b sec" onclick="window.print()">🖨 PDF</button>
+    </div>
+    <div id="tbl-bonus"></div>
   </section>
 
   <section class="view" id="v-pagar">
@@ -1031,6 +1091,7 @@ document.addEventListener('click', function(e){
 const PERMS = [
   {k:'dash',       l:'Dashboard',              d:'Indicadores da carteira, aging e situação dos carros'},
   {k:'estoque',    l:'Estoque de veículos',   d:'Veículos faturados, natureza, fotos, custo e condição'},
+  {k:'recebimento',l:'Recebimento de veículos', d:'Vistoria do carro novo na chegada: registrar avaria com fotos, mandar para a oficina e liberar para venda'},
   {k:'vendas',     l:'Carros vendidos',         d:'Cadastro de vendas, dossiê e situação de cada carro'},
   {k:'fases',      l:'Fases da venda direta',   d:'Acompanhar em que fase está cada pedido de VD (do estoque e direto)'},
   {k:'vd_pedido',  l:'Criar pedido de venda direta', d:'Só o VENDEDOR e o GERENTE DE VENDAS criam pedido de venda direta (os dois tipos: direto de fábrica e refaturamento do estoque)'},
@@ -1063,7 +1124,8 @@ const FUNCOES = [
   /* ---------- VENDAS ---------- */
   {k:'gerente_vendas', l:'Gerente de vendas',
    d:'Tem acesso a TUDO relativo ao estoque: consulta, cadastro, custo, condição, fotos, bônus, reservas de qualquer vendedor e as 4 fases da venda direta. Cria e cancela os dois tipos de pedido de venda direta. A ÚNICA coisa que não faz é conciliar contas a pagar e a receber (isso é do financeiro e do master).',
-   perm:{estoque:{ver:true,edit:true,del:true}, vendas:{ver:true,edit:true,del:true},
+   perm:{estoque:{ver:true,edit:true,del:true}, recebimento:{ver:true,edit:true},
+         vendas:{ver:true,edit:true,del:true},
          vd_pedido:{ver:true,edit:true,del:true}, fases:{ver:true,edit:true},
          nfconcessao:{ver:true,edit:true},
          /* "tudo relativo ao estoque": custo, condição de compra, juros,
@@ -1074,7 +1136,8 @@ const FUNCOES = [
          titulos:{ver:true,edit:true}, relatorios:{ver:true}}},
   {k:'vendedor', l:'Vendedor',
    d:'Acessa o estoque (consulta), cria pedido de venda direta dos dois tipos (direto de fábrica e refaturamento do estoque) e registra as antecipações do cliente. Não libera reserva de outro vendedor nem vê a NF fábrica→concessionária.',
-   perm:{estoque:{ver:true,edit:false,del:false}, vendas:{ver:true,edit:true,del:false},
+   perm:{estoque:{ver:true,edit:false,del:false}, recebimento:{ver:true},
+         vendas:{ver:true,edit:true,del:false},
          vd_pedido:{ver:true,edit:true,del:false}, fases:{ver:true},
          titulos:{ver:true,edit:true}, relatorios:{ver:true}}},
 
@@ -1180,8 +1243,106 @@ function pode(mod, acao){
    - sincronização periódica para ver o que os outros usuários fizeram
    ============================================================ */
 
-const SUPA_URL = 'https://ukwfouwxhpxotrwwxxre.supabase.co';
-const SUPA_KEY = 'sb_publishable_c-e_CeLKkPbZ0UzLfXNbug_fhwqjjGt';
+/* ============================================================
+   EMPRESAS DO GRUPO — um sistema, bancos separados
+   Pedido do Dr. Frank (25/12/2026)
+   ------------------------------------------------------------
+   O sistema é UM só (toda alteração vale para todas as empresas).
+   Os DADOS de cada empresa ficam em banco separado, e na entrada o
+   usuário escolhe em qual empresa vai trabalhar.
+
+     IDENTIFICAÇÃO
+       • Assisvel ............... banco próprio
+       • Icavel Matriz  ⎫
+       • Icavel Filial  ⎭ ....... MESMO banco (os dois são a Icavel)
+
+   REGRA DE ACESSO
+       • o MASTER entra em qualquer empresa (e alterna sem sair)
+       • cada usuário entra só na empresa onde trabalha; a empresa
+         escolhida no cadastro dele é a que ele pode usar
+   ============================================================ */
+
+const EMPRESAS = [
+  {k:'assisvel',      l:'Assisvel',       curto:'ASSISVEL',
+   banco:'assisvel',  grupo:'Assisvel',
+   d:'Concessionária Assisvel — dados totalmente separados.'},
+  {k:'icavel_matriz', l:'Icavel Matriz',  curto:'ICAVEL MATRIZ',
+   banco:'icavel',    grupo:'Icavel',
+   d:'Só a matriz da Icavel.'},
+  {k:'icavel_filial', l:'Icavel Filial',  curto:'ICAVEL FILIAL',
+   banco:'icavel',    grupo:'Icavel',
+   d:'Só a filial da Icavel (mesmo banco da matriz).'}
+];
+
+/* QUAL BANCO SERVE CADA EMPRESA.
+   A Icavel (matriz e filial) usa o banco que já existe — nada muda para
+   quem já usa. A Assisvel recebe o banco dela aqui, no dia da criação. */
+const BANCOS = {
+  icavel:   {url:'https://ukwfouwxhpxotrwwxxre.supabase.co',
+             key:'sb_publishable_c-e_CeLKkPbZ0UzLfXNbug_fhwqjjGt',
+             proj:'ukwfouwxhpxotrwwxxre'},
+  assisvel: {url:'',  key:'',  proj:''}   /* preencher quando o banco da Assisvel existir */
+};
+
+const empresaPorK = k => EMPRESAS.find(e=>e.k===k) || null;
+const empresaPadrao = () => EMPRESAS[1];          /* Icavel Matriz */
+
+/* a empresa do usuário guardada como `permissoes.empresa` (sem coluna nova) */
+function empresaDoPerfil(u){
+  if(!u) return '';
+  let p = u.permissoes || {};
+  if(typeof p === 'string'){ try{ p = JSON.parse(p); }catch(e){ p = {}; } }
+  return (p && p.empresa) || '';
+}
+/* empresas que ESTE usuário pode escolher na entrada */
+function empresasDoUsuario(u){
+  if(!u || u.master) return EMPRESAS.slice();      /* master: todas */
+  const e = empresaDoPerfil(u);
+  if(!e) return EMPRESAS.slice();                  /* perfil antigo: libera todas até ser classificado */
+  const alvo = empresaPorK(e);
+  return alvo ? [alvo] : EMPRESAS.slice();
+}
+/* o banco precisa existir para a empresa poder ser escolhida */
+function bancoDaEmpresa(k){
+  const e = empresaPorK(k); if(!e) return null;
+  const b = BANCOS[e.banco] || null;
+  return (b && b.url) ? b : null;
+}
+function empresaDisponivel(k){
+  const e = empresaPorK(k); if(!e) return false;
+  if(e.banco !== 'icavel' && !bancoDaEmpresa(k)) return false;
+  return true;
+}
+
+/* SUPA_URL/SUPA_KEY passam a DEPENDER DA EMPRESA escolhida na entrada.
+   Antes eram fixos; agora são getters que leem a conexão ativa. Todo o
+   resto do sistema continua usando os mesmos nomes — nada mais mudou. */
+let CONEXAO_ATIVA = null;
+
+function conectarEmpresa(k){
+  const e = empresaPorK(k);
+  if(!e) return {ok:false, motivo:'Empresa desconhecida.'};
+  const b = BANCOS[e.banco];
+  if(!b || !b.url)
+    return {ok:false, motivo:'O banco da ' + e.l + ' ainda não foi criado. ' +
+      'O master precisa informar o endereço e a chave do banco da ' + e.l + '.'};
+  CONEXAO_ATIVA = {empresa:e.k, banco:e.banco, url:b.url, key:b.key, proj:b.proj};
+  try{ localStorage.setItem('icavel_cr_empresa', e.k); }catch(err){}
+  return {ok:true, conexao:CONEXAO_ATIVA};
+}
+function empresaAtiva(){
+  if(CONEXAO_ATIVA) return empresaPorK(CONEXAO_ATIVA.empresa);
+  const k = (function(){ try{ return localStorage.getItem('icavel_cr_empresa'); }catch(e){ return null; } })();
+  return empresaPorK(k) || empresaPadrao();
+}
+function supaUrl(){ return (CONEXAO_ATIVA && CONEXAO_ATIVA.url) || BANCOS.icavel.url; }
+function supaKey(){ return (CONEXAO_ATIVA && CONEXAO_ATIVA.key) || BANCOS.icavel.key; }
+function supaProj(){ return (CONEXAO_ATIVA && CONEXAO_ATIVA.proj) || BANCOS.icavel.proj; }
+
+/* nomes mantidos para o resto do sistema (cre-storage, cre-conferir-base…) */
+const SUPA_URL_PADRAO = BANCOS.icavel.url;
+Object.defineProperty(window, 'SUPA_URL', {configurable:true, get:()=>supaUrl()});
+Object.defineProperty(window, 'SUPA_KEY', {configurable:true, get:()=>supaKey()});
 const COLS = ['vendas','titulos','recebimentos','veiculos','tipos','pagadores','clientes','vendedores','usuarios','log','pagamentosFabrica','concLog','pedidos','recebimentosPedido','despesasDiversas','pagamentosDiversos','receitasDiversas','recebimentosDiversos','tiposPagar','fornecedores','dveArquivos'];
 
 const CLOUD = {
@@ -1416,9 +1577,9 @@ async function carregarAnos(){
 
 /* ---------- utilidades HTTP ---------- */
 async function apiAuth(path, body){
-  const r = await fetch(`${SUPA_URL}/auth/v1/${path}`, {
+  const r = await fetch(`${supaUrl()}/auth/v1/${path}`, {
     method:'POST',
-    headers:{'apikey':SUPA_KEY,'Content-Type':'application/json'},
+    headers:{'apikey':supaKey(),'Content-Type':'application/json'},
     body: JSON.stringify(body||{})
   });
   const txt = await r.text();
@@ -1450,9 +1611,9 @@ function traduzErroAuth(j, status){
 /* chamadas de /auth/v1/user: precisam do TOKEN do usuário no cabeçalho.
    Serve para trocar a senha de quem acabou de chegar pelo link do e-mail. */
 async function apiAuthUser(method, body, token){
-  const r = await fetch(`${SUPA_URL}/auth/v1/user`, {
+  const r = await fetch(`${supaUrl()}/auth/v1/user`, {
     method: method || 'GET',
-    headers:{'apikey':SUPA_KEY, 'Authorization':'Bearer '+token, 'Content-Type':'application/json'},
+    headers:{'apikey':supaKey(), 'Authorization':'Bearer '+token, 'Content-Type':'application/json'},
     body: body ? JSON.stringify(body) : undefined
   });
   const txt = await r.text();
@@ -1463,12 +1624,12 @@ async function apiAuthUser(method, body, token){
 async function apiRest(path, opts){
   opts = opts || {};
   const h = {
-    'apikey': SUPA_KEY,
+    'apikey': supaKey(),
     'Content-Type': 'application/json',
     'Prefer': opts.prefer || 'return=minimal'
   };
   if(CLOUD.sessao && CLOUD.sessao.access_token) h['Authorization'] = 'Bearer ' + CLOUD.sessao.access_token;
-  const r = await fetch(`${SUPA_URL}/rest/v1/${path}`, {
+  const r = await fetch(`${supaUrl()}/rest/v1/${path}`, {
     method: opts.method || 'GET', headers: h, body: opts.body ? JSON.stringify(opts.body) : undefined
   });
   if(r.status === 401 && CLOUD.sessao && CLOUD.sessao.refresh_token){
@@ -1486,6 +1647,9 @@ async function apiRest(path, opts){
 
 /* ---------- sessão ---------- */
 function salvarSessao(s){
+  /* a sessão guarda a EMPRESA: ao voltar, o sistema reconecta no banco certo */
+  try{ s.empresa = (CONEXAO_ATIVA && CONEXAO_ATIVA.empresa) ||
+    (localStorage.getItem('icavel_cr_empresa') || (empresaPadrao()||{}).k); }catch(e){}
   CLOUD.sessao = s;
   try{ localStorage.setItem('icavel_cr_sessao', JSON.stringify(s)); }catch(e){}
 }
@@ -1857,7 +2021,7 @@ function aplicarPermissoes(){
      Alguns itens têm nome de tela diferente do módulo (ex.: 'pagar' usa
      'pagamentos', 'pedidos' e 'diversos' também usam 'pagamentos'/'vendas'). */
   const MOD_DO_MENU = {
-    dash:'dash', estoque:'estoque', pedidos:'vendas', fases:'fases', vendas:'vendas',
+    dash:'dash', estoque:'estoque', recebimento:'recebimento', pedidos:'vendas', fases:'fases', vendas:'vendas',
     titulos:'titulos', pagar:'pagamentos', cpr:'cpr',
     conciliacao:'conciliacao', relatorios:'relatorios', cadastros:'cadastros',
     dados:'dados'
@@ -1920,11 +2084,46 @@ function aviso(msg){
 }
 
 /* ---------- telas ---------- */
+/* ============================================================
+   ESCOLHA DA EMPRESA NA ENTRADA (Dr. Frank, 25/12/2026)
+   O sistema é um só; o usuário diz em qual empresa vai trabalhar e o
+   sistema conecta no banco daquela empresa. A Icavel Matriz e a Icavel
+   Filial usam o MESMO banco. O master pode entrar em qualquer uma.
+   ============================================================ */
+function opcoesEmpresaHTML(){
+  const atual = (empresaAtiva()||{}).k || '';
+  return EMPRESAS.map(e=>{
+    const disp = empresaDisponivel(e.k);
+    const sel = (e.k === atual) ? 'selected' : '';
+    return `<option value="${e.k}" ${sel} ${disp?'':'disabled'}>${esc(e.l)}${disp?'':' — banco não criado ainda'}</option>`;
+  }).join('');
+}
+function empresaEscolhidaNoLogin(){
+  const el = document.getElementById('lg-empresa');
+  return (el && el.value) || (empresaAtiva()||{}).k || 'icavel_matriz';
+}
+function trocarEmpresaLogin(){
+  const k = empresaEscolhidaNoLogin();
+  const e = empresaPorK(k);
+  const h = document.getElementById('lg-empresa-info');
+  if(h && e) h.textContent = e.d;
+}
+
 function telaLoginNuvem(motivo){
   const sess = lerSessao();
+  const emp = empresaPorK((sess && sess.empresa) || (empresaAtiva()||{}).k) || empresaPadrao();
   document.getElementById('login-card').innerHTML = `
     <div class="logo" style="padding:0 0 4px">ICAVEL<span>.</span></div>
-    <div class="logo-sub" style="padding:0 0 18px">Contas a Receber · Acesso</div>
+    <div class="logo-sub" style="padding:0 0 14px">Contas a Receber · Acesso</div>
+
+    <div class="fld" style="margin-bottom:12px">
+      <label>Empresa em que vai trabalhar *</label>
+      <select id="lg-empresa" onchange="trocarEmpresaLogin()" style="font-weight:600">${opcoesEmpresaHTML()}</select>
+      <div class="hint" id="lg-empresa-info" style="margin:4px 0 0">${esc(emp.d||'')}</div>
+      <div class="hint" style="margin:2px 0 0">Cada usuário entra só na empresa onde trabalha. O master entra em qualquer uma —
+        e pode trocar depois pelo seletor no topo.</div>
+    </div>
+
     <div class="fld" style="margin-bottom:10px"><label>E-mail</label>
       <input id="lg-email" type="email" autocomplete="username" placeholder="seu@email.com" ${sess&&sess.email?`value="${esc(sess.email)}"`:''}></div>
     <div class="fld" style="margin-bottom:14px"><label>Senha</label>
@@ -1939,6 +2138,7 @@ function telaLoginNuvem(motivo){
     <p class="hint" style="margin-top:12px">O primeiro usuário criado é o master (acesso total). Os demais entram bloqueados até o master liberar.</p>`;
   document.getElementById('login').classList.add('on');
   document.getElementById('app').style.display = 'none';
+  setTimeout(()=>{ try{ trocarEmpresaLogin(); }catch(e){} }, 30);
 }
 
 function telaPrimeiroAcesso(){
@@ -1960,6 +2160,13 @@ async function entrarNuvemUI(){
   const erro = document.getElementById('lg-erro');
   const btn = document.getElementById('lg-btn');
   if(!email || !senha) { erro.textContent = 'Informe e-mail e senha.'; return; }
+
+  /* 1) CONECTA NA EMPRESA ESCOLHIDA ANTES DE QUALQUER COISA.
+        O login é feito NO BANCO daquela empresa: quem não existe ali não entra. */
+  const kEmp = empresaEscolhidaNoLogin();
+  const cx = conectarEmpresa(kEmp);
+  if(!cx.ok){ erro.textContent = cx.motivo; return; }
+
   btn.disabled = true; btn.textContent = 'Entrando…'; erro.textContent = '';
   try{
     await entrarNuvem(email, senha);
@@ -1978,6 +2185,20 @@ async function entrarNuvemUI(){
     /* SENHA PADRÃO DE UM USO SÓ: antes de abrir qualquer tela, a pessoa
        precisa definir a senha dela. Enquanto não trocar, não passa daqui. */
     PERFIL = perfil;
+    /* 2) A EMPRESA É DO USUÁRIO: sem ser master, ninguém entra na empresa
+          de outro. O master passa em qualquer uma. */
+    if(!perfil.master){
+      const permitidas = empresasDoUsuario(perfil).map(e=>e.k);
+      if(!permitidas.includes(kEmp)){
+        await sairNuvem(); PERFIL = null;
+        btn.disabled = false; btn.textContent = 'Entrar';
+        const empNome = (empresaPorK(empresaDoPerfil(perfil))||{}).l || 'outra empresa';
+        erro.textContent = 'Este usuário não trabalha na ' +
+          ((empresaPorK(kEmp)||{}).l||'empresa escolhida') +
+          '. Escolha ' + empNome + '.';
+        return;
+      }
+    }
     if(typeof precisaTrocarSenha==='function' && precisaTrocarSenha(perfil)){
       try{ salvarLog('Entrou com a senha padrão','usuarios', perfil.nome||''); }catch(e){}
       telaTrocarSenha();
@@ -2311,7 +2532,9 @@ async function iniciarAppNuvem(){
   document.getElementById('app').style.display = 'flex';
   document.getElementById('app').classList.add('on');
   document.getElementById('topo-user').innerHTML =
-    `<b>${esc(PERFIL.nome)}</b> ${PERFIL.master?'<span class="tag t-div">master</span>':''}`;
+    `<b>${esc(PERFIL.nome)}</b> ` +
+    `<span class="tag t-parcial" title="Empresa em que você está trabalhando">${esc((empresaAtiva()||{}).l||'')}</span> ` +
+    `${PERFIL.master?'<span class="tag t-div">master</span>':''}`;
   await baixarTudo();
   /* os cadastros-semente (tipos, pagadores) criados pelo normalize() NÃO
      existem na nuvem ainda: envia antes de tirar o snapshot, senão o
@@ -2372,6 +2595,10 @@ async function iniciarSessao(){
   const s = lerSessao();
   const motivo = sessaoExpirada(s);
   if(motivo){ limparSessao(); telaLoginNuvem(motivo); return; }
+  /* reconecta no banco da EMPRESA da sessão antes de qualquer consulta */
+  const kEmp = s.empresa || (function(){ try{ return localStorage.getItem('icavel_cr_empresa'); }catch(e){ return null; } })();
+  const cx = conectarEmpresa(kEmp || (empresaAtiva()||{}).k);
+  if(!cx.ok){ limparSessao(); telaLoginNuvem(cx.motivo); return; }
   CLOUD.sessao = s;
   CLOUD.usuarioId = s.uid;
   try{
@@ -2636,6 +2863,9 @@ function formNovoUsuarioCloud(){
     if(!email || !/@/.test(email)) return alert('Informe um e-mail válido.');
 
     const perm = permissoesDoFormulario();
+    /* empresa do usuário novo */
+    const empNovo = val('m-empresa') || '';
+    if(empNovo) perm.empresa = empNovo; else delete perm.empresa;
 
     // guarda a sessão do master: o cadastro troca a sessão para o novo usuário
     const sessMaster = JSON.parse(JSON.stringify(CLOUD.sessao));
@@ -2735,13 +2965,14 @@ function tabelaDireitosFuncoes(){
     if(f.k === 'master'){
       return `<tr>
         <td><b>${esc(f.l)}</b><div class="hint" style="margin:0;max-width:230px">${esc(f.d||'')}</div></td>
-        <td colspan="7" style="text-align:center"><b>✔ acesso total</b></td>
+        <td colspan="8" style="text-align:center"><b>✔ acesso total</b></td>
         <td style="text-align:center"><b>✔</b></td>
         <td style="text-align:center">${mods.length}/${mods.length}</td></tr>`;
     }
     return `<tr>
       <td><b>${esc(f.l)}</b><div class="hint" style="margin:0;max-width:230px">${esc(f.d||'')}</div></td>
       ${L(g('estoque','ver'))}
+      ${L(g('recebimento','edit'), true)}
       ${L(g('vd_pedido','edit'), true)}
       ${L(g('vendas','ver'))}
       ${L(g('titulos','edit'), true)}
@@ -2755,6 +2986,7 @@ function tabelaDireitosFuncoes(){
   return `<div class="tblwrap"><table class="tbl"><thead><tr>
       <th>Função</th>
       <th style="text-align:center">Estoque</th>
+      <th style="text-align:center">Recebimento</th>
       <th style="text-align:center">Pedido de VD</th>
       <th style="text-align:center">Carros vendidos</th>
       <th style="text-align:center">A receber</th>
@@ -2799,14 +3031,24 @@ function abrirDireitosFuncoes(){
    O aviso embaixo diz, em português, exatamente o que aquela pessoa
    pode fazer — inclusive quem cria pedido de venda direta.
    ============================================================ */
-function seletorFuncaoHTML(fkAtual){
+function seletorFuncaoHTML(fkAtual, empresaAtual){
   const fk = fkAtual || 'personalizado';
-  return `<div class="fld full">
+  const ek = empresaAtual || '';
+  return `<div class="fld">
     <label>Função do usuário *</label>
     <select id="m-funcao" onchange="aplicarFuncaoNoForm()">
       ${FUNCOES.map(f=>`<option value="${f.k}" ${fk===f.k?'selected':''}>${esc(f.l)}</option>`).join('')}
     </select>
     <div class="hint" id="m-funcao-info" style="margin:4px 0 0">${esc((funcaoPorK(fk)||{}).d || '')}</div>
+  </div>
+  <div class="fld">
+    <label>Empresa em que trabalha *</label>
+    <select id="m-empresa">
+      <option value="">— não definida (entra em qualquer uma) —</option>
+      ${EMPRESAS.map(e=>`<option value="${e.k}" ${ek===e.k?'selected':''}>${esc(e.l)}</option>`).join('')}
+    </select>
+    <div class="hint" style="margin:4px 0 0">O usuário só entra nesta empresa — e só vê os dados dela.
+      Icavel Matriz e Icavel Filial compartilham o mesmo banco. O master entra em qualquer uma.</div>
   </div>`;
 }
 
@@ -2872,7 +3114,7 @@ function formUsuario(id){
     }).join('');
     modal('Alterar usuário · '+esc(u.nome), `<div class="grid">
       <div class="fld full"><label>Nome</label><input id="m-nome" value="${esc(u.nome||'')}"></div>
-      ${u.master ? '' : seletorFuncaoHTML(funcaoDoPerfil(u))}
+      ${u.master ? '' : seletorFuncaoHTML(funcaoDoPerfil(u), empresaDoPerfil(u))}
       <div class="fld full"><label>E-mail</label><input value="${esc(u.email||'')}" disabled></div>
       <div class="fld full"><label>Situação</label>
         <select id="m-ativo"><option value="1" ${u.ativo?'selected':''}>Ativo</option><option value="0" ${!u.ativo?'selected':''}>Bloqueado</option></select></div>
@@ -2889,6 +3131,9 @@ function formUsuario(id){
       const perm = permissoesDoFormulario();
       /* a conciliação não é dada por aqui: é exclusiva do master */
       perm.conciliacao = {ver:false, edit:false, del:false};
+      /* empresa do usuário (guardada em permissoes.empresa, sem coluna nova) */
+      const empSel = val('m-empresa') || '';
+      if(empSel) perm.empresa = empSel; else delete perm.empresa;
       try{
         /* areaConc NÃO vai mais: a conciliação é exclusiva do master (24/12/2026) */
         await atualizarPerfil(id, {nome: val('m-nome').trim(), ativo: val('m-ativo')==='1', permissoes: perm});
@@ -5635,14 +5880,24 @@ function resultadoDaVenda(v){
   const custoVeic = veic ? custoFabrica(veic) : 0;
   const juros = veic ? juroApurado(veic) : 0;
   const custoTotal = custoVeic + juros;
+  /* ============================================================
+     O BÔNUS ENTRA NO RESULTADO PELO PREVISTO, NÃO SÓ PELO RECEBIDO
+     (pedido do Dr. Frank, 25/12/2026): "tem carros vendidos com
+     resultado negativo, isso ocorre porque os bônus a receber ainda
+     não foram digitados". Como o resultado só é apurado quando todos os
+     recebimentos do cliente estão finalizados, o bônus que a fábrica ou
+     o banco ainda vai pagar já é receita conhecida — então conta pelo
+     previsto. O que já entrou continua registrado em `bonus`.
+     ============================================================ */
   const bonus = recebidoBonusVenda(v);
   const bonusPrevisto = previstoBonusVenda(v);
-  const receita = recebidoCliente + bonus;
+  const bonusNoResultado = Math.max(bonus, bonusPrevisto);
+  const receita = recebidoCliente + bonusNoResultado;
   const resultado = receita - custoTotal;
   const base = receita || 1;
   return {
     finalizada: vendaFinalizada(v),
-    recebidoCliente, custoVeic, juros, custoTotal, bonus, bonusPrevisto,
+    recebidoCliente, custoVeic, juros, custoTotal, bonus, bonusPrevisto, bonusNoResultado,
     receita, resultado,
     margem: receita > 0.005 ? (resultado/base)*100 : 0,
     semCusto: !veic || custoVeic <= 0.005,
@@ -5700,6 +5955,8 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
      ficava vazio ao abrir o Dashboard. */
   if(b.dataset.v === 'dash' && typeof renderDashDef==='function'){ try{ renderDashDef(); }catch(e){} }
   if(b.dataset.v === 'fases' && typeof renderFasesVD==='function') renderFasesVD();
+  if(b.dataset.v === 'bonus' && typeof renderBonus==='function') renderBonus();
+  if(b.dataset.v === 'recebimento' && typeof renderRecebimento==='function'){ try{ renderRecebimento(); }catch(e){} }
   if(b.dataset.v === 'dados' && typeof conferirDadosAntigos==='function'){ try{ conferirDadosAntigos(); }catch(e){} }
   renderAll();
 });
@@ -6087,6 +6344,8 @@ function dossie(id){
         ${pode('titulos','edit')?`<button class="b sec" onclick="formPlano('${id}')">🧩 Plano de recebimento</button>`:''}
         ${pode('titulos','edit')?`<button class="b sec" onclick="formBaixa(null,'${id}')">💵 Recebimento</button>`:''}
         ${pode('pagamentos','edit')?`<button class="b sec" onclick="formPagamento('${esc(v.chassi||'')}')">🏭 Pagar à fábrica</button>`:''}
+        ${(typeof formBonusVeiculoNovo==='function' && (pode('diversos','edit')||pode('vendas','edit')))
+          ?`<button class="b sec" onclick="formBonusVeiculoNovo('${esc(v.chassi||'')}')" title="Lançar o bônus a receber deste carro vendido">🎁 Bônus a receber</button>`:''}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${(typeof vendaTravadaPorConc==='function' && vendaTravadaPorConc(v).travada && usuarioEhMaster())
@@ -7109,9 +7368,11 @@ function renderAll(){
   if(typeof renderVisaoCadastros==='function') renderVisaoCadastros();
   if(typeof renderTodosItens==='function') renderTodosItens();
   if(typeof renderCPR==='function') renderCPR();
+  if(typeof renderBonus==='function') renderBonus();
   if(typeof renderConciliacao==='function'){ renderConciliacao(); atualizarBadgeConc(); }
   if(typeof renderUsuarios==='function') renderUsuarios();
   renderPeriodoHint();
+  if(typeof desenharSeletorEmpresa==='function'){ try{ desenharSeletorEmpresa(); }catch(e){} }
   /* a ordem das colunas é reaplicada sozinha (cre-ordenacao) */
 }
 document.querySelectorAll('#rep-ini,#rep-fim').forEach(i=>i.addEventListener('change', renderPeriodoHint));
@@ -7540,6 +7801,17 @@ function estoqueFiltrado(){
       if(sit === 'vendido' && !vendido) return false;
       if(sit === 'aguardando' && !v.aguardandoNfCliente) return false;
       if(sit === 'devolvido' && !v.devolvidoFabrica) return false;
+      /* AS 4 ETAPAS DO RECEBIMENTO (25/12/2026): o carro que veio pelo
+         faturamento da fábrica aparece aqui por etapa. */
+      if(sit === 'faturada' || sit === 'embarcado' || sit === 'oficina' || sit === 'recebido'){
+        if(typeof recebimentoDoVeiculo!=='function') return false;
+        const rr = recebimentoDoVeiculo(v);
+        if(!rr.existe) return false;
+        if(sit === 'recebido')  return rr.situacao === 'liberado';
+        if(sit === 'oficina')   return rr.situacao === 'oficina';
+        if(sit === 'embarcado') return rr.situacao === 'embarcado';
+        return rr.situacao === 'faturada';
+      }
     } else {
       /* mesmo procurando: carro vendido só aparece se foi pedido */
       if(vendido && !verVendido) return false;
@@ -7603,6 +7875,12 @@ function renderEstoque(){
              cliente na coluna CLIENTE — antes o "✔ Pago à fábrica" aparecia
              aqui e repetia o que a coluna Fábrica já dizia. */
           if(vend) return '<span class="tag t-parcial">Vendido</span>';
+          /* BLOQUEIO OFICINA / AGUARDANDO VISTORIA: aparece aqui e o carro
+             não é vendido nem reservado até ser liberado. */
+          if(typeof seloRecebimento==='function'){
+            const sr = seloRecebimento(v);
+            if(sr) return sr;
+          }
           if(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v)) return seloReserva(v);
           return `<span class="tag t-quitado">Disponível</span>
             ${(typeof seloTravaReserva==='function')? seloTravaReserva(v) : ''}`;
@@ -7635,12 +7913,23 @@ function renderEstoque(){
             <div class="hint amb" style="margin:0">falta ${brl(saldo)}</div>`;
         })()}</td>
         <td>${galeriaMini(v.fotos)}</td>
-        <td class="num">${brl(v.peNF)}</td>
+        <td class="num">${brl(v.peNF)}
+          ${(()=>{
+            /* BÔNUS A RECEBER deste carro (financiamento, varejo/DVE, outros):
+               é o valor que o gerente de vendas pode considerar na negociação. */
+            if(typeof resumoBonusDoChassi!=='function') return '';
+            const rb = resumoBonusDoChassi(v.chassi);
+            if(!(rb.previsto > 0.005)) return '';
+            return `<div class="hint pos" style="margin:0" title="Bônus a receber deste carro — não entra no custo">
+              🎁 ${brl(rb.previsto)}${rb.recebido>0.005? ' · recebido '+brl(rb.recebido):''}</div>`;
+          })()}</td>
         <td class="num">${brl(custoFabrica(v))}${(typeof jurosFabrica==='function' && jurosFabrica(v)>0.005)?`<div class="hint amb" style="margin:0">+ ${brl(jurosFabrica(v))} juros</div>`:''}</td>
         <td><div class="acts">${(!vend && pode('vendas','edit')
               && !(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v) && reservaDoVeiculo(v).origem==='vd')
               && (!(typeof podeVenderReservado==='function' && reservaDoVeiculo&&reservaDoVeiculo(v)) || podeVenderReservado(v).pode))
             ?`<button class="b sm ok" onclick="formVenderVeiculo('${v.chassi}')" title="Vender este veículo">💰</button>`:''}
+          ${(typeof formBonusVeiculoNovo==='function' && (pode('diversos','edit')||pode('vendas','edit')))
+            ?`<button class="b sm sec" onclick="formBonusVeiculoNovo('${v.chassi}')" title="Bônus a receber deste carro">🎁</button>`:''}
           ${(!vend && pode('vendas','edit'))?`<button class="b sm sec" onclick="formReservarVeiculo('${v.chassi}')" title="${(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))?'Alterar a reserva':'Reservar para um cliente em negociação'}">🔖</button>`:''}
           ${(()=>{
             if(typeof reservaDoVeiculo!=='function') return '';
@@ -7990,7 +8279,13 @@ function confirmarImportFabricante(){
       opcionais: v.opcionais, clienteDoc: v.clienteDoc
     };
     if(ex){ Object.assign(ex, dados); atualizados++; }
-    else { DB.veiculos.push(Object.assign({id:uid(), fotos:[], descontoNF:0}, dados)); novos++; }
+    else {
+      /* CARRO NOVO que entrou pelo faturamento da fábrica: nasce AGUARDANDO
+         RECEBIMENTO. Na chegada, o recebedor clica ✅ Liberado (sem avaria)
+         ou ⚠ Com avaria (vai para a oficina) na tela "Recebimento de veículos". */
+      DB.veiculos.push(Object.assign({id:uid(), fotos:[], descontoNF:0, aguardandoRecebimento:true}, dados));
+      novos++;
+    }
 
     /* -------------------- VENDA DIRETA --------------------
        Já vem faturada em nome do cliente: entra direto em CARROS VENDIDOS,
@@ -8380,6 +8675,355 @@ function cobrancaTodos(){
   </body></html>`);
   w.document.close();
   setTimeout(()=>{ w.focus(); w.print(); }, 400);
+}
+
+/* ============================================================
+   RECEBIMENTO DO VEÍCULO NOVO — 4 ETAPAS, 1 CLIQUE CADA
+   Pedido do Dr. Frank (25/12/2026)
+   ------------------------------------------------------------
+   O carro caminha por QUATRO ETAPAS, e é isso que aparece na
+   consulta do estoque:
+
+     1) 🧾 FATURADA              a fábrica emitiu a NF; ainda não saiu de lá
+     2) 📦 FATURADO EMBARCADO    a transportadora carregou e está vindo
+     3) 🔧 CHEGOU · NA OFICINA   chegou com avaria → vai para a oficina
+        (e o caminho bom:  ✅ CHEGOU · DISPONÍVEL PARA VENDA)
+     4) ✅ DISPONÍVEL PARA VENDA vistoriada e liberada
+
+   O RECEBEDOR NÃO PODE PERDER TEMPO: cada etapa é UM botão por linha,
+   sem formulário. Só a avaria abre uma caixa — com UM campo ("o que
+   aconteceu") e a foto, se ele quiser.
+
+   REGRA: só a etapa 4 vende. Faturada, embarcado e oficina ficam fora
+   da venda e da reserva. Carro que já estava no estoque antes desta
+   versão continua livre (não é afetado).
+   ============================================================ */
+
+const RECEB_MODULO = 'recebimento';
+
+/* ---------- AS 4 ETAPAS (nomes usados na tela) ---------- */
+const RECEB_SIT = {
+  faturada:  {l:'🧾 Faturada',                 c:'#64748b', d:'A fábrica faturou; ainda não embarcou'},
+  embarcado: {l:'📦 Faturado embarcado',       c:'#3b82f6', d:'Na transportadora, a caminho da loja'},
+  oficina:   {l:'🔧 Chegou · na oficina',      c:'#ef4444', d:'Chegou com avaria — bloqueio oficina'},
+  liberado:  {l:'✅ Disponível para venda',    c:'#22c55e', d:'Vistoriado e liberado no estoque'}
+};
+const RECEB_ORDEM = ['faturada','embarcado','oficina','liberado'];
+
+/* ---------- estado do recebimento ---------- */
+function recebimentoDoVeiculo(v){
+  const r = (v && v.recebimento) ? v.recebimento : null;
+  const aguardando = !!(v && v.aguardandoRecebimento);
+  if(!r || !r.situacao){
+    if(aguardando) return {existe:true, situacao:'faturada', bloqueado:true, podeVender:false,
+      avarias:[], classificadoEm:'', por:'', liberadoEm:'', embarcadoEm:''};
+    return {existe:false, situacao:null, bloqueado:false, podeVender:true, avarias:[]};
+  }
+  const sit = RECEB_SIT[r.situacao] ? r.situacao : 'faturada';
+  return {
+    existe:true, situacao:sit, registro:r, avarias:r.avarias||[],
+    bloqueado: sit !== 'liberado',
+    podeVender: sit === 'liberado',
+    classificadoEm:r.classificadoEm||'', por:r.por||'',
+    embarcadoEm:r.embarcadoEm||'', embarcadoPor:r.embarcadoPor||'',
+    chegouEm:r.chegouEm||'', liberadoEm:r.liberadoEm||'', liberadoPor:r.liberadoPor||''
+  };
+}
+const ehAguardandoReceb = v => !!(v && v.aguardandoRecebimento);
+
+function precisaVistoria(v){
+  if(!v) return false;
+  if(v.recebimento && v.recebimento.situacao) return true;
+  return ehAguardandoReceb(v);
+}
+function veiculoBloqueadoParaVenda(v){ return precisaVistoria(v) && !recebimentoDoVeiculo(v).podeVender; }
+function motivoBloqueio(v){
+  if(!precisaVistoria(v)) return '';
+  const r = recebimentoDoVeiculo(v);
+  if(r.podeVender) return '';
+  const s = RECEB_SIT[r.situacao] || RECEB_SIT.faturada;
+  if(r.situacao === 'oficina')
+    return 'Este veículo está em ' + s.l.toUpperCase() + '.\n\nEle tem ' +
+      (r.avarias.length?r.avarias.length+' avaria(s) registrada(s)':'avaria registrada') +
+      ' na chegada e só entra no estoque depois que a oficina corrigir e a liberação for lançada ' +
+      '(Recebimento de veículos → ✅ Liberar).';
+  if(r.situacao === 'embarcado')
+    return 'Este veículo está FATURADO EMBARCADO — ainda está vindo da fábrica.\n\n' +
+      'Quando chegar, o recebedor registra em "Recebimento de veículos" (✅ chegou / ⚠ com avaria).';
+  return 'Este veículo está apenas FATURADO pela fábrica — ainda não foi recebido na loja.\n\n' +
+    'O recebedor precisa registrá-lo em "Recebimento de veículos".';
+}
+
+/* ---------- selo usado nas telas ---------- */
+function seloRecebimento(v){
+  if(!v || !precisaVistoria(v)) return '';
+  const r = recebimentoDoVeiculo(v);
+  const s = RECEB_SIT[r.situacao] || RECEB_SIT.faturada;
+  const n = r.avarias ? r.avarias.length : 0;
+  return `<span class="tag" style="background:${s.c}22;color:${s.c}" title="${esc(s.d||'')}">${s.l}${n?' · '+n:''}</span>`;
+}
+
+/* ============================================================
+   TELA · cada linha tem o botão da PRÓXIMA etapa
+   ============================================================ */
+function renderRecebimento(){
+  const el = document.getElementById('tbl-recebimento');
+  if(!el) return;
+  const q = (val('f-busca-r')||'').toLowerCase().trim();
+  const sit = val('f-sit-r') || 'fila';
+
+  const base = (DB.veiculos||[]).filter(v=>{
+    if(v.devolvidoFabrica) return false;
+    if(typeof veicVendido==='function' && veicVendido(v)) return false;
+    return precisaVistoria(v);          /* só quem passa pelo recebimento */
+  });
+
+  const daTela = base.filter(v=>{
+    const r = recebimentoDoVeiculo(v);
+    if(sit === 'fila') return r.situacao !== 'liberado';   /* o que dá trabalho agora */
+    if(sit === 'faturada')  return r.situacao === 'faturada';
+    if(sit === 'embarcado') return r.situacao === 'embarcado';
+    if(sit === 'oficina')   return r.situacao === 'oficina';
+    if(sit === 'liberado')  return r.situacao === 'liberado';
+    if(sit === 'avaria')    return (r.avarias||[]).length > 0;
+    return true;
+  }).filter(v=>{
+    if(!q) return true;
+    const alvo = [v.chassi,(typeof veicRotulo==='function'?veicRotulo(v):v.modelo),v.cor,v.nf,v.anoModelo]
+      .filter(Boolean).join(' ').toLowerCase();
+    return alvo.includes(q) || (typeof chassiContem==='function' && chassiContem(v.chassi, q));
+  });
+
+  const conta = s => base.filter(v=>recebimentoDoVeiculo(v).situacao === s).length;
+  const k = document.getElementById('receb-kpis');
+  if(k) k.innerHTML = `
+    <div class="kpi"><div class="l">🧾 Faturadas</div><div class="v">${conta('faturada')}</div><div class="s">a fábrica ainda não embarcou</div></div>
+    <div class="kpi"><div class="l">📦 Faturado embarcado</div><div class="v inf">${conta('embarcado')}</div><div class="s">vindo na transportadora</div></div>
+    <div class="kpi"><div class="l">🔧 Chegou · na oficina</div><div class="v neg">${conta('oficina')}</div><div class="s">com avaria · fora da venda</div></div>
+    <div class="kpi"><div class="l">✅ Disponível para venda</div><div class="v pos">${conta('liberado')}</div><div class="s">vistoriado e liberado</div></div>`;
+
+  const podeEdit = (typeof pode==='function') && pode(RECEB_MODULO,'edit');
+
+  if(!daTela.length){
+    el.innerHTML = `<div class="empty">${
+      sit==='fila' ? 'Nada pendente no recebimento. 👍' : 'Nenhum veículo nesta etapa.'}
+      <br><br><span class="hint" style="margin:0">Os carros entram aqui pelo faturamento da fábrica (tela Estoque → Importar faturamento).</span></div>`;
+    return;
+  }
+
+  el.innerHTML = `<table class="tbl"><thead><tr>
+      <th style="min-width:86px">Chassi</th><th style="min-width:110px">Veículo</th>
+      <th data-wrap>Etapa</th><th data-wrap>Faturamento</th><th class="acts-th">Ação</th>
+    </tr></thead><tbody>
+    ${daTela.map(v=>{
+      const r = recebimentoDoVeiculo(v);
+      const s = RECEB_SIT[r.situacao] || RECEB_SIT.faturada;
+      const av = (r.avarias||[]).length;
+      return `<tr>
+        <td><b>${esc(v.chassi)}</b><div class="hint" style="margin:0">${esc(v.anoModelo||'')}</div></td>
+        <td>${esc((typeof veicRotulo==='function'?veicRotulo(v):v.modelo)||'—')}
+          <div class="hint" style="margin:0">${esc(v.cor||'')}</div></td>
+        <td data-wrap><span class="tag" style="background:${s.c}22;color:${s.c}">${s.l}</span>
+          ${av?`<div class="hint neg" style="margin:0">${av} avaria(s)${r.situacao==='liberado'?' · corrigida(s)':''}</div>`:''}
+          ${r.por?`<div class="hint" style="margin:0">${esc(r.por)}</div>`:''}</td>
+        <td data-wrap>${v.dataFaturamento?`<b>${fmt(v.dataFaturamento)}</b>`:'<span class="hint">—</span>'}
+          ${r.embarcadoEm?`<div class="hint" style="margin:0">embarcou ${fmt(r.embarcadoEm)}</div>`:''}
+          ${r.liberadoEm?`<div class="hint pos" style="margin:0">liberado ${fmt(r.liberadoEm)}</div>`:''}</td>
+        <td>
+          <div class="acts" style="flex-wrap:nowrap">
+            ${!podeEdit ? '<span class="hint" style="margin:0">só consulta</span>' : (()=>{
+              if(r.situacao === 'faturada')
+                return `<button class="b wide sm sec" onclick="marcarEmbarcado('${v.chassi}')" title="A transportadora carregou">📦 Embarcado</button>
+                        <button class="b wide sm ok" onclick="liberarVeiculoRapido('${v.chassi}')" title="Já chegou e está bom">✅ Chegou</button>
+                        <button class="b wide sm amb" onclick="formAvariaRapida('${v.chassi}')" title="Chegou com avaria">⚠ Avaria</button>`;
+              if(r.situacao === 'embarcado')
+                return `<button class="b wide sm ok" onclick="liberarVeiculoRapido('${v.chassi}')" title="Chegou bom: liberar para venda">✅ Chegou liberado</button>
+                        <button class="b wide sm amb" onclick="formAvariaRapida('${v.chassi}')" title="Chegou com avaria">⚠ Com avaria</button>`;
+              if(r.situacao === 'oficina')
+                return `<button class="b wide sm ok" onclick="liberarVeiculoRapido('${v.chassi}')" title="Oficina corrigiu: liberar">✅ Liberar</button>
+                        <button class="b sm sec" onclick="verAvariasVeiculo('${v.chassi}')" title="Ver avarias e fotos">📷</button>`;
+              return `<button class="b sm sec" onclick="verAvariasVeiculo('${v.chassi}')" title="Ver o histórico">📷</button>`;
+            })()}
+          </div>
+        </td>
+      </tr>`;
+    }).join('')}
+    </tbody></table>`;
+}
+
+/* ============================================================
+   📦 EMBARCADO — a transportadora carregou (1 clique)
+   ============================================================ */
+function marcarEmbarcado(chassi){
+  if(!precisaPermissao(RECEB_MODULO,'edit')) return;
+  const v = DB.veiculos.find(x=>x.chassi===chassi);
+  if(!v) return alert('Veículo não encontrado.');
+  const quem = (typeof PERFIL!=='undefined'&&PERFIL)?(PERFIL.nome||''):'';
+  const agora = new Date().toISOString();
+  v.recebimento = Object.assign({}, v.recebimento||{}, {
+    situacao:'embarcado', embarcadoEm:agora, embarcadoPor:quem,
+    por:(v.recebimento&&v.recebimento.por)||quem
+  });
+  v.aguardandoRecebimento = false;
+  v.recebimentoHistorico = (v.recebimentoHistorico||[]).concat([{
+    em:agora, por:quem, o_que:'Embarcado pela transportadora'
+  }]);
+  if(typeof salvarLog==='function') salvarLog('Veículo embarcado','recebimento',v.chassi);
+  save(); renderAll();
+  if(typeof toast==='function') toast('📦 '+v.chassi+' faturado embarcado');
+}
+
+/* ============================================================
+   ✅ LIBERADO / CHEGOU — 1 clique, sem formulário
+   ============================================================ */
+function liberarVeiculoRapido(chassi){
+  if(!precisaPermissao(RECEB_MODULO,'edit')) return;
+  const v = DB.veiculos.find(x=>x.chassi===chassi);
+  if(!v) return alert('Veículo não encontrado.');
+  const r = recebimentoDoVeiculo(v);
+  const quem = (typeof PERFIL!=='undefined'&&PERFIL)?(PERFIL.nome||''):'';
+  const agora = new Date().toISOString();
+  const daOficina = r.situacao === 'oficina';
+
+  v.recebimento = Object.assign({}, v.recebimento||{}, {
+    situacao:'liberado',
+    por: (v.recebimento && v.recebimento.por) || quem,
+    classificadoEm: (v.recebimento && v.recebimento.classificadoEm) || agora,
+    chegouEm: (v.recebimento && v.recebimento.chegouEm) || agora,
+    liberadoEm: agora, liberadoPor: quem
+  });
+  v.aguardandoRecebimento = false;
+  v.recebimentoHistorico = (v.recebimentoHistorico||[]).concat([{
+    em:agora, por:quem,
+    o_que: daOficina ? 'Oficina liberou o veículo para venda'
+                     : 'Chegou sem avaria — disponível para venda'
+  }]);
+  if(typeof salvarLog==='function')
+    salvarLog(daOficina?'Oficina liberou o veículo':'Chegou sem avaria — disponível','recebimento',
+      v.chassi+' · '+((typeof veicRotulo==='function'&&veicRotulo(v))||''));
+  save(); renderAll();
+  if(typeof toast==='function') toast('✅ '+v.chassi+' disponível para venda');
+}
+
+/* ============================================================
+   ⚠ AVARIA — um campo só e a foto, se quiser
+   ============================================================ */
+let AVARIA_FOTOS = [];
+
+function formAvariaRapida(chassi){
+  if(!precisaPermissao(RECEB_MODULO,'edit')) return;
+  const v = DB.veiculos.find(x=>x.chassi===chassi);
+  if(!v) return alert('Veículo não encontrado.');
+  AVARIA_FOTOS = [];
+
+  modal('⚠ Chegou com avaria · ' + esc((typeof veicRotulo==='function'&&veicRotulo(v))||chassi), `
+    <div class="grid">
+      <div class="fld full" style="background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px">
+        <b>${esc((typeof veicRotulo==='function'?veicRotulo(v):v.modelo)||'—')}</b> · ${esc(v.cor||'')} · <b>${esc(v.chassi)}</b>
+      </div>
+      <div class="fld full"><label>O que aconteceu? *</label>
+        <input id="av-desc" placeholder="Ex.: amassado na porta dianteira direita" autofocus></div>
+      <div class="fld full">
+        <div class="bar" style="margin:0">
+          <button type="button" class="b sec" onclick="anexarFotoAvaria()">📷 Foto da avaria</button>
+          <span class="hint" style="margin:0">Opcional, mas ajuda a oficina.</span>
+        </div>
+        <div id="av-fotos" style="margin-top:8px"></div>
+      </div>
+      <div class="fld full"><div class="hint" style="margin:0">
+        Ao confirmar, o carro fica em <b>🔧 Chegou · na oficina</b> —
+        não pode ser vendido nem reservado até alguém clicar em ✅ Liberar.</div></div>
+    </div>`, async ()=>{
+      const desc = (val('av-desc')||'').trim();
+      if(!desc) return alert('Escreva rapidamente o que aconteceu.');
+      const quem = (typeof PERFIL!=='undefined'&&PERFIL)?(PERFIL.nome||''):'';
+      const agora = new Date().toISOString();
+      let fotos = AVARIA_FOTOS.slice();
+      if(fotos.length && typeof anexosParaSalvar==='function'){
+        try{ fotos = await anexosParaSalvar('veiculos', v.chassi+'-avaria-'+uid(), fotos); }catch(e){}
+      }
+      const avaria = {id:uid(), descricao:desc, em:agora, por:quem, fotos};
+      v.recebimento = Object.assign({}, v.recebimento||{}, {
+        situacao:'oficina',
+        por: (v.recebimento && v.recebimento.por) || quem,
+        classificadoEm: (v.recebimento && v.recebimento.classificadoEm) || agora,
+        chegouEm: (v.recebimento && v.recebimento.chegouEm) || agora,
+        avarias: ((v.recebimento && v.recebimento.avarias)||[]).concat([avaria]),
+        liberadoEm:'', liberadoPor:''
+      });
+      v.aguardandoRecebimento = false;
+      v.recebimentoHistorico = (v.recebimentoHistorico||[]).concat([{
+        em:agora, por:quem, o_que:'Chegou com avaria: '+desc+' — enviado à oficina'
+      }]);
+      if(typeof salvarLog==='function') salvarLog('Chegou com avaria — na oficina','recebimento',v.chassi+' · '+desc);
+      save(); fechar(); renderAll();
+      if(typeof toast==='function') toast('🔧 '+v.chassi+' na oficina');
+    }, true);
+
+  setTimeout(pintarFotosAvaria, 0);
+}
+
+function anexarFotoAvaria(){
+  const inp = document.createElement('input');
+  inp.type='file'; inp.accept='image/*'; inp.multiple=true;
+  inp.onchange = async ()=>{
+    for(const f of [...(inp.files||[])]){
+      if(AVARIA_FOTOS.length>=6){ alert('Máximo de 6 fotos.'); break; }
+      try{ AVARIA_FOTOS.push(await comprimirComprovante(f)); }
+      catch(e){ alert(f.name+': '+e.message); }
+    }
+    pintarFotosAvaria();
+  };
+  inp.click();
+}
+function pintarFotosAvaria(){
+  const alvo = document.getElementById('av-fotos'); if(!alvo) return;
+  if(!AVARIA_FOTOS.length){ alvo.innerHTML=''; return; }
+  alvo.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap">${AVARIA_FOTOS.map((c,i)=>`
+    <div style="position:relative;border:1px solid var(--line);border-radius:8px;padding:4px;background:var(--panel2)">
+      <img src="${c.dataUrl||''}" style="width:76px;height:76px;object-fit:cover;border-radius:6px">
+      <button type="button" class="b sm dang" style="position:absolute;top:1px;right:1px;padding:1px 5px;font-size:10px"
+        onclick="removerFotoAvaria(${i})">✕</button>
+    </div>`).join('')}</div>`;
+}
+function removerFotoAvaria(i){ AVARIA_FOTOS.splice(i,1); pintarFotosAvaria(); }
+
+function verAvariasVeiculo(chassi){
+  const v = DB.veiculos.find(x=>x.chassi===chassi); if(!v) return;
+  const r = recebimentoDoVeiculo(v);
+  const avarias = r.avarias||[];
+  modal('Recebimento · '+esc((typeof veicRotulo==='function'&&veicRotulo(v))||chassi), `
+    <p class="hint" style="margin:0 0 12px">Etapa atual: <b>${(RECEB_SIT[r.situacao]||RECEB_SIT.faturada).l}</b></p>
+    ${avarias.length?avarias.map(a=>`
+      <div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--panel2)">
+        <b>${esc(a.descricao||'')}</b>
+        <div class="hint" style="margin:2px 0 0">${fmt(a.em)} · ${esc(a.por||'')}</div>
+        ${(a.fotos||[]).length?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          ${a.fotos.map(f=>`<img src="${f.dataUrl||''}" style="width:100px;height:100px;object-fit:cover;border-radius:8px;border:1px solid var(--line)">`).join('')}
+        </div>`:''}
+      </div>`).join(''):'<p class="hint">Nenhuma avaria registrada.</p>'}
+    ${(v.recebimentoHistorico||[]).length?`<div class="sect">Histórico</div>
+      ${v.recebimentoHistorico.map(h=>`<div class="hint" style="margin:0">${fmt(h.em)} · ${esc(h.por||'')} — ${esc(h.o_que||'')}</div>`).join('')}`:''}
+  `, null, true);
+}
+
+/* aviso curto — o recebedor não precisa clicar em "OK" a cada carro */
+function toast(msg){
+  try{
+    let el = document.getElementById('toast-aviso');
+    if(!el){
+      el = document.createElement('div');
+      el.id = 'toast-aviso';
+      el.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:99999;'+
+        'background:#16213a;color:#e6edf7;border:1px solid #3b82f6;border-radius:10px;padding:10px 18px;'+
+        'font-size:13.5px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.45);opacity:0;transition:opacity .18s';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.style.opacity = '1';
+    clearTimeout(el._t);
+    el._t = setTimeout(()=>{ el.style.opacity='0'; }, 2200);
+  }catch(e){}
 }
 
 /* ============================================================
@@ -9035,6 +9679,9 @@ function formVenderVeiculo(chassi){
   if(!precisaPermissao('vendas','edit')) return;
   const v = DB.veiculos.find(x=>x.chassi===chassi);
   if(!v) return alert('Veículo não encontrado.');
+  /* CARRO EM BLOQUEIO OFICINA ou ainda não vistoriado não é vendido */
+  if(typeof veiculoBloqueadoParaVenda==='function' && veiculoBloqueadoParaVenda(v))
+    return alert(motivoBloqueio(v));
   if(typeof veiculoReservado==='function' && veiculoReservado(v)){
     const pr = pedidoReservadoDoVeiculo(v.chassi);
     if(pr){
@@ -9402,6 +10049,8 @@ function escolherVeiculoParaVender(){
   const disp = DB.veiculos.filter(v=>{
     if(typeof veicVendido==='function' && veicVendido(v)) return false;
     if(v.devolvidoFabrica || v.baixadoEstoque) return false;
+    /* bloqueio oficina / aguardando vistoria: nem aparece na lista */
+    if(typeof veiculoBloqueadoParaVenda==='function' && veiculoBloqueadoParaVenda(v)) return false;
     const r = (typeof reservaDoVeiculo==='function') ? reservaDoVeiculo(v) : null;
     if(!r) return true;                                   // livre
     if(r.origem === 'vd') return false;                   // VD: só pelo pedido
@@ -13928,6 +14577,556 @@ function dveExcluir(i){
 }
 
 /* ============================================================
+   BÔNUS A RECEBER POR VEÍCULO — controle e cobrança
+   Pedido do Dr. Frank (25/12/2026)
+   ------------------------------------------------------------
+   Todo bônus que a concessionária vai receber por um carro fica
+   registrado, com PAGADOR, REGRA, COMPETÊNCIA e VENCIMENTO, e vira
+   uma conta a receber própria (DB.receitasDiversas) para a cobrança.
+   Nunca entra no custo do carro: é receita à parte.
+
+   TRÊS FAMÍLIAS DE BÔNUS:
+     1) RETORNO DE FINANCIAMENTO (o banco paga)
+        O banco paga 1,2% para cada "R". Um carro financiado pode ter
+        R1, R2, ... R10. R2 sobre R$ 50.000 = 50.000 × 2,4% = R$ 1.200.
+        O sistema calcula pelo VALOR FINANCIADO e pela quantidade de R.
+     2) BÔNUS DE VAREJO (a fábrica paga, condições da DVE)
+        A DVE traz as condições do mês. O sistema cadastra o bônus da
+        DVE e distribui AUTOMATICAMENTE nos carros do estoque que
+        casam (MVS/modelo/ano), para o gerente de vendas conferir e,
+        na negociação, saber quanto pode oferecer de desconto.
+     3) OUTROS BÔNUS (seguro, consórcio, campanha...), digitados à mão.
+
+   Regras de leitura (as mesmas em todas as telas):
+     - "a receber" = previsto + digitado
+     - "recebido"  = o que já entrou (recebimentos conciliados)
+     - o RESULTADO da venda soma o bônus previsto quando todos os
+       recebimentos do cliente estão finalizados — antes o resultado
+       aparecia negativo justamente porque o bônus não estava digitado.
+   ============================================================ */
+
+const R_POR_PERCENTUAL = 0.012;          /* cada R = 1,2% do valor financiado */
+
+const FAMILIAS_BONUS = {
+  financiamento: {k:'financiamento', l:'Retorno de financiamento', quem:'Banco / Financeira', cor:'#0ea5e9'},
+  varejo:        {k:'varejo',        l:'Bônus de varejo (DVE)',    quem:'Fábrica',           cor:'#22c55e'},
+  outro:         {k:'outro',         l:'Outro bônus',              quem:'Outro pagador',     cor:'#a855f7'}
+};
+
+/* ---------- retorno de financiamento: quantos R e quanto dá ---------- */
+function valorRetornoFinanciamento(valorFinanciado, qtdR){
+  const base = +valorFinanciado || 0;
+  const r = Math.max(0, Math.min(10, parseInt(qtdR, 10) || 0));
+  return +(base * R_POR_PERCENTUAL * r).toFixed(2);
+}
+/* o R que a regra representa (para exibir "R2 = 2,4%") */
+function percentualDoR(qtdR){
+  const r = Math.max(0, Math.min(10, parseInt(qtdR, 10) || 0));
+  return +(r * R_POR_PERCENTUAL * 100).toFixed(2);
+}
+
+/* ---------- os bônus de um veículo (estoque ou vendido) ---------- */
+function bonusDoChassi(chassi){
+  if(!chassi) return [];
+  return (DB.receitasDiversas||[]).filter(r=>
+    r.chassi && typeof chassiIgualSimples==='function'
+      ? chassiIgualSimples(r.chassi, chassi)
+      : String(r.chassi||'') === String(chassi))
+    .filter(r=> r.naturezaReceita==='bonus' || r.origemBonus || r.familiaBonus);
+}
+
+/* soma de um veículo: previsto, recebido e saldo */
+function resumoBonusDoChassi(chassi){
+  const contas = bonusDoChassi(chassi);
+  let previsto = 0, recebido = 0;
+  contas.forEach(r=>{
+    previsto += (+r.valor||0);
+    recebido += (DB.recebimentosDiversos||[])
+      .filter(p=>p.contaId===r.id && concOk(p))
+      .reduce((a,p)=>a+(+p.valor||0), 0);
+  });
+  return {contas, previsto, recebido, saldo: Math.max(0, previsto - recebido)};
+}
+
+/* resumo por família, para os cartões */
+function resumoBonusPorFamilia(chassi){
+  const out = {};
+  bonusDoChassi(chassi).forEach(r=>{
+    const f = (r.familiaBonus || (r.origemBonus==='banco'||r.origemBonus==='consorcio' ? 'financiamento'
+      : (r.origemBonus==='fiat'||r.origemBonus==='gm' ? 'varejo' : 'outro')));
+    out[f] = out[f] || {previsto:0, recebido:0, n:0};
+    out[f].previsto += (+r.valor||0);
+    out[f].n++;
+    out[f].recebido += (DB.recebimentosDiversos||[])
+      .filter(p=>p.contaId===r.id && concOk(p))
+      .reduce((a,p)=>a+(+p.valor||0), 0);
+  });
+  return out;
+}
+
+/* ---------- qual conta a receber recebe este bônus ---------- */
+function categoriasBonus(familia, origem){
+  if(familia === 'financiamento'){
+    const o = origemDoBonus(origem || 'banco');
+    return {centro: o.centro, categoria: o.cat, pagador: o.l};
+  }
+  if(familia === 'varejo'){
+    const o = origemDoBonus(origem || 'fiat');
+    return {centro: o.centro, categoria: o.cat, pagador: o.l};
+  }
+  const o = origemDoBonus(origem || 'outro');
+  return {centro: o.centro, categoria: o.cat, pagador: o.l};
+}
+
+/* ============================================================
+   LANÇAR / ATUALIZAR UM BÔNUS DE UM VEÍCULO
+   Uma conta por (veículo + tipo de bônus + competência). Se o mesmo
+   bônus for lançado de novo para o mesmo mês, ATUALIZA em vez de
+   duplicar — e preserva o que já foi recebido.
+   ============================================================ */
+function salvarBonusDoVeiculo(dados){
+  DB.receitasDiversas = DB.receitasDiversas || [];
+  const chassi = String(dados.chassi||'').trim();
+  if(!chassi) return {erro:'Informe o veículo.'};
+  const valor = +dados.valor || 0;
+  if(valor <= 0.005) return {erro:'Informe o valor do bônus.'};
+
+  const familia = dados.familia || 'outro';
+  const competencia = dados.competencia || hoje().slice(0,7);
+  const tipo = dados.tipo || (familia === 'financiamento' ? 'Retorno de financiamento'
+    : familia === 'varejo' ? 'Bônus de varejo' : 'Outro bônus');
+  const cfg = categoriasBonus(familia, dados.origem);
+
+  const existente = DB.receitasDiversas.find(r=>
+    r.chassi && typeof chassiIgualSimples==='function' && chassiIgualSimples(r.chassi, chassi) &&
+    r.naturezaReceita === 'bonus' &&
+    (r.familiaBonus || '') === familia &&
+    (r.tipoBonus || '') === tipo &&
+    (r.competencia || '') === competencia);
+
+  if(existente){
+    existente.valor = valor;
+    existente.vencimento = dados.vencimento || existente.vencimento;
+    existente.pagador = dados.pagador || existente.pagador;
+    existente.cliente = existente.pagador;
+    existente.descricao = descricaoBonus(dados, tipo);
+    existente.qtdR = dados.qtdR;
+    existente.valorFinanciado = dados.valorFinanciado;
+    existente.dveRef = dados.dveRef || existente.dveRef;
+    existente.atualizadoEm = new Date().toISOString();
+    existente.atualizadoPor = (usuarioAtual()||{}).nome || '';
+    return {conta: existente, atualizado: true};
+  }
+
+  const reg = {
+    id: uid(),
+    centro: cfg.centro,
+    categoria: cfg.categoria,
+    pagador: dados.pagador || cfg.pagador,
+    cliente: dados.pagador || cfg.pagador,
+    valor,
+    vencimento: dados.vencimento || somarDias(hoje(), 30),
+    documento: dados.documento || '',
+    competencia,
+    descricao: descricaoBonus(dados, tipo),
+    origemBonus: dados.origem || (familia === 'financiamento' ? 'banco'
+      : familia === 'varejo' ? 'fiat' : 'outro'),
+    origemBonusRotulo: cfg.pagador,
+    familiaBonus: familia,
+    tipoBonus: tipo,
+    chassi,
+    modelo: dados.modelo || '',
+    qtdR: dados.qtdR,
+    valorFinanciado: dados.valorFinanciado,
+    dveRef: dados.dveRef || '',
+    naturezaReceita: 'bonus',
+    criadoEm: new Date().toISOString(),
+    criadoPor: (usuarioAtual()||{}).nome || ''
+  };
+  DB.receitasDiversas.push(reg);
+  return {conta: reg, atualizado: false};
+}
+
+function descricaoBonus(dados, tipo){
+  const partes = [tipo];
+  if(dados.qtdR) partes.push('R' + dados.qtdR + ' · ' + percentualDoR(dados.qtdR) + '% de ' + brl(dados.valorFinanciado||0));
+  if(dados.dveRef) partes.push('DVE ' + dados.dveRef);
+  if(dados.modelo) partes.push(dados.modelo);
+  return partes.join(' · ');
+}
+
+/* ============================================================
+   FORMULÁRIO: LANÇAR O BÔNUS DE UM VEÍCULO
+   Serve para o estoque E para o carro já vendido (é onde o resultado
+   negativo se resolve: o bônus passa a contar no resultado).
+   ============================================================ */
+function formBonusVeiculoNovo(chassi, familia){
+  if(!(pode('diversos','edit') || pode('vendas','edit') || pode('estoque','edit')))
+    return precisaPermissao('diversos','edit');
+  const veics = (DB.veiculos||[]);
+  const v = chassi ? veics.find(x=>x.chassi===chassi) : null;
+  const vendido = v ? (typeof veicVendido==='function' && veicVendido(v)) : false;
+
+  const opts = veics.slice().sort((a,b)=>String(a.chassi).localeCompare(String(b.chassi)))
+    .map(x=>{
+      const vend = (typeof veicVendido==='function' && veicVendido(x));
+      return `<option value="${esc(x.chassi)}" ${v&&x.chassi===v.chassi?'selected':''}>${esc(x.chassi)} — ${esc(veicRotulo(x)||'')}${vend?' · VENDIDO':''}</option>`;
+    }).join('');
+
+  const fam = familia || 'financiamento';
+  modal('Bônus a receber de um veículo', `
+    <p class="hint" style="margin:0 0 12px">
+      O bônus <b>não está na NF</b> e <b>não altera o custo</b> do carro: vira uma conta a receber
+      própria, para cobrança. Vale para carro no <b>estoque</b> e para carro <b>já vendido</b>.</p>
+    <div class="grid">
+      <div class="fld full"><label>Veículo *</label>
+        <select id="bvn-chassi" onchange="atualizarPreviaBonus()">
+          <option value="">— escolha o veículo —</option>${opts}
+        </select>
+        <div class="hint" id="bvn-veic-info"></div></div>
+
+      <div class="fld full"><label>Tipo de bônus *</label>
+        <select id="bvn-familia" onchange="trocarFamiliaBonus()">
+          <option value="financiamento" ${fam==='financiamento'?'selected':''}>Retorno de financiamento (o BANCO paga por cada R)</option>
+          <option value="varejo" ${fam==='varejo'?'selected':''}>Bônus de varejo — condição da DVE (a FÁBRICA paga)</option>
+          <option value="outro" ${fam==='outro'?'selected':''}>Outro bônus (seguro, consórcio, campanha…)</option>
+        </select></div>
+
+      <div class="fld full" id="bvn-bloqueio-fin" style="display:none">
+        <div class="fld"><label>Valor financiado (R$)</label>
+          <input id="bvn-financiado" type="text" inputmode="decimal" data-mask="moeda" oninput="atualizarPreviaBonus()"></div>
+        <div class="fld"><label>Quantos R</label>
+          <select id="bvn-r" onchange="atualizarPreviaBonus()">
+            ${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}">R${n} — ${percentualDoR(n)}%</option>`).join('')}
+          </select></div>
+        <div class="hint" style="margin:6px 0 0">Cada R = <b>1,2%</b> do valor financiado. Ex.: R$ 50.000 no R2 = 50.000 × 2,4% =
+          <b id="bvn-previa">R$ 0,00</b></div>
+      </div>
+
+      <div class="fld"><label>Valor do bônus (R$) *</label>
+        <input id="bvn-valor" type="text" inputmode="decimal" data-mask="moeda" oninput="marcarValorManual()"></div>
+      <div class="fld"><label>Quem paga</label>
+        <input id="bvn-pagador" list="dl-bvn-pag" placeholder="Banco Fiat, Stellantis…">
+        <datalist id="dl-bvn-pag">${(DB.pagadores||[]).map(x=>`<option value="${esc(x.nome)}">`).join('')}</datalist></div>
+
+      <div class="fld"><label>Competência (mês do bônus) *</label>
+        <input id="bvn-comp" type="month" value="${hoje().slice(0,7)}"></div>
+      <div class="fld"><label>Vencimento</label>
+        <input id="bvn-venc" type="date" value="${somarDias(hoje(),30)}"></div>
+
+      <div class="fld"><label>Referência da DVE <span class="hint" style="display:inline;margin:0">(bônus de varejo)</span></label>
+        <input id="bvn-dve" placeholder="ex.: DVE 12/2026"></div>
+      <div class="fld"><label>Documento / NF</label><input id="bvn-doc" placeholder="opcional"></div>
+    </div>
+    <div id="bvn-preview" class="hint" style="margin-top:10px"></div>`, ()=>{
+    const dados = {
+      chassi: val('bvn-chassi'),
+      familia: val('bvn-familia'),
+      valor: valorMoeda('bvn-valor') || 0,
+      pagador: (val('bvn-pagador')||'').trim(),
+      competencia: val('bvn-comp') || hoje().slice(0,7),
+      vencimento: val('bvn-venc'),
+      dveRef: (val('bvn-dve')||'').trim(),
+      documento: (val('bvn-doc')||'').trim(),
+      qtdR: val('bvn-familia')==='financiamento' ? (+val('bvn-r')||0) : null,
+      valorFinanciado: val('bvn-familia')==='financiamento' ? (valorMoeda('bvn-financiado')||0) : null
+    };
+    const alvo = (DB.veiculos||[]).find(x=>x.chassi===dados.chassi);
+    dados.modelo = alvo ? (veicRotulo(alvo)||'') : '';
+    if(!dados.chassi) return alert('Escolha o veículo.');
+    if(dados.familia === 'financiamento' && !(dados.valorFinanciado>0))
+      return alert('No retorno de financiamento informe o valor financiado.');
+    if(dados.familia === 'financiamento' && !(dados.valor>0)){
+      dados.valor = valorRetornoFinanciamento(dados.valorFinanciado, dados.qtdR);
+      if(!(dados.valor>0)) return alert('Informe o valor do bônus.');
+    }
+    if(!(dados.valor>0)) return alert('Informe o valor do bônus.');
+
+    const r = salvarBonusDoVeiculo(dados);
+    if(r.erro) return alert(r.erro);
+    if(typeof marcarBonusNoVeiculo==='function') marcarBonusNoVeiculo(dados.chassi, dados.valor);
+    save();
+    logAcao(r.atualizado?'Atualizou bônus do veículo':'Lançou bônus do veículo','vendas',
+      dados.chassi + ' · ' + (FAMILIAS_BONUS[dados.familia]||{}).l + ' · ' + brl(dados.valor));
+    fechar(); renderAll();
+    const res = resumoBonusDoChassi(dados.chassi);
+    alert((r.atualizado?'Bônus atualizado.':'Bônus lançado.')+'\n\n' +
+      dados.chassi + ' · ' + (FAMILIAS_BONUS[dados.familia]||{}).l +
+      '\nValor: ' + brl(dados.valor) +
+      '\n\nTotal de bônus deste carro: ' + brl(res.previsto) +
+      (res.recebido>0.005 ? ' (recebido ' + brl(res.recebido) + ')' : ''));
+  }, true);
+  setTimeout(()=>{ try{ trocarFamiliaBonus(); atualizarPreviaBonus(); }catch(e){} }, 40);
+}
+
+/* qual bloco mostrar conforme a família */
+function trocarFamiliaBonus(){
+  const f = val('bvn-familia');
+  const bloco = document.getElementById('bvn-bloqueio-fin');
+  if(bloco) bloco.style.display = (f === 'financiamento') ? '' : 'none';
+  const sug = document.getElementById('bvn-pagador');
+  if(sug && !sug.value){
+    sug.placeholder = f==='financiamento' ? 'Banco Fiat, BGM, Safra…'
+      : f==='varejo' ? 'Stellantis / Fiat / Chevrolet'
+      : 'Seguradora, consórcio, administradora…';
+  }
+}
+
+/* prévia do cálculo do financiamento, ao vivo */
+let BONUS_VALOR_MANUAL = false;
+function marcarValorManual(){ BONUS_VALOR_MANUAL = true; atualizarPreviaBonus(true); }
+function atualizarPreviaBonus(manual){
+  try{
+    const f = val('bvn-familia');
+    const prev = document.getElementById('bvn-previa');
+    const campo = document.getElementById('bvn-valor');
+    if(f === 'financiamento'){
+      const financiado = valorMoeda('bvn-financiado')||0;
+      const qtdR = +val('bvn-r')||0;
+      const calc = valorRetornoFinanciamento(financiado, qtdR);
+      if(prev) prev.textContent = brl(calc) + ' (' + percentualDoR(qtdR) + '% de ' + brl(financiado) + ')';
+      if(campo && !manual){
+        if(typeof setMoeda==='function') setMoeda('bvn-valor', calc); else campo.value = calc.toFixed(2);
+      }
+    }
+    /* resumo do que o carro já tem */
+    const ch = val('bvn-chassi');
+    const box = document.getElementById('bvn-preview');
+    if(box && ch){
+      const r = resumoBonusDoChassi(ch);
+      const vv = (DB.veiculos||[]).find(x=>x.chassi===ch);
+      const vend = vv && typeof veicVendido==='function' && veicVendido(vv);
+      box.innerHTML = (vend?'<b>Carro já vendido.</b> ':'') +
+        'Este carro já tem <b>' + brl(r.previsto) + '</b> em bônus' +
+        (r.recebido>0.005 ? ' (recebido ' + brl(r.recebido) + ')' : '') +
+        (r.contas.length ? '<br>' + r.contas.map(c=>'· '+(c.tipoBonus||'Bônus')+' · '+(c.competencia||'')+' · '+brl(c.valor)).join('<br>') : '');
+    }
+  }catch(e){}
+}
+
+/* marca no veículo o total de bônus (para o gerente ver na tela do estoque) */
+function marcarBonusNoVeiculo(chassi, valor){
+  const v = (DB.veiculos||[]).find(x=>x.chassi===chassi); if(!v) return;
+  const r = resumoBonusDoChassi(chassi);
+  v.bonusTotal = r.previsto;
+  v.bonusAtualizadoEm = new Date().toISOString();
+}
+
+/* ============================================================
+   DVE: CADASTRAR OS BÔNUS DE VAREJO DO MÊS E DISTRIBUIR NOS CARROS
+   O gerente cadastra os bônus que a DVE informou (MVS ou modelo, valor,
+   competência, vencimento) e o sistema aplica em todos os carros do
+   estoque que casam — para ele conferir e usar na negociação.
+   ============================================================ */
+function formBonusDVE(){
+  if(!(pode('diversos','edit') || pode('estoque','edit'))) return precisaPermissao('diversos','edit');
+  modal('Bônus de varejo da DVE', `
+    <p class="hint" style="margin:0 0 12px">
+      Cadastre o bônus que a <b>DVE</b> informou. Ele é aplicado <b>automaticamente</b> em todos os carros
+      do estoque que casam com o MVS (ou o modelo), para o gerente de vendas conferir e saber quanto
+      pode oferecer de desconto na negociação.</p>
+    <div class="grid">
+      <div class="fld"><label>Competência (mês da DVE) *</label>
+        <input id="dv-comp" type="month" value="${hoje().slice(0,7)}"></div>
+      <div class="fld"><label>Referência da DVE</label>
+        <input id="dv-ref" placeholder="ex.: DVE 12/2026"></div>
+
+      <div class="fld"><label>MVS</label>
+        <input id="dv-mvs" placeholder="ex.: 12345AB" style="text-transform:uppercase"
+          oninput="contarCarrosDaDVE()"></div>
+      <div class="fld"><label>Modelo (se não usar MVS)</label>
+        <input id="dv-modelo" placeholder="ex.: FIAT/ARGO" style="text-transform:uppercase"
+          oninput="contarCarrosDaDVE()"></div>
+
+      <div class="fld"><label>Valor do bônus por carro (R$) *</label>
+        <input id="dv-valor" type="text" inputmode="decimal" data-mask="moeda"></div>
+      <div class="fld"><label>Vencimento</label>
+        <input id="dv-venc" type="date" value="${somarDias(hoje(),45)}"></div>
+
+      <div class="fld full"><label>Observação</label>
+        <input id="dv-obs" placeholder="condição da campanha, restrições…"></div>
+      <div class="fld full"><div class="hint" id="dv-conta">Informe o MVS ou o modelo para ver quantos carros serão alcançados.</div></div>
+    </div>`, async ()=>{
+    const comp = val('dv-comp') || hoje().slice(0,7);
+    const ref = (val('dv-ref')||'').trim();
+    const mvs = (val('dv-mvs')||'').trim().toUpperCase();
+    const modelo = (val('dv-modelo')||'').trim().toUpperCase();
+    const valor = valorMoeda('dv-valor')||0;
+    if(!mvs && !modelo) return alert('Informe o MVS ou o modelo do carro.');
+    if(!(valor>0)) return alert('Informe o valor do bônus.');
+
+    const alvos = (DB.veiculos||[]).filter(v=>{
+      if(typeof veicVendido==='function' && veicVendido(v)) return false;   /* só estoque */
+      if(mvs && typeof mesmoMvs==='function' && mesmoMvs(v.mvs, mvs)) return true;
+      if(mvs && String(v.mvs||'').toUpperCase()===mvs) return true;
+      if(modelo && String(veicRotulo(v)||v.modelo||'').toUpperCase().includes(modelo)) return true;
+      return false;
+    });
+    if(!alvos.length) return alert('Nenhum carro do estoque casa com esse MVS/modelo.\n\n' +
+      'Confira o MVS na DVE ou use o modelo. Nada foi lançado.');
+
+    let n=0;
+    alvos.forEach(v=>{
+      const r = salvarBonusDoVeiculo({
+        chassi: v.chassi, familia:'varejo', tipo:'Bônus de varejo',
+        valor, competencia: comp, vencimento: val('dv-venc'),
+        dveRef: ref, origem: (v.fabricante==='GM'?'gm':'fiat'), modelo: veicRotulo(v)||'',
+        documento: ref
+      });
+      if(!r.erro){ n++; marcarBonusNoVeiculo(v.chassi, valor); }
+    });
+    save();
+    logAcao('Cadastrou bônus de varejo da DVE','estoque',
+      ref + ' · ' + comp + ' · ' + brl(valor) + ' · ' + n + ' carro(s)');
+    fechar(); renderAll();
+    alert('Bônus de varejo aplicado.\n\n' + n + ' carro(s) alcançado(s) · ' +
+      brl(valor) + ' cada · competência ' + comp +
+      '\n\nTotal previsto para estes carros: ' + brl(valor*n) +
+      '\n\nO gerente de vendas já vê esse valor em cada carro do estoque.');
+  }, true);
+}
+
+/* conta, ao vivo, quantos carros do estoque o MVS/modelo alcança */
+function contarCarrosDaDVE(){
+  try{
+    const mvs = (val('dv-mvs')||'').trim().toUpperCase();
+    const modelo = (val('dv-modelo')||'').trim().toUpperCase();
+    const el = document.getElementById('dv-conta');
+    if(!el) return;
+    if(!mvs && !modelo){ el.textContent = 'Informe o MVS ou o modelo para ver quantos carros serão alcançados.'; return; }
+    const alvos = (DB.veiculos||[]).filter(v=>{
+      if(typeof veicVendido==='function' && veicVendido(v)) return false;
+      if(mvs && typeof mesmoMvs==='function' && mesmoMvs(v.mvs, mvs)) return true;
+      if(mvs && String(v.mvs||'').toUpperCase()===mvs) return true;
+      if(modelo && String(veicRotulo(v)||v.modelo||'').toUpperCase().includes(modelo)) return true;
+      return false;
+    });
+    el.innerHTML = alvos.length
+      ? '<b>' + alvos.length + '</b> carro(s) no estoque serão alcançados: ' +
+        alvos.slice(0,8).map(v=>esc(v.chassi)).join(', ') + (alvos.length>8?'…':'')
+      : '<span class="neg">Nenhum carro do estoque casa com isso.</span>';
+  }catch(e){}
+}
+
+/* ============================================================
+   TELA: BÔNUS A RECEBER
+   Estoque (o que temos a receber dos carros parados) e vendidos
+   (o que falta cobrar), com filtro por família e por situação.
+   ============================================================ */
+function renderBonus(){
+  const el = document.getElementById('tbl-bonus'); if(!el) return;
+  DB.receitasDiversas = DB.receitasDiversas || [];
+
+  const busca = (val('f-busca-bn')||'').toLowerCase();
+  const fam = val('f-fam-bn') || '';
+  const sit = val('f-sit-bn') || '';
+
+  /* uma linha por conta de bônus */
+  let linhas = (DB.receitasDiversas||[]).filter(r=> r.naturezaReceita==='bonus' || r.familiaBonus);
+  linhas = linhas.map(r=>{
+    const recebido = (DB.recebimentosDiversos||[]).filter(p=>p.contaId===r.id && concOk(p))
+      .reduce((a,p)=>a+(+p.valor||0),0);
+    const saldo = Math.max(0, (+r.valor||0) - recebido);
+    const veic = (DB.veiculos||[]).find(x=> x.chassi && typeof chassiIgualSimples==='function' && chassiIgualSimples(x.chassi, r.chassi));
+    const vendido = veic && typeof veicVendido==='function' && veicVendido(veic);
+    return Object.assign({}, r, {
+      recebido, saldo, vendido: !!vendido, modelo: r.modelo || (veic? veicRotulo(veic):''),
+      situacao: saldo<=0.005 ? 'recebido' : (r.vencimento && diasAte(r.vencimento)<0 ? 'vencido' : (recebido>0.005?'parcial':'aberto'))
+    });
+  });
+
+  if(fam) linhas = linhas.filter(l=> (l.familiaBonus||'outro')===fam);
+  if(sit) linhas = linhas.filter(l=> l.situacao===sit);
+  if(busca) linhas = linhas.filter(l=>[l.chassi,l.modelo,l.pagador,l.tipoBonus,l.competencia,l.dveRef]
+    .join(' ').toLowerCase().includes(busca));
+
+  const todos = (DB.receitasDiversas||[]).filter(r=> r.naturezaReceita==='bonus' || r.familiaBonus);
+  const soma = f => todos.filter(f).reduce((s,r)=>{
+    const rec = (DB.recebimentosDiversos||[]).filter(p=>p.contaId===r.id && concOk(p))
+      .reduce((a,p)=>a+(+p.valor||0),0);
+    return s + Math.max(0,(+r.valor||0)-rec);
+  },0);
+  const k = document.getElementById('bn-kpis');
+  if(k) k.innerHTML = `
+    <div class="kpi"><div class="l">Bônus a receber (total)</div><div class="v amb">${brl0(soma(()=>true))}</div>
+      <div class="s">${todos.length} lançamento(s)</div></div>
+    <div class="kpi"><div class="l">Financiamento (bancos)</div><div class="v">${brl0(soma(r=>(r.familiaBonus||'')==='financiamento'))}</div>
+      <div class="s">1,2% por R do valor financiado</div></div>
+    <div class="kpi"><div class="l">Varejo (fábrica / DVE)</div><div class="v">${brl0(soma(r=>(r.familiaBonus||'')==='varejo'))}</div>
+      <div class="s">condições informadas pela DVE</div></div>
+    <div class="kpi"><div class="l">Outros bônus</div><div class="v">${brl0(soma(r=>(r.familiaBonus||'outro')==='outro'))}</div>
+      <div class="s">seguro, consórcio, campanha…</div></div>`;
+
+  if(!linhas.length){
+    el.innerHTML = `<div class="empty">Nenhum bônus ${fam||sit||busca?'com esse filtro':'lançado ainda'}.
+      ${(!fam&&!sit&&!busca)?'Use “＋ Bônus de um veículo” ou “🎁 Bônus da DVE” para começar.':''}</div>`;
+    return;
+  }
+
+  const rot = {recebido:'Recebido', vencido:'Vencido', parcial:'Parcial', aberto:'Em aberto'};
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Veículo</th><th>Bônus</th><th>Competência</th>
+      <th class="num">Valor</th><th class="num">Recebido</th><th class="num">Falta</th>
+      <th>Situação</th><th></th></tr></thead><tbody>
+    ${linhas.map(l=>`<tr>
+      <td><b>${esc(l.chassi||'—')}</b>${l.vendido?' <span class="tag t-quitado">vendido</span>':''}
+        <div class="hint" style="margin:0">${esc(l.modelo||'')}</div></td>
+      <td>${esc(l.tipoBonus||'Bônus')}<div class="hint" style="margin:0">${esc(l.pagador||'')}${l.qtdR?' · R'+l.qtdR:''}${l.dveRef?' · '+esc(l.dveRef):''}</div></td>
+      <td>${esc(l.competencia||'—')}</td>
+      <td class="num">${brl(l.valor)}</td>
+      <td class="num ${l.recebido>0.005?'pos':''}">${brl(l.recebido)}</td>
+      <td class="num ${l.saldo>0.005?'amb':'pos'}"><b>${brl(l.saldo)}</b></td>
+      <td><span class="tag ${l.situacao==='recebido'?'t-quitado':l.situacao==='vencido'?'t-vencido':'t-parcial'}">${rot[l.situacao]||l.situacao}</span></td>
+      <td style="white-space:nowrap">
+        ${(pode('diversos','edit')||pode('vendas','edit'))?`<button class="b sm sec" onclick="formBonusVeiculoNovo('${esc(l.chassi||'')}','${esc(l.familiaBonus||'outro')}')" title="Editar este bônus">✏️</button>`:''}
+      </td></tr>`).join('')}</tbody></table></div>
+    <div class="hint">${linhas.length} bônus · falta receber ${brl(linhas.reduce((s,l)=>s+l.saldo,0))}</div>`;
+}
+
+/* ============================================================
+   TROCA DE EMPRESA DURANTE O USO (master)
+   ------------------------------------------------------------
+   O master entra em qualquer empresa. Ao trocar aqui, o sistema
+   reconecta no banco daquela empresa e recarrega as telas — sem
+   sair e entrar de novo. Quem não é master não vê o seletor.
+   ============================================================ */
+function desenharSeletorEmpresa(){
+  const wrap = document.getElementById('empwrap');
+  const sel  = document.getElementById('sel-empresa');
+  if(!wrap || !sel) return;
+  try{
+    const eu = (typeof PERFIL !== 'undefined' && PERFIL) ? PERFIL : null;
+    const pode = !!(eu && eu.master);
+    wrap.style.display = pode ? 'flex' : 'none';
+    if(!pode) return;
+    const atual = (empresaAtiva()||{}).k || '';
+    sel.innerHTML = EMPRESAS.map(e=>
+      `<option value="${e.k}" ${e.k===atual?'selected':''}>${esc(e.l)}</option>`).join('');
+  }catch(e){ /* sem nuvem (offline): não há o que trocar */ }
+}
+
+async function trocarEmpresaAtiva(k){
+  const e = empresaPorK(k);
+  if(!e) return;
+  const eu = (typeof PERFIL !== 'undefined' && PERFIL) ? PERFIL : null;
+  if(!eu || !eu.master) return alert('Só o master troca de empresa.');
+  if(!confirm('Trocar para ' + e.l + '?\n\nO sistema vai recarregar os dados desta empresa.')) {
+    desenharSeletorEmpresa(); return;
+  }
+  /* a Matriz e a Filial usam o mesmo banco: a troca é só de rótulo */
+  const cx = conectarEmpresa(k);
+  if(!cx.ok) return alert(cx.motivo);
+  try{
+    if(typeof enviarMudancas==='function') await enviarMudancas();
+    await baixarTudo(CLOUD.ano);
+    if(typeof tiraSnapshot==='function') tiraSnapshot();
+    if(typeof renderAll==='function') renderAll();
+    if(typeof desenharSeletorEmpresa==='function') desenharSeletorEmpresa();
+    alert('Agora você está na ' + e.l + '.');
+  }catch(err){ alert('Não foi possível trocar: ' + err.message); }
+}
+
+/* ============================================================
    REFATURAMENTO DE VEÍCULO DO ESTOQUE PARA VENDA DIRETA
    ============================================================
    O carro já faturado para a concessionária é transferido para
@@ -14552,9 +15751,16 @@ function iniciarControleReservas(){
 
 /* ---------- tela: reservar o veículo ---------- */
 function formReservarVeiculo(chassi){
-  if(!precisaPermissao('vendas','edit')) return;
+  /* RESERVAR É DO VENDEDOR E DO GERENTE DE VENDAS (24/12/2026): a permissão
+     própria de pedido de venda direta é o que identifica quem vende. Antes
+     bastava 'vendas:edit', e aí quem só consulta o estoque também reservava. */
+  const podeReservar = () => pode('vd_pedido','edit') || pode('vendas','edit');
+  if(!podeReservar()) return precisaPermissao('vd_pedido','edit');
   const v = (DB.veiculos||[]).find(x=>x.chassi===chassi); if(!v) return;
   if(typeof veicVendido==='function' && veicVendido(v)) return alert('Este veículo já está vendido.');
+  /* carro em bloqueio oficina ou aguardando vistoria não é reservado */
+  if(typeof veiculoBloqueadoParaVenda==='function' && veiculoBloqueadoParaVenda(v))
+    return alert(motivoBloqueio(v));
   const atual = reservaDoVeiculo(v);
   if(atual && atual.origem==='vd')
     return alert('Este carro está reservado por um PEDIDO DE VENDA DIRETA de ' +
@@ -14584,6 +15790,26 @@ function formReservarVeiculo(chassi){
         <div class="hint" style="margin:2px 0 0">Máximo de ${RESERVA_HORAS} horas a partir de agora.</div></div>
       <div class="fld full"><label>Observação</label>
         <input id="rs-obs" value="${esc(atual?atual.obs:'')}" placeholder="ex.: aguardando aprovação do financiamento"></div>
+      <div class="fld full" style="border-top:1px solid var(--line);padding-top:12px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="rs-vd" style="width:auto" onchange="trocarReservaVD()"
+            ${(atual && atual.origem==='vd')?'checked':''}>
+          <span><b>É reserva para VENDA DIRETA?</b>
+            <span class="hint" style="display:inline;margin:0">(a fábrica refatura este carro no nome do cliente)</span></span>
+        </label>
+        <div class="hint" style="margin:4px 0 0">Marcando, além da reserva o sistema <b>cria o pedido de venda direta</b> deste carro,
+          já com o chassi ligado. O pedido guarda o objetivo de venda da fábrica.</div>
+      </div>
+      <div class="fld full" id="rs-obj-bloco" style="display:none">
+        <label>Em qual objetivo esta venda conta? *</label>
+        <select id="rs-objetivo">
+          <option value="">Ainda não informado pela fábrica (DVE)</option>
+          <option value="estoque">Objetivo de VENDA ESTOQUE</option>
+          <option value="direta">Objetivo de VENDA DIRETA</option>
+        </select>
+        <div class="hint" style="margin:4px 0 0">Quem define é a <b>fábrica</b>, pelo documento <b>DVE</b>. Deixando em aberto,
+          o sistema preenche quando a DVE for processada.</div>
+      </div>
       ${gestor ? `<div class="fld full" style="border-top:1px solid var(--line);padding-top:10px">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
           <input type="checkbox" id="rs-sem-prazo" style="width:auto" ${(atual&&atual.semPrazo)?'checked':''}
@@ -14614,25 +15840,94 @@ function formReservarVeiculo(chassi){
       if(new Date(ateIso) <= new Date()) return alert('A data final precisa ser no futuro.');
     }
 
+    const ehVD = !!(document.getElementById('rs-vd') || {}).checked;
+    const objetivo = ehVD ? (val('rs-objetivo') || '') : '';
+
     v.reserva = {cliente, tel:(val('rs-tel')||'').trim(), obs:(val('rs-obs')||'').trim(),
-      desde: agora, ate: ateIso, semPrazo,
+      desde: agora, ate: ateIso, semPrazo, origem: ehVD ? 'vd' : 'livre',
       por: eu.nome || '', porId: eu.id || ''};
     delete v.reservaVencidaEm; delete v.reservaVencida;
+
+    /* ============================================================
+       RESERVA PARA VENDA DIRETA CRIA O PEDIDO (pedido do Dr. Frank,
+       24/12/2026): marcou "é venda direta", o sistema cria o PEDIDO DE
+       VENDA DIRETA já com o chassi e guarda em qual objetivo de venda
+       a fábrica mandou contar (venda estoque ou venda direta).
+       ============================================================ */
+    let pedidoCriado = null;
+    if(ehVD){
+      if(!(pode('vd_pedido','edit') || pode('vendas','edit'))) return precisaPermissao('vd_pedido','edit');
+      const jaTem = (DB.pedidos||[]).find(x=>x.situacao==='pedido' && mesmoChassiGlobal(x.chassi, v.chassi));
+      if(jaTem){
+        jaTem.objetivoVenda = objetivo || jaTem.objetivoVenda || '';
+        jaTem.cliente = cliente || jaTem.cliente;
+        pedidoCriado = jaTem;
+      } else {
+        const novo = {
+          id: uid(),
+          tipoVD: 'refaturamento',      /* carro do estoque: volta para a fábrica e ela refatura */
+          objetivoVenda: objetivo,
+          data: hoje(), pedido: '',
+          cliente, doc: '',
+          modelo: ((typeof veicRotulo==='function' ? veicRotulo(v) : '') || v.modelo || ''),
+          cor: v.cor || '', opcionais: v.opcionais || '',
+          chassi: v.chassi,
+          vendedor: eu.nome || '',
+          digitadoPor: eu.nome || '', digitadoPorId: eu.id || '',
+          /* valor de partida: preço ajustado e, sem ele, o pé da NF — o
+             vendedor ajusta o valor de venda depois, no pedido */
+          valorVenda: (+v.preco || +v.peNF || 0),
+          previsao: '', obs: 'Criado pela reserva do estoque.',
+          situacao: 'pedido',
+          criadoPor: eu.nome || '', criadoEm: agora,
+          origemReserva: true
+        };
+        DB.pedidos = DB.pedidos || [];
+        DB.pedidos.push(novo);
+        pedidoCriado = novo;
+        if(typeof aplicarReservaDoPedido === 'function') aplicarReservaDoPedido(novo, '');
+      }
+      v.reserva.pedidoId = pedidoCriado.id;
+    }
+
     save();
-    logAcao('Reservou veículo','estoque', v.chassi+' · '+cliente+' · até '+new Date(ateIso).toLocaleString('pt-BR'));
+    logAcao(ehVD ? 'Reservou para venda direta' : 'Reservou veículo', 'estoque',
+      v.chassi + ' · ' + cliente + ' · até ' + new Date(ateIso).toLocaleString('pt-BR') +
+      (ehVD ? ' · pedido de VD criado' : ''));
     fechar(); renderAll();
-    alert('Veículo reservado.\\n\\n' + (veicRotulo(v)||'') +
-      '\\nCliente: ' + cliente +
-      (semPrazo
-        ? '\\n\\nReserva SEM PRAZO: não cai sozinha. Só termina quando a reserva for retirada ou a venda efetivada.'
-        : '\\nAté: ' + new Date(ateIso).toLocaleString('pt-BR') +
-          '\\n\\nO carro sai da venda normal e volta sozinho se a reserva vencer (24 h).'));
+
+    if(ehVD){
+      const objTxt = objetivo === 'direta' ? 'VENDA DIRETA'
+        : objetivo === 'estoque' ? 'VENDA ESTOQUE' : 'ainda não informado pela fábrica (DVE)';
+      alert('Veículo reservado para VENDA DIRETA.\n\n' + (veicRotulo(v)||'') + ' · ' + v.chassi +
+        '\nCliente: ' + cliente +
+        '\nObjetivo da venda: ' + objTxt +
+        '\n\nPEDIDO DE VENDA DIRETA CRIADO (refaturamento do estoque).' +
+        '\nEle já aparece em “Pedidos de venda direta”, com o chassi ligado.' +
+        '\n\nPróximas fases: NF fábrica→concessionária, devolução à fábrica e NF no nome do cliente.');
+    } else {
+      alert('Veículo reservado.\n\n' + (veicRotulo(v)||'') +
+        '\nCliente: ' + cliente +
+        (semPrazo
+          ? '\n\nReserva SEM PRAZO: não cai sozinha. Só termina quando a reserva for retirada ou a venda efetivada.'
+          : '\nAté: ' + new Date(ateIso).toLocaleString('pt-BR') +
+            '\n\nO carro sai da venda normal e volta sozinho se a reserva vencer (24 h).'));
+    }
   });
+  setTimeout(()=>{ try{ trocarReservaVD(); }catch(e){} }, 40);
+}
+
+/* mostra/esconde o objetivo de venda conforme a marcação da venda direta */
+function trocarReservaVD(){
+  const cb = document.getElementById('rs-vd');
+  const bloco = document.getElementById('rs-obj-bloco');
+  if(!cb || !bloco) return;
+  bloco.style.display = cb.checked ? '' : 'none';
 }
 
 /* ---------- liberar antes do prazo ---------- */
 function liberarReservaVeiculo(chassi){
-  if(!precisaPermissao('vendas','edit')) return;
+  if(!(pode('vd_pedido','edit') || pode('vendas','edit'))) return precisaPermissao('vd_pedido','edit');
   const v = (DB.veiculos||[]).find(x=>x.chassi===chassi); if(!v) return;
   const r = reservaDoVeiculo(v);
   if(!r) return alert('Este veículo não está reservado.');
