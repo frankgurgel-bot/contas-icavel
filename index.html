@@ -264,6 +264,10 @@
   .modal.wide{max-width:960px}
   .modal h2{font-size:16.5px; margin-bottom:15px; letter-spacing:-.2px}
   .grid{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+  /* três colunas nos formulários longos (bônus de veículos vendidos) */
+  .bv3{display:grid; grid-template-columns:repeat(3,1fr); gap:12px}
+  @media (max-width:820px){ .bv3{grid-template-columns:1fr 1fr} }
+  @media (max-width:560px){ .bv3{grid-template-columns:1fr} }
   .grid .full{grid-column:1/-1}
   .fld label{display:block; font-size:11px; color:var(--mut); margin-bottom:5px; font-weight:600; letter-spacing:.02em}
   .fld input,.fld select,.fld textarea{width:100%}
@@ -15936,27 +15940,33 @@ function formBonusVendidos(){
     return alert('Somente o Master e o Gerente de Vendas cadastram a relação de bônus dos veículos já vendidos.');
   BV_LINHAS = [];
 
-  /* só os carros VENDIDOS — é a regra do pedido */
   const vendidos = (DB.veiculos||[]).filter(v=>
     typeof veicVendido==='function' && veicVendido(v));
 
   modal('Relação de bônus a receber · veículos vendidos', `
-    <p class="hint" style="margin:0 0 12px">
-      Lance a <b>relação completa</b> de bônus dos carros <b>já vendidos</b>. Cada linha vira uma conta a receber
-      com o pagador certo (banco ou fábrica) — <b>não altera o custo</b> do veículo e não é dívida do cliente.</p>
+    <p class="hint" style="margin:0 0 10px">
+      Digite o <b>chassi (ou parte dele)</b> para localizar o carro vendido — o sistema mostra o veículo
+      e o <b>cliente que comprou</b> para você conferir antes de lançar.
+      Cada linha vira uma conta a receber com o pagador certo (banco ou fábrica) — <b>não altera o custo</b>
+      do veículo e não é dívida do cliente.</p>
 
-    <div class="bar" style="margin-bottom:10px">
-      <button type="button" class="b ok sm" onclick="bvAdicionarLinha()">＋ Adicionar linha</button>
-      <button type="button" class="b sec sm" onclick="bvSomarTodasDVE()" title="Lançar o bônus de varejo das DVEs para todos os carros vendidos que têm bônus">🏬 Trazer das DVEs</button>
+    <div class="bar" style="margin-bottom:12px">
+      <button type="button" class="b ok" onclick="bvAdicionarLinha()">＋ Adicionar bônus</button>
+      <button type="button" class="b sec" onclick="bvSomarTodasDVE()"
+        title="Lançar o bônus de varejo das DVEs para todos os carros vendidos que têm bônus">🏬 Trazer das DVEs</button>
       <span class="hint" style="margin:0">${vendidos.length} veículo(s) vendido(s)</span>
     </div>
 
-    <div id="bv-tabela"></div>
+    <div id="bv-linhas"></div>
     <div id="bv-total" class="hint" style="margin-top:10px"></div>
   `, async ()=>{
-    if(!BV_LINHAS.length) return alert('Adicione ao menos uma linha de bônus.');
-    const invalidas = BV_LINHAS.filter(l=> !l.chassi || !(+l.valor>0.005));
-    if(invalidas.length) return alert(invalidas.length + ' linha(s) sem veículo ou sem valor. Corrija antes de gravar.');
+    bvLerFormulario();
+    if(!BV_LINHAS.length) return alert('Adicione ao menos um bônus.');
+    const semCarro = BV_LINHAS.filter(l=> !l.chassi);
+    if(semCarro.length)
+      return alert(semCarro.length + ' linha(s) sem veículo confirmado.\n\nDigite o chassi e clique no carro na lista para confirmar.');
+    const semValor = BV_LINHAS.filter(l=> !(+l.valor>0.005));
+    if(semValor.length) return alert(semValor.length + ' linha(s) sem valor.');
 
     let n = 0, total = 0;
     BV_LINHAS.forEach(l=>{
@@ -15988,109 +15998,212 @@ function formBonusVendidos(){
   setTimeout(()=>{ bvAdicionarLinha(); }, 60);
 }
 
-/* ---------- a tabela em edição ---------- */
+/* ---------- a venda do carro (cliente que comprou) ---------- */
+function bvVendaDoChassi(chassi){
+  if(!chassi) return null;
+  return (DB.vendas||[]).find(x=> x.chassi && (typeof chassiIgualSimples==='function'
+    ? chassiIgualSimples(x.chassi, chassi) : String(x.chassi)===String(chassi))) || null;
+}
+
+/* ---------- linhas ---------- */
 function bvAdicionarLinha(chassi, familia, valor, extras){
   BV_LINHAS.push(Object.assign({
-    uid: uid(), chassi: chassi||'', familia: familia||'financiamento',
+    uid: uid(), chassi: chassi||'', busca:'', familia: familia||'financiamento',
     valor: valor||0, pagador:'', competencia: hoje().slice(0,7),
     vencimento: somarDias(hoje(),30), qtdR:'', valorFinanciado:'', dveRef:'', documento:''
   }, extras||{}));
   bvPintar();
+  /* foca a busca da linha nova */
+  setTimeout(()=>{
+    const el = document.getElementById('bv-busca-'+BV_LINHAS[BV_LINHAS.length-1].uid);
+    if(el) el.focus();
+  }, 60);
 }
 
 function bvRemoverLinha(uid){
   BV_LINHAS = BV_LINHAS.filter(l=>l.uid!==uid);
+  if(!BV_LINHAS.length){ bvPintar(); return; }   /* ultima: esvazia a tela */
   bvPintar();
 }
 
+/* lê os campos digitados de uma linha (sem apagar o que já está nela) */
 function bvLerFormulario(){
-  document.querySelectorAll('#bv-tabela tr[data-uid]').forEach(tr=>{
-    const l = BV_LINHAS.find(x=>x.uid===tr.dataset.uid);
+  document.querySelectorAll('#bv-linhas [data-uid]').forEach(card=>{
+    const l = BV_LINHAS.find(x=>x.uid===card.dataset.uid);
     if(!l) return;
-    const g = n => { const el = tr.querySelector('[data-f="'+n+'"]'); return el ? el.value : ''; };
-    l.chassi = (g('chassi')||'').trim().toUpperCase();
-    l.familia = g('familia') || 'financiamento';
-    l.valor = (function(){ 
-      const bruto = String(g('valor')||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',', '.');
-      return +bruto || 0;
-    })();
-    l.pagador = (g('pagador')||'').trim();
-    l.competencia = g('competencia') || hoje().slice(0,7);
-    l.vencimento = g('vencimento') || '';
+    const g = n => { const el = card.querySelector('[data-f="'+n+'"]'); return el ? el.value : ''; };
+    const fam = g('familia'); if(fam) l.familia = fam;
+    const bruto = String(g('valor')||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',', '.');
+    l.valor = +bruto || 0;
+    const pag = g('pagador'); if(pag !== undefined) l.pagador = String(pag).trim();
+    const comp = g('competencia'); if(comp) l.competencia = comp;
+    const venc = g('vencimento'); if(venc) l.vencimento = venc;
     l.dveRef = (g('dve')||'').trim();
+    const busca = g('busca'); if(busca !== undefined) l.busca = String(busca).trim();
   });
   return BV_LINHAS;
 }
 
+/* ---------- busca do chassi ---------- */
+function bvBuscar(uid){
+  const l = BV_LINHAS.find(x=>x.uid===uid); if(!l) return;
+  const el = document.getElementById('bv-busca-'+uid);
+  l.busca = el ? el.value : '';
+  bvPintarSugestoes(uid);
+}
+
+function bvCandidatos(termo){
+  const t = String(termo||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!t) return [];
+  const vendidos = (DB.veiculos||[]).filter(v=>
+    typeof veicVendido==='function' && veicVendido(v));
+  return vendidos.filter(v=>{
+    const ch = String(v.chassi||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(!ch) return false;
+    if(ch.includes(t)) return true;                       /* parte do chassi */
+    const nome = String(veicRotulo(v)||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+    return t.length>=3 && nome.includes(t);               /* ou o modelo */
+  }).slice(0,8);
+}
+
+function bvPintarSugestoes(uid){
+  const l = BV_LINHAS.find(x=>x.uid===uid); if(!l) return;
+  const alvo = document.getElementById('bv-sug-'+uid);
+  if(!alvo) return;
+  const termo = (document.getElementById('bv-busca-'+uid)||{}).value || '';
+  const cands = bvCandidatos(termo);
+  if(!String(termo).trim()){ alvo.innerHTML=''; return; }
+  if(!cands.length){
+    alvo.innerHTML = '<div class="hint neg" style="margin:4px 0 0">Nenhum veículo VENDIDO com esse chassi.</div>';
+    return;
+  }
+  if(cands.length===1){ bvConfirmarChassi(uid, cands[0].chassi, true); return; }
+  alvo.innerHTML = `<div style="border:1px solid var(--line);border-radius:8px;margin-top:4px;overflow:hidden">
+    ${cands.map(v=>{
+      const venda = bvVendaDoChassi(v.chassi) || {};
+      return `<div onclick="bvConfirmarChassi('${uid}','${esc(v.chassi)}')"
+        style="padding:6px 9px;cursor:pointer;border-bottom:1px solid var(--line);font-size:12px"
+        onmouseover="this.style.background='var(--panel2)'" onmouseout="this.style.background=''">
+        <b>${esc(v.chassi)}</b> · ${esc(veicRotulo(v)||'—')}
+        <span class="hint" style="margin:0"> · ${esc(venda.cliente||'sem cliente')}</span>
+      </div>`;
+    }).join('')}</div>`;
+}
+
+function bvConfirmarChassi(uid, chassi, automatico){
+  const l = BV_LINHAS.find(x=>x.uid===uid); if(!l) return;
+  l.chassi = chassi; l.busca = chassi;
+  bvPintar();
+  if(automatico) toast('Veículo confirmado: ' + chassi);
+}
+
+/* ---------- desenhar as linhas ---------- */
 function bvPintar(){
-  const alvo = document.getElementById('bv-tabela'); if(!alvo) return;
-  const vendidos = (DB.veiculos||[]).filter(v=> typeof veicVendido==='function' && veicVendido(v))
-    .sort((a,b)=>String(a.chassi).localeCompare(String(b.chassi)));
+  const alvo = document.getElementById('bv-linhas'); if(!alvo) return;
 
   if(!BV_LINHAS.length){
-    alvo.innerHTML = '<div class="empty">Nenhuma linha. Clique em “＋ Adicionar linha”.</div>';
-    const t = document.getElementById('bv-total'); if(t) t.textContent='';
+    alvo.innerHTML = '<div class="empty">Nenhum bônus lançado. Clique em “＋ Adicionar bônus”.</div>';
+    bvPintarValorAuto();
     return;
   }
 
-  alvo.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
-      <th style="min-width:150px">Veículo vendido *</th><th style="min-width:150px">Tipo de bônus *</th>
-      <th class="num" style="min-width:110px">Valor (R$) *</th><th style="min-width:130px">Quem paga</th>
-      <th style="min-width:110px">Competência</th><th style="min-width:130px">Vencimento</th>
-      <th style="min-width:120px">DVE</th><th class="acts-th"></th>
-    </tr></thead><tbody>
-    ${BV_LINHAS.map(l=>`<tr data-uid="${l.uid}">
-      <td><select data-f="chassi" onchange="bvPintarValorAuto('${l.uid}')" style="min-width:145px">
-        <option value="">— escolha —</option>
-        ${vendidos.map(v=>`<option value="${esc(v.chassi)}" ${l.chassi===v.chassi?'selected':''}>${esc(v.chassi)} — ${esc(veicRotulo(v)||'')}</option>`).join('')}
-      </select></td>
-      <td><select data-f="familia" onchange="bvPintarValorAuto('${l.uid}')" style="min-width:145px">
-        ${Object.values(FAMILIAS_BONUS).map(f=>`<option value="${f.k}" ${l.familia===f.k?'selected':''}>${esc(f.l)}</option>`).join('')}
-      </select></td>
-      <td class="num"><input data-f="valor" value="${l.valor?String(l.valor).replace('.',','):''}" placeholder="0,00"
-        style="width:96px;text-align:right" oninput="bvPintarValorAuto('${l.uid}')"></td>
-      <td><input data-f="pagador" value="${esc(l.pagador||'')}" placeholder="Banco / Fábrica" style="width:120px"></td>
-      <td><input data-f="competencia" type="month" value="${esc(l.competencia||'')}" style="width:118px"></td>
-      <td><input data-f="vencimento" type="date" value="${esc(l.vencimento||'')}" style="width:125px"></td>
-      <td><input data-f="dve" value="${esc(l.dveRef||'')}" placeholder="ex.: 12/2026" style="width:105px"></td>
-      <td><div class="acts"><button type="button" class="b sm dang" onclick="bvRemoverLinha('${l.uid}')">✕</button></div></td>
-    </tr>`).join('')}
-    </tbody></table></div>
-    <div class="hint" style="margin:6px 0 0">Dica: escolha o tipo de bônus para o sistema sugerir o valor
-      (no financiamento, informe o valor financiado e os R).</div>`;
+  const varias = BV_LINHAS.length > 1;
+  alvo.innerHTML = BV_LINHAS.map((l,ix)=>{
+    const v = l.chassi ? (DB.veiculos||[]).find(x=>x.chassi===l.chassi) : null;
+    const venda = l.chassi ? bvVendaDoChassi(l.chassi) : null;
+    const confirmado = !!(v && l.chassi);
+    return `<div data-uid="${l.uid}"
+      style="border:1px solid ${confirmado?'#22c55e66':'var(--line2)'};border-radius:12px;
+             padding:12px 14px;margin-bottom:12px;background:var(--panel)">
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;
+                  gap:8px;flex-wrap:wrap">
+        <b style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">
+          ${varias?'Bônus '+(ix+1):'Bônus'}</b>
+        ${varias||BV_LINHAS.length>1
+          ? `<button type="button" class="b wide sm dang" onclick="bvRemoverLinha('${l.uid}')">✕ Remover</button>`
+          : `<button type="button" class="b wide sm dang" onclick="bvRemoverLinha('${l.uid}')">✕ Limpar</button>`}
+      </div>
+
+      <div class="fld" style="margin-bottom:8px">
+        <label>1 · Chassi do veículo vendido — digite parte dele *</label>
+        <input id="bv-busca-${l.uid}" data-f="busca" value="${esc(l.busca||l.chassi||'')}"
+          placeholder="ex.: 4482 ou o chassi inteiro"
+          oninput="bvBuscar('${l.uid}')" style="text-transform:uppercase;font-weight:700;font-size:14px;letter-spacing:.03em">
+        <div id="bv-sug-${l.uid}"></div>
+      </div>
+
+      <div id="bv-conf-${l.uid}" style="margin-bottom:12px">${bvComprovacaoHTML(v, venda, l)}</div>
+
+      <div class="bv3">
+        <div class="fld"><label>Tipo de bônus *</label>
+          <select data-f="familia" onchange="bvPintarValorAuto('${l.uid}')">
+            ${Object.values(FAMILIAS_BONUS).map(f=>`<option value="${f.k}" ${l.familia===f.k?'selected':''}>${esc(f.l)}</option>`).join('')}
+          </select></div>
+        <div class="fld"><label>Valor do bônus (R$) *</label>
+          <input data-f="valor" type="text" inputmode="decimal" data-mask="moeda"
+            value="${l.valor?String(l.valor).replace('.',','):''}" oninput="bvPintarValorAuto('${l.uid}')"></div>
+        <div class="fld"><label>Quem paga</label>
+          <input data-f="pagador" value="${esc(l.pagador||'')}" placeholder="Banco / Fábrica"></div>
+        <div class="fld"><label>Competência</label>
+          <input data-f="competencia" type="month" value="${esc(l.competencia||'')}"></div>
+        <div class="fld"><label>Vencimento</label>
+          <input data-f="vencimento" type="date" value="${esc(l.vencimento||'')}"></div>
+        <div class="fld"><label>DVE <span class="hint" style="display:inline;margin:0">(varejo)</span></label>
+          <input data-f="dve" value="${esc(l.dveRef||'')}" placeholder="ex.: 12/2026"></div>
+      </div>
+    </div>`;
+  }).join('');
+
   bvPintarValorAuto();
 }
 
-/* sugestão de valor/pagador conforme o tipo */
+/* cartão de comprovação: chassi, veículo e o cliente que comprou */
+function bvComprovacaoHTML(v, venda, l){
+  if(!v) return `<div style="border:1px dashed ${'var(--line2)'};border-radius:10px;padding:10px 12px;
+      color:var(--mut);font-size:12px;min-height:52px;display:flex;align-items:center">
+      Digite o chassi acima e escolha o carro: aqui aparece o <b>veículo</b> e o <b>cliente</b> que comprou.</div>`;
+  const cliente = (venda && venda.cliente) || 'cliente não informado na venda';
+  const dataV = venda && venda.data ? fmt(venda.data) : '';
+  const valorV = venda && +venda.valorVenda ? brl(venda.valorVenda) : '';
+  return `<div style="border:1px solid #22c55e66;background:rgba(34,197,94,.10);border-radius:10px;padding:10px 12px">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:baseline">
+      <span style="font-size:15px">✅</span>
+      <b style="font-size:14.5px">${esc(v.chassi||'')}</b>
+      <span style="opacity:.85">${esc(veicRotulo(v)||'')}${v.cor?' · '+esc(v.cor):''}</span>
+    </div>
+    <div style="margin-top:4px"><b>Cliente:</b> ${esc(cliente)}</div>
+    ${(dataV||valorV)?`<div class="hint" style="margin:2px 0 0">${
+      [dataV?'vendido em '+dataV:'', valorV?'valor '+valorV:''].filter(Boolean).join(' · ')}</div>`:''}
+  </div>`;
+}
+
+/* total e avisos */
 function bvPintarValorAuto(uid){
   const t = document.getElementById('bv-total');
-  const lidas = (function(){
-    const out=[];
-    document.querySelectorAll('#bv-tabela tr[data-uid]').forEach(tr=>{
-      const g = n => { const el=tr.querySelector('[data-f="'+n+'"]'); return el?el.value:''; };
-      const bruto = String(g('valor')||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',', '.');
-      out.push({uid:tr.dataset.uid, familia:g('familia'), valor:+bruto||0,
-        chassi:(g('chassi')||'').trim()});
-    });
-    return out;
-  })();
-  /* preenche "quem paga" quando estiver vazio */
-  document.querySelectorAll('#bv-tabela tr[data-uid]').forEach(tr=>{
-    const fam = (tr.querySelector('[data-f="familia"]')||{}).value;
-    const pag = tr.querySelector('[data-f="pagador"]');
+  /* lê o que está na tela sem perder o que já foi digitado */
+  document.querySelectorAll('#bv-linhas [data-uid]').forEach(card=>{
+    const l = BV_LINHAS.find(x=>x.uid===card.dataset.uid);
+    if(!l) return;
+    const g = n => { const el = card.querySelector('[data-f="'+n+'"]'); return el ? el.value : ''; };
+    const bruto = String(g('valor')||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',', '.');
+    l.valor = +bruto || 0;
+    const fam = g('familia'); if(fam) l.familia = fam;
+    /* dica de quem paga */
+    const pag = card.querySelector('[data-f="pagador"]');
     if(pag && !pag.value.trim()){
-      pag.placeholder = fam==='financiamento' ? 'Banco / financeira'
-        : fam==='varejo' ? 'Fábrica' : 'Seguradora / consórcio';
+      pag.placeholder = l.familia==='financiamento' ? 'Banco / financeira'
+        : l.familia==='varejo' ? 'Fábrica' : 'Seguradora / consórcio';
     }
   });
-  if(t){
-    const soma = lidas.reduce((s,x)=>s+x.valor,0);
-    const semChassi = lidas.filter(x=>!x.chassi).length;
-    const semValor = lidas.filter(x=>!(x.valor>0.005)).length;
-    t.innerHTML = `<b>${lidas.length}</b> linha(s) · total <b>${brl(soma)}</b>` +
-      (semChassi?` · <span class="neg">${semChassi} sem veículo</span>`:'') +
-      (semValor?` · <span class="neg">${semValor} sem valor</span>`:'');
-  }
+  if(!t) return;
+  const soma = BV_LINHAS.reduce((s,l)=>s+(+l.valor||0),0);
+  const semCarro = BV_LINHAS.filter(l=>!l.chassi).length;
+  const semValor = BV_LINHAS.filter(l=>!(+l.valor>0.005)).length;
+  t.innerHTML = `<b>${BV_LINHAS.length}</b> bônus · total <b>${brl(soma)}</b>` +
+    (semCarro?` · <span class="neg">${semCarro} sem veículo confirmado</span>`:'') +
+    (semValor?` · <span class="neg">${semValor} sem valor</span>`:'') +
+    (!semCarro && !semValor ? ' · <span class="pos">pronto para salvar</span>' : '');
 }
 
 /* traz, de uma vez, o bônus de varejo das DVEs para todos os carros vendidos */
@@ -16105,7 +16218,8 @@ function bvSomarTodasDVE(){
     if(BV_LINHAS.some(l=>l.chassi===v.chassi && l.familia==='varejo')) return;  /* já tem */
     const primeiro = bv.itens[0] || {};
     bvAdicionarLinha(v.chassi, 'varejo', bv.total, {
-      pagador:'Fábrica', dveRef: primeiro.dveCodigo || '', competencia: primeiro.competencia || hoje().slice(0,7)
+      pagador:'Fábrica', dveRef: primeiro.dveCodigo || '',
+      competencia: primeiro.competencia || hoje().slice(0,7)
     });
     n++;
   });
