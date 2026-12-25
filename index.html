@@ -397,8 +397,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.3.8</div>
-  <script>const VERSAO_SISTEMA = '0.3.8';</script>
+  <div class="logo-sub">Contas a Receber · v0.3.9</div>
+  <script>const VERSAO_SISTEMA = '0.3.9';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -459,7 +459,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.3.8</span>
+      <span class="verchip" title="versão em uso">v0.3.9</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -2870,8 +2870,14 @@ async function iniciarAppNuvem(){
   document.getElementById('app').classList.add('on');
   document.getElementById('topo-user').innerHTML =
     `<b>${esc(PERFIL.nome)}</b> ` +
-    `<span class="tag t-parcial" title="Empresa em que você está trabalhando">${esc((empresaAtiva()||{}).l||'')}</span> ` +
     `${PERFIL.master?'<span class="tag t-div">master</span>':''}`;
+  /* A EMPRESA TEM DE ESTAR SEMPRE À VISTA (Dr. Frank, 25/12/2026).
+     Antes ela era uma etiqueta pequena perdida ao lado do nome, e num
+     formulário aberto não havia como saber se aquele cadastro ia para a
+     Icavel ou para a Assisvel. Agora o seletor de empresa fica no topo,
+     visível, mostrando a empresa em uso — e o master troca por ali. */
+  if(typeof desenharSeletorEmpresa==='function') desenharSeletorEmpresa();
+  pintarEmpresaNoTopo();
   await baixarTudo();
   /* os cadastros-semente (tipos, pagadores) criados pelo normalize() NÃO
      existem na nuvem ainda: envia antes de tirar o snapshot, senão o
@@ -2895,6 +2901,54 @@ async function iniciarAppNuvem(){
   const lbl = document.getElementById('ano-lbl');
   if(lbl) lbl.style.display = 'block';
   if(typeof pintarSeletorAno === 'function') pintarSeletorAno();
+}
+
+/* ============================================================
+   EMPRESA À VISTA NO TOPO
+   O nome da empresa em que se está trabalhando aparece sempre, com a
+   cor da empresa. Para o master é um seletor; para os demais é texto
+   fixo (ele não troca de empresa). Sem isso, a única forma de saber
+   era lembrar em qual empresa se entrou.
+   ============================================================ */
+const COR_EMPRESA = {assisvel:'#f59e0b', icavel_matriz:'#3b82f6', icavel_filial:'#22c55e'};
+function pintarEmpresaNoTopo(){
+  try{
+    const e = (typeof empresaAtiva==='function') ? (empresaAtiva()||{}) : {};
+    const cor = COR_EMPRESA[e.k] || '#3b82f6';
+    const wrap = document.getElementById('empwrap');
+    const sel  = document.getElementById('sel-empresa');
+    const eu = (typeof PERFIL!=='undefined' && PERFIL) ? PERFIL : null;
+    const master = !!(eu && eu.master);
+    if(wrap){
+      wrap.style.display = 'flex';
+      wrap.title = 'Empresa em que você está trabalhando: ' + (e.l||'—');
+      wrap.style.border = '1px solid ' + cor;
+      wrap.style.borderRadius = '8px';
+      wrap.style.padding = '1px 4px';
+      wrap.style.background = cor + '22';
+    }
+    if(sel){
+      if(master){
+        sel.style.display = '';
+        const atual = e.k || '';
+        sel.innerHTML = EMPRESAS.map(x=>
+          `<option value="${x.k}" ${x.k===atual?'selected':''}>${esc(x.l)}</option>`).join('');
+        sel.style.color = cor; sel.style.fontWeight = '700';
+      } else {
+        /* quem não é master não escolhe: vê a empresa em que trabalha */
+        sel.style.display = 'none';
+        let fixo = document.getElementById('emp-fixa');
+        if(!fixo){
+          fixo = document.createElement('span');
+          fixo.id = 'emp-fixa';
+          wrap.appendChild(fixo);
+        }
+        fixo.textContent = e.l || '—';
+        fixo.style.color = cor; fixo.style.fontWeight = '700';
+        fixo.style.fontSize = '12.5px'; fixo.style.padding = '0 4px';
+      }
+    }
+  }catch(err){}
 }
 
 /* ---------------- SESSÃO COM PRAZO ----------------
@@ -6422,9 +6476,29 @@ document.querySelectorAll('.ctabs button').forEach(b=>{
 const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
 const setv = (id,v) => { const e = document.getElementById(id); if(e) e.value = v==null?'':v; };
 function fechar(){ document.getElementById('mbox').classList.remove('on'); document.getElementById('mbox-body').innerHTML=''; }
+/* ============================================================
+   A EMPRESA APARECE NO CABEÇALHO DE TODO FORMULÁRIO
+   ------------------------------------------------------------
+   Dr. Frank, 25/12/2026: "ao dar entrada em um carro novo da Assisvel"
+   não havia como saber, no formulário aberto, a qual empresa aquele
+   cadastro pertencia. Agora todo formulário mostra a empresa em uso,
+   na cor dela. Também é o que deixa claro quando a empresa está errada.
+   ============================================================ */
+function etiquetaEmpresaForm(){
+  try{
+    if(typeof empresaAtiva!=='function') return '';
+    const e = empresaAtiva() || {};
+    if(!e.l) return '';
+    const cores = {assisvel:'#f59e0b', icavel_matriz:'#3b82f6', icavel_filial:'#22c55e'};
+    const c = cores[e.k] || '#64748b';
+    return `<span style="display:inline-block;margin-left:8px;padding:1px 9px;border-radius:999px;
+      background:${c}22;border:1px solid ${c};color:${c};font-size:10.5px;font-weight:800;
+      letter-spacing:.06em;text-transform:uppercase;vertical-align:middle">🏢 ${esc(e.l)}</span>`;
+  }catch(err){ return ''; }
+}
 function modal(tituloTxt, corpo, onSave, wide){
   document.getElementById('mbox-in').className = 'modal' + (wide?' wide':'');
-  document.getElementById('mbox-body').innerHTML = `<h2>${tituloTxt}</h2>${corpo}
+  document.getElementById('mbox-body').innerHTML = `<h2>${tituloTxt}${etiquetaEmpresaForm()}</h2>${corpo}
     <div class="mfoot">${onSave?`<button class="b sec" onclick="fechar()">Cancelar</button><button class="b" id="m-ok">Salvar</button>`:`<button class="b sec" onclick="fechar()">Fechar</button>`}</div>`;
   document.getElementById('mbox').classList.add('on');
   if(onSave) document.getElementById('m-ok').onclick = onSave;
