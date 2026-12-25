@@ -397,8 +397,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.4.1</div>
-  <script>const VERSAO_SISTEMA = '0.4.1';</script>
+  <div class="logo-sub">Contas a Receber · v0.4.2</div>
+  <script>const VERSAO_SISTEMA = '0.4.2';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -459,7 +459,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.4.1</span>
+      <span class="verchip" title="versão em uso">v0.4.2</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -8255,75 +8255,38 @@ function modelosCadastrados(){
   return Object.values(vistos).sort((a,b)=>String(a).localeCompare(String(b)));
 }
 /* ============================================================
-   CAMPO MODELO — SELETOR COM A LISTA DA EMPRESA
+   CAMPO MODELO E COR — DIGITA E A LISTA APARECE
+   (Dr. Frank, 25/12/2026: "basta digitar o nome e a lista aparece,
+   mas somente com os possíveis veículos da empresa que estamos
+   digitando")
    ------------------------------------------------------------
-   Antes era um campo de texto com lista (datalist). O navegador
-   completava por fora e misturava o que já tinha sido digitado em outra
-   empresa. Um SELECT mostra só as opções que o sistema entrega — as da
-   empresa em uso — e deixa "outro modelo" para digitar quando o carro
-   ainda não existe na base.
+   É um campo de texto normal com lista embaixo (datalist). A lista é
+   montada SÓ com o que está cadastrado na empresa em uso — nunca com
+   um exemplo fixo e nunca com o histórico do navegador: os campos vão
+   com autocomplete="off", que é o que impedia a memória do navegador
+   de trazer nome de outra empresa para dentro da lista.
    ============================================================ */
 function campoModeloHTML(valorAtual){
   const ms = modelosCadastrados();
-  const atual = String(valorAtual||'').trim();
-  const naLista = ms.some(m=>m.toUpperCase()===atual.toUpperCase());
-  const outro = atual && !naLista;
   return `
-    <select id="v-modelo-sel" onchange="escolherModelo()">
-      <option value="">— escolha um modelo desta empresa —</option>
-      ${ms.map(m=>`<option value="${esc(m)}" ${m.toUpperCase()===atual.toUpperCase()?'selected':''}>${esc(m)}</option>`).join('')}
-      <option value="__outro__" ${outro?'selected':''}>➕ Outro modelo (digitar)</option>
-    </select>
-    <input id="v-modelo" value="${outro?esc(atual):''}" placeholder="digite o modelo novo"
-      style="text-transform:uppercase;margin-top:6px;display:${outro?'block':'none'}" autocomplete="off">
-    <div class="hint" style="margin:2px 0 0">
-      ${ms.length ? ms.length+' modelo(s) cadastrado(s) nesta empresa — a lista é só desta empresa.'
-                  : 'Nenhum modelo cadastrado ainda nesta empresa — digite o primeiro.'}
-    </div>`;
+    <input id="v-modelo" value="${esc(valorAtual||'')}" list="dl-v-modelo"
+      placeholder="digite o nome do veículo" autocomplete="off"
+      style="text-transform:uppercase">
+    <datalist id="dl-v-modelo">${ms.map(m=>`<option value="${esc(m)}">`).join('')}</datalist>
+    <div class="hint" style="margin:2px 0 0">${ms.length
+      ? ms.length+' modelo(s) desta empresa — digite e a lista aparece'
+      : 'Nenhum modelo cadastrado ainda nesta empresa — digite o primeiro'}</div>`;
 }
-function escolherModelo(){
-  const sel = document.getElementById('v-modelo-sel');
-  const inp = document.getElementById('v-modelo');
-  if(!sel || !inp) return;
-  if(sel.value === '__outro__'){ inp.style.display = 'block'; inp.focus(); return; }
-  inp.style.display = 'none';
-  inp.value = sel.value;
-}
-function lerModeloDoForm(){
-  const sel = document.getElementById('v-modelo-sel');
-  const inp = document.getElementById('v-modelo');
-  if(sel && sel.value && sel.value !== '__outro__') return sel.value;
-  return (inp ? val('v-modelo') : '') || '';
-}
-/* mesma ideia para a cor */
+function lerModeloDoForm(){ return (val('v-modelo')||''); }
+
 function campoCorHTML(valorAtual){
   const cs = coresCadastradas();
-  const atual = String(valorAtual||'').trim();
-  const naLista = cs.some(c=>c.toUpperCase()===atual.toUpperCase());
-  const outro = atual && !naLista;
   return `
-    <select id="v-cor-sel" onchange="escolherCor()">
-      <option value="">— escolha a cor —</option>
-      ${cs.map(c=>`<option value="${esc(c)}" ${c.toUpperCase()===atual.toUpperCase()?'selected':''}>${esc(c)}</option>`).join('')}
-      <option value="__outro__" ${outro?'selected':''}>➕ Outra cor (digitar)</option>
-    </select>
-    <input id="v-cor" value="${outro?esc(atual):''}" placeholder="digite a cor"
-      style="margin-top:6px;display:${outro?'block':'none'}" autocomplete="off">`;
+    <input id="v-cor" value="${esc(valorAtual||'')}" list="dl-v-cor"
+      placeholder="digite a cor" autocomplete="off" style="text-transform:uppercase">
+    <datalist id="dl-v-cor">${cs.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`;
 }
-function escolherCor(){
-  const sel = document.getElementById('v-cor-sel');
-  const inp = document.getElementById('v-cor');
-  if(!sel || !inp) return;
-  if(sel.value === '__outro__'){ inp.style.display='block'; inp.focus(); return; }
-  inp.style.display = 'none';
-  inp.value = sel.value;
-}
-function lerCorDoForm(){
-  const sel = document.getElementById('v-cor-sel');
-  const inp = document.getElementById('v-cor');
-  if(sel && sel.value && sel.value !== '__outro__') return sel.value;
-  return (inp ? val('v-cor') : '') || '';
-}
+function lerCorDoForm(){ return (val('v-cor')||''); }
 /* as cores também: o que já existe nesta empresa */
 function coresCadastradas(){
   const vistos = {};
