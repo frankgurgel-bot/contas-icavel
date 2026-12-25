@@ -393,7 +393,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.2.3</div>
+  <div class="logo-sub">Contas a Receber · v0.3.1</div>
+  <script>const VERSAO_SISTEMA = '0.3.1';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -451,7 +452,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.2.3</span>
+      <span class="verchip" title="versão em uso">v0.3.1</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -2114,14 +2115,19 @@ function telaLoginNuvem(motivo){
   const emp = empresaPorK((sess && sess.empresa) || (empresaAtiva()||{}).k) || empresaPadrao();
   document.getElementById('login-card').innerHTML = `
     <div class="logo" style="padding:0 0 4px">ICAVEL<span>.</span></div>
-    <div class="logo-sub" style="padding:0 0 14px">Contas a Receber · Acesso</div>
+    <div class="logo-sub" style="padding:0 0 14px">Contas a Receber · Acesso
+      <span style="color:#3b82f6;font-weight:700">· v${(typeof VERSAO_SISTEMA!=='undefined'?VERSAO_SISTEMA:'0.3.1')}</span></div>
 
-    <div class="fld" style="margin-bottom:12px">
-      <label>Empresa em que vai trabalhar *</label>
-      <select id="lg-empresa" onchange="trocarEmpresaLogin()" style="font-weight:600">${opcoesEmpresaHTML()}</select>
-      <div class="hint" id="lg-empresa-info" style="margin:4px 0 0">${esc(emp.d||'')}</div>
-      <div class="hint" style="margin:2px 0 0">Cada usuário entra só na empresa onde trabalha. O master entra em qualquer uma —
-        e pode trocar depois pelo seletor no topo.</div>
+    <div style="border:1.5px solid #3b82f6;border-radius:12px;padding:12px 14px;margin-bottom:14px;
+                background:rgba(59,130,246,.10)">
+      <div style="display:flex;align-items:center;gap:7px;margin-bottom:7px">
+        <span style="font-size:15px">🏢</span>
+        <b style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#93c5fd">
+          Empresa em que vai trabalhar</b>
+      </div>
+      <select id="lg-empresa" onchange="trocarEmpresaLogin()"
+        style="width:100%;font-weight:700;font-size:14.5px;padding:9px 10px">${opcoesEmpresaHTML()}</select>
+      <div class="hint" id="lg-empresa-info" style="margin:5px 0 0;font-size:11.5px">${esc(emp.d||'')}</div>
     </div>
 
     <div class="fld" style="margin-bottom:10px"><label>E-mail</label>
