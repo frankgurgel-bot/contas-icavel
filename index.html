@@ -397,8 +397,8 @@
 <div id="app">
 <nav>
   <div class="logo"><span class="mark">IC</span>ICAVEL<span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.4.0</div>
-  <script>const VERSAO_SISTEMA = '0.4.0';</script>
+  <div class="logo-sub">Contas a Receber · v0.4.1</div>
+  <script>const VERSAO_SISTEMA = '0.4.1';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -459,7 +459,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.4.0</span>
+      <span class="verchip" title="versão em uso">v0.4.1</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -6504,6 +6504,22 @@ function modal(tituloTxt, corpo, onSave, wide){
   if(onSave) document.getElementById('m-ok').onclick = onSave;
   /* aplica as máscaras nos campos que acabaram de aparecer */
   try{ if(typeof aplicarMascaras==='function') aplicarMascaras(document.getElementById('mbox-body')); }catch(e){}
+  /* ============================================================
+     AUTOPREENCHIMENTO DO NAVEGADOR DESLIGADO (Dr. Frank, 25/12/2026)
+     ------------------------------------------------------------
+     O navegador guarda o que já foi digitado e OFERECE esses valores de
+     volta em qualquer tela — inclusive em outra empresa. Era daí que
+     vinham, na Assisvel, sugestões de modelo com a grafia da Icavel
+     ("Strada Ultra", "ONIX ACTIVE") que o sistema nem grava assim (ele
+     grava em MAIÚSCULAS). Nada disso é dado do sistema: é memória do
+     navegador. Com autocomplete="off" a lista que aparece é só a nossa.
+     ============================================================ */
+  try{
+    document.querySelectorAll('#mbox-body input, #mbox-body textarea, #mbox-body select').forEach(el=>{
+      if(!el.getAttribute('autocomplete')) el.setAttribute('autocomplete','off');
+      if(el.tagName === 'INPUT' && !el.getAttribute('autocorrect')) el.setAttribute('autocorrect','off');
+    });
+  }catch(e){}
 }
 document.getElementById('mbox').addEventListener('click', e => { if(e.target.id === 'mbox') fechar(); });
 document.addEventListener('keydown', e => { if(e.key === 'Escape') fechar(); });
@@ -8238,6 +8254,76 @@ function modelosCadastrados(){
   });
   return Object.values(vistos).sort((a,b)=>String(a).localeCompare(String(b)));
 }
+/* ============================================================
+   CAMPO MODELO — SELETOR COM A LISTA DA EMPRESA
+   ------------------------------------------------------------
+   Antes era um campo de texto com lista (datalist). O navegador
+   completava por fora e misturava o que já tinha sido digitado em outra
+   empresa. Um SELECT mostra só as opções que o sistema entrega — as da
+   empresa em uso — e deixa "outro modelo" para digitar quando o carro
+   ainda não existe na base.
+   ============================================================ */
+function campoModeloHTML(valorAtual){
+  const ms = modelosCadastrados();
+  const atual = String(valorAtual||'').trim();
+  const naLista = ms.some(m=>m.toUpperCase()===atual.toUpperCase());
+  const outro = atual && !naLista;
+  return `
+    <select id="v-modelo-sel" onchange="escolherModelo()">
+      <option value="">— escolha um modelo desta empresa —</option>
+      ${ms.map(m=>`<option value="${esc(m)}" ${m.toUpperCase()===atual.toUpperCase()?'selected':''}>${esc(m)}</option>`).join('')}
+      <option value="__outro__" ${outro?'selected':''}>➕ Outro modelo (digitar)</option>
+    </select>
+    <input id="v-modelo" value="${outro?esc(atual):''}" placeholder="digite o modelo novo"
+      style="text-transform:uppercase;margin-top:6px;display:${outro?'block':'none'}" autocomplete="off">
+    <div class="hint" style="margin:2px 0 0">
+      ${ms.length ? ms.length+' modelo(s) cadastrado(s) nesta empresa — a lista é só desta empresa.'
+                  : 'Nenhum modelo cadastrado ainda nesta empresa — digite o primeiro.'}
+    </div>`;
+}
+function escolherModelo(){
+  const sel = document.getElementById('v-modelo-sel');
+  const inp = document.getElementById('v-modelo');
+  if(!sel || !inp) return;
+  if(sel.value === '__outro__'){ inp.style.display = 'block'; inp.focus(); return; }
+  inp.style.display = 'none';
+  inp.value = sel.value;
+}
+function lerModeloDoForm(){
+  const sel = document.getElementById('v-modelo-sel');
+  const inp = document.getElementById('v-modelo');
+  if(sel && sel.value && sel.value !== '__outro__') return sel.value;
+  return (inp ? val('v-modelo') : '') || '';
+}
+/* mesma ideia para a cor */
+function campoCorHTML(valorAtual){
+  const cs = coresCadastradas();
+  const atual = String(valorAtual||'').trim();
+  const naLista = cs.some(c=>c.toUpperCase()===atual.toUpperCase());
+  const outro = atual && !naLista;
+  return `
+    <select id="v-cor-sel" onchange="escolherCor()">
+      <option value="">— escolha a cor —</option>
+      ${cs.map(c=>`<option value="${esc(c)}" ${c.toUpperCase()===atual.toUpperCase()?'selected':''}>${esc(c)}</option>`).join('')}
+      <option value="__outro__" ${outro?'selected':''}>➕ Outra cor (digitar)</option>
+    </select>
+    <input id="v-cor" value="${outro?esc(atual):''}" placeholder="digite a cor"
+      style="margin-top:6px;display:${outro?'block':'none'}" autocomplete="off">`;
+}
+function escolherCor(){
+  const sel = document.getElementById('v-cor-sel');
+  const inp = document.getElementById('v-cor');
+  if(!sel || !inp) return;
+  if(sel.value === '__outro__'){ inp.style.display='block'; inp.focus(); return; }
+  inp.style.display = 'none';
+  inp.value = sel.value;
+}
+function lerCorDoForm(){
+  const sel = document.getElementById('v-cor-sel');
+  const inp = document.getElementById('v-cor');
+  if(sel && sel.value && sel.value !== '__outro__') return sel.value;
+  return (inp ? val('v-cor') : '') || '';
+}
 /* as cores também: o que já existe nesta empresa */
 function coresCadastradas(){
   const vistos = {};
@@ -8264,13 +8350,9 @@ function formVeiculo(chassi){
       ${Object.entries(NAT).map(([k,x])=>`<option value="${k}" ${natDe(v)===k?'selected':''}>${x.l} — ${x.d}</option>`).join('')}
     </select></div>
     <div class="fld"><label>Modelo</label>
-      <input id="v-modelo" value="${esc(v.modelo||'')}" list="dl-v-modelo"
-        placeholder="${esc(exemploModelo())}" style="text-transform:uppercase">
-      <datalist id="dl-v-modelo">${modelosCadastrados().map(m=>`<option value="${esc(m)}">`).join('')}</datalist>
-      ${modelosCadastrados().length ? `<div class="hint" style="margin:2px 0 0">${modelosCadastrados().length} modelo(s) já cadastrado(s) nesta empresa — clique para escolher.</div>` : ''}</div>
+      ${campoModeloHTML(v.modelo)}</div>
     <div class="fld"><label>Cor</label>
-      <input id="v-cor" value="${esc(v.cor||'')}" list="dl-v-cor" style="text-transform:uppercase">
-      <datalist id="dl-v-cor">${coresCadastradas().map(m=>`<option value="${esc(m)}">`).join('')}</datalist></div>
+      ${campoCorHTML(v.cor)}</div>
     <div class="fld"><label>Ano/modelo</label><input id="v-ano" value="${esc(v.anoModelo||'')}" placeholder="2026/2027"></div>
     <div class="fld"><label>Nota fiscal</label><input id="v-nf" value="${esc(v.nf||'')}"></div>
     <div class="fld"><label>Faturamento fábrica</label><input id="v-fat" type="date" value="${v.dataFaturamento||''}"></div>
@@ -8293,8 +8375,9 @@ function formVeiculo(chassi){
     if(dup) return alert('Já existe um veículo com este chassi.');
     const cond = val('v-cond');
     const dados = {
-      chassi: ch, natureza: val('v-nat'), modelo: val('v-modelo').trim().toUpperCase(),
-      cor: val('v-cor').trim().toUpperCase(), anoModelo: val('v-ano').trim(),
+      chassi: ch, natureza: val('v-nat'),
+      modelo: String(lerModeloDoForm()).trim().toUpperCase(),
+      cor: String(lerCorDoForm()).trim().toUpperCase(), anoModelo: val('v-ano').trim(),
       nf: val('v-nf').trim(), dataFaturamento: val('v-fat'),
       peNF: valorMoeda('v-pen')||0, descontoNF: valorMoeda('v-desc')||0, bonusFabrica: valorMoeda('v-bonus')||0,
       condicao: cond,
