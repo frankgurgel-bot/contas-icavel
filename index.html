@@ -407,6 +407,8 @@
     <div class="nav-lbl">Veículos</div>
     <button data-v="estoque">🏷 Estoque</button>
     <button data-v="recebimento">🔍 Recebimento de veículos</button>
+    <button data-v="dvecad">🧾 Cadastro de DVE</button>
+    <button data-v="bonusvend">🎁 Bônus de veículos vendidos</button>
     <button data-v="pedidos">📝 Pedidos de venda direta</button>
     <button data-v="fases">🔄 Fases da venda direta</button>
     <button data-v="vendas">🚗 Carros vendidos</button>
@@ -488,6 +490,37 @@
       <div class="card"><h3>Situação dos carros vendidos</h3><div id="dash-situacao"></div></div>
       <div class="card"><h3>Maiores saldos por cliente</h3><div id="lista-devedores"></div></div>
     </div>
+  </section>
+
+  <section class="view" id="v-bonusvend">
+    <h1>Bônus de veículos vendidos</h1>
+    <p class="sub">A relação de bônus a receber dos carros <b>já vendidos</b>: retorno de financiamento (o banco paga),
+      bônus de varejo da DVE (a fábrica paga) e outros. Cada linha vira uma conta a receber — <b>nunca é dívida do cliente</b>
+      e não altera o custo do veículo.</p>
+    <div class="bar">
+      <button class="b ok" onclick="formBonusVendidos()">＋ Cadastrar relação de bônus</button>
+      <span class="hint" style="margin:0">Master e Gerente de Vendas</span>
+    </div>
+    <div id="bkv-kpis" class="kpis" style="margin-bottom:12px"></div>
+    <div id="tbl-bonusvend"></div>
+  </section>
+
+  <section class="view" id="v-dvecad">
+    <h1>Cadastro de DVE</h1>
+    <p class="sub">Bônus de fábrica por DVE, com o controle certo para cada tipo:
+      <b>🏬 varejo</b> (só recebemos depois de vender o carro — informação no estoque, conta a receber na conciliação)
+      e <b>🏭 atacado</b> (vem abatido na NF do veículo, digitado na entrada do carro).</p>
+    <div id="dve-kpis" class="kpis" style="margin-bottom:12px"></div>
+    <div class="bar">
+      <input id="f-busca-dve" placeholder="Buscar código ou observação…" oninput="renderDVECadastro()" style="flex:1;min-width:180px">
+      <select id="f-tipo-dve" onchange="renderDVECadastro()">
+        <option value="">Todos os tipos</option>
+        <option value="varejo">🏬 Varejo</option>
+        <option value="atacado">🏭 Atacado</option>
+      </select>
+      <button class="b ok" data-perm="estoque:edit" onclick="formDVE()">＋ Cadastrar DVE</button>
+    </div>
+    <div id="tbl-dve"></div>
   </section>
 
   <section class="view" id="v-recebimento">
@@ -659,6 +692,7 @@
       <button class="b sec" onclick="window.print()">🖨 PDF</button>
     </div>
     <div id="tbl-bonus"></div>
+    <div id="bn-varejo-dve" style="margin-top:18px"></div>
   </section>
 
   <section class="view" id="v-pagar">
@@ -1093,6 +1127,7 @@ const PERMS = [
   {k:'dash',       l:'Dashboard',              d:'Indicadores da carteira, aging e situação dos carros'},
   {k:'estoque',    l:'Estoque de veículos',   d:'Veículos faturados, natureza, fotos, custo e condição'},
   {k:'recebimento',l:'Recebimento de veículos', d:'Vistoria do carro novo na chegada: registrar avaria com fotos, mandar para a oficina e liberar para venda'},
+  {k:'bonus_vendido',l:'Bônus de veículo já vendido', d:'Cadastrar a RELAÇÃO de bônus a receber dos veículos já vendidos (financiamento, varejo e outros). Master e Gerente de Vendas.'},
   {k:'vendas',     l:'Carros vendidos',         d:'Cadastro de vendas, dossiê e situação de cada carro'},
   {k:'fases',      l:'Fases da venda direta',   d:'Acompanhar em que fase está cada pedido de VD (do estoque e direto)'},
   {k:'vd_pedido',  l:'Criar pedido de venda direta', d:'Só o VENDEDOR e o GERENTE DE VENDAS criam pedido de venda direta (os dois tipos: direto de fábrica e refaturamento do estoque)'},
@@ -1126,6 +1161,7 @@ const FUNCOES = [
   {k:'gerente_vendas', l:'Gerente de vendas',
    d:'Tem acesso a TUDO relativo ao estoque: consulta, cadastro, custo, condição, fotos, bônus, reservas de qualquer vendedor e as 4 fases da venda direta. Cria e cancela os dois tipos de pedido de venda direta. A ÚNICA coisa que não faz é conciliar contas a pagar e a receber (isso é do financeiro e do master).',
    perm:{estoque:{ver:true,edit:true,del:true}, recebimento:{ver:true,edit:true},
+         bonus_vendido:{ver:true,edit:true},
          vendas:{ver:true,edit:true,del:true},
          vd_pedido:{ver:true,edit:true,del:true}, fases:{ver:true,edit:true},
          nfconcessao:{ver:true,edit:true},
@@ -1420,7 +1456,7 @@ function supaProj(){ return (CONEXAO_ATIVA && CONEXAO_ATIVA.proj) || BANCOS.icav
 const SUPA_URL_PADRAO = BANCOS.icavel.url;
 Object.defineProperty(window, 'SUPA_URL', {configurable:true, get:()=>supaUrl()});
 Object.defineProperty(window, 'SUPA_KEY', {configurable:true, get:()=>supaKey()});
-const COLS = ['vendas','titulos','recebimentos','veiculos','tipos','pagadores','clientes','vendedores','usuarios','log','pagamentosFabrica','concLog','pedidos','recebimentosPedido','despesasDiversas','pagamentosDiversos','receitasDiversas','recebimentosDiversos','tiposPagar','fornecedores','dveArquivos'];
+const COLS = ['vendas','titulos','recebimentos','veiculos','tipos','pagadores','clientes','vendedores','usuarios','log','pagamentosFabrica','concLog','pedidos','recebimentosPedido','despesasDiversas','pagamentosDiversos','receitasDiversas','recebimentosDiversos','tiposPagar','fornecedores','dveArquivos','dves'];
 
 const CLOUD = {
   sessao: null,        // {access_token, refresh_token, expires_at}
@@ -1609,7 +1645,7 @@ async function lerTudo(base){
    A lista é a mesma que baixarTudo() trata como "vêm sempre inteiros".
    ============================================================ */
 const TABELAS_SEM_DATA = ['tipos','tiposPagar','pagadores','clientes','vendedores',
-                          'fornecedores','usuarios','juros','dveArquivos'];
+                          'fornecedores','usuarios','juros','dveArquivos','dves'];
 
 /* lê por ano: com filtro no servidor para o que tem data, e INTEIRO para
    o que não tem (sem isso os cadastros ficavam de fora) */
@@ -1835,10 +1871,10 @@ async function baixarTudo(ano){
   DB = {vendas:[], titulos:[], recebimentos:[], veiculos:[], tipos:[], pagadores:[], clientes:[],
         vendedores:[], usuarios:[], log:[], pagamentosFabrica:[], concLog:[], pedidos:[], recebimentosPedido:[],
         despesasDiversas:[], pagamentosDiversos:[], receitasDiversas:[], recebimentosDiversos:[],
-        tiposPagar:[], fornecedores:[], dveArquivos:[], juros:{}};
+        tiposPagar:[], fornecedores:[], dveArquivos:[], dves:[], juros:{}};
 
   /* os CADASTROS vêm sempre inteiros (não têm data de período) */
-  const cadastros = ['tipos','tiposPagar','pagadores','clientes','vendedores','fornecedores','usuarios','juros','dveArquivos'];
+  const cadastros = ['tipos','tiposPagar','pagadores','clientes','vendedores','fornecedores','usuarios','juros','dveArquivos','dves'];
   /* a leitura por período é feita em blocos (com data, cadastros e datas
      impossíveis): o mesmo registro pode vir em dois. Aqui ele entra uma vez. */
   const vistos = {};
@@ -2154,7 +2190,9 @@ function aplicarPermissoes(){
      Alguns itens têm nome de tela diferente do módulo (ex.: 'pagar' usa
      'pagamentos', 'pedidos' e 'diversos' também usam 'pagamentos'/'vendas'). */
   const MOD_DO_MENU = {
-    dash:'dash', estoque:'estoque', recebimento:'recebimento', pedidos:'vendas', fases:'fases', vendas:'vendas',
+    dash:'dash', estoque:'estoque', recebimento:'recebimento',
+    bonusvend:'bonus_vendido', dvecad:'estoque',
+    pedidos:'vendas', fases:'fases', vendas:'vendas',
     titulos:'titulos', pagar:'pagamentos', cpr:'cpr',
     conciliacao:'conciliacao', relatorios:'relatorios', cadastros:'cadastros',
     dados:'dados'
@@ -5389,6 +5427,20 @@ function aplicarConciliacao(tipo, id, status, obs){
     valor:+reg.valor||0, acao:status, por:u.nome||'', obs:obs||''});
   if(DB.concLog.length > 400) DB.concLog.length = 400;
   if(tipo === 'pagamento') recalcPagFab(reg.chassi);
+  /* ------------------------------------------------------------
+     BÔNUS DE VAREJO DA DVE (Dr. Frank, 25/12/2026)
+     A conciliação é o gatilho do bônus de varejo: enquanto o carro
+     está no estoque o bônus é só INFORMAÇÃO. Ao conciliar o
+     recebimento da venda, nasce o documento no CONTAS A RECEBER —
+     contra a FÁBRICA (não o cliente), com 15 dias para ela pagar.
+     ------------------------------------------------------------ */
+  if(status === 'conciliado' && tipo === 'recebimento'
+     && typeof conciliarBonusVarejoDoVeiculo === 'function'){
+    const ch = chassiDoRegistro(tipo, reg);
+    if(ch){
+      try{ conciliarBonusVarejoDoVeiculo(ch, u.nome || ''); }catch(e){ console.warn('bônus varejo', e.message); }
+    }
+  }
   logAcao(status === 'conciliado' ? 'Conciliou movimento'
         : status === 'conferido'  ? 'Conferiu movimento (antigo)'
         : status === 'pendente'   ? 'Retirou conciliação (master)'
@@ -5702,7 +5754,7 @@ const SEED_PAGADORES = [
 ].map((nome,i)=>({id:'p-'+(i+1), nome, tipo: i===0?'Cliente':(i>=9?'Fábrica':'Financeira')}));
 
 function normalize(){
-  ['vendas','titulos','recebimentos','veiculos','tipos','pagadores','clientes','vendedores','usuarios','log','pagamentosFabrica','concLog','pedidos','recebimentosPedido','despesasDiversas','pagamentosDiversos','receitasDiversas','recebimentosDiversos','tiposPagar','fornecedores','dveArquivos','condicoesCompra','formasReceb','bancos'].forEach(k=>{ if(!Array.isArray(DB[k])) DB[k]=[]; });
+  ['vendas','titulos','recebimentos','veiculos','tipos','pagadores','clientes','vendedores','usuarios','log','pagamentosFabrica','concLog','pedidos','recebimentosPedido','despesasDiversas','pagamentosDiversos','receitasDiversas','recebimentosDiversos','tiposPagar','fornecedores','dveArquivos','dves','condicoesCompra','formasReceb','bancos'].forEach(k=>{ if(!Array.isArray(DB[k])) DB[k]=[]; });
   if(typeof garantirOpcoes === 'function') garantirOpcoes();
   if(!DB.tipos.length) DB.tipos = SEED_TIPOS.map(x=>({...x}));
   if(typeof aplicarSeedTiposPagar === 'function') aplicarSeedTiposPagar();
@@ -6120,6 +6172,8 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   if(b.dataset.v === 'fases' && typeof renderFasesVD==='function') renderFasesVD();
   if(b.dataset.v === 'bonus' && typeof renderBonus==='function') renderBonus();
   if(b.dataset.v === 'recebimento' && typeof renderRecebimento==='function'){ try{ renderRecebimento(); }catch(e){} }
+  if(b.dataset.v === 'dvecad' && typeof renderDVECadastro==='function'){ try{ renderDVECadastro(); }catch(e){} }
+  if(b.dataset.v === 'bonusvend' && typeof renderBonusVendidos==='function'){ try{ renderBonusVendidos(); }catch(e){} }
   if(b.dataset.v === 'dados' && typeof conferirDadosAntigos==='function'){ try{ conferirDadosAntigos(); }catch(e){} }
   renderAll();
 });
@@ -7888,6 +7942,7 @@ function formVeiculo(chassi){
       <div class="hint" style="margin:2px 0 0">A lista é editável em Cadastros → Condições de compra.</div></div>
     <div class="fld"><label>Início dos juros</label><input id="v-inij" type="date" value="${v.inicioJuros||''}"></div>
     <div class="fld full"><label>Opcionais</label><input id="v-opic" value="${esc(v.opcionais||'')}"></div>
+    ${(typeof blocoBonusAtacadoHTML==='function') ? blocoBonusAtacadoHTML(v) : ''}
     ${fotosEditorHTML()}
   </div>`, async ()=>{
     const ch = (chassi || val('v-chassi')).trim().toUpperCase();
@@ -7903,6 +7958,11 @@ function formVeiculo(chassi){
       condicao: cond,
       inicioJuros: val('v-inij') || inicioJurosCond(cond, val('v-fat')),
       opcionais: val('v-opic').trim(),
+      /* BÔNUS DE ATACADO (veio na NF): registra no veículo, sem conta a receber */
+      bonusAtacado: (typeof lerBonusAtacadoDoForm==='function' ? lerBonusAtacadoDoForm().valor : 0),
+      bonusAtacadoDve: (typeof lerBonusAtacadoDoForm==='function' ? lerBonusAtacadoDoForm().dve : ''),
+      bonusAtacadoEm: (typeof lerBonusAtacadoDoForm==='function' && lerBonusAtacadoDoForm().valor>0.005)
+        ? (v.bonusAtacadoEm || new Date().toISOString()) : '',
       /* fotos: quem está no bucket fica com o caminho; quem é novo sobe agora
          e, se o envio falhar, continua dentro do banco (nada se perde) */
       fotos: (typeof anexosParaSalvar==='function')
@@ -8082,9 +8142,18 @@ function renderEstoque(){
                é o valor que o gerente de vendas pode considerar na negociação. */
             if(typeof resumoBonusDoChassi!=='function') return '';
             const rb = resumoBonusDoChassi(v.chassi);
-            if(!(rb.previsto > 0.005)) return '';
+            /* BÔNUS DE VAREJO DA DVE: enquanto o carro está no estoque é só
+               INFORMAÇÃO (só é cobrado depois da venda, na conciliação). */
+            let dvInfo = '';
+            if(typeof bonusVarejoDoVeiculo==='function'){
+              const bv = bonusVarejoDoVeiculo(v);
+              if(bv.total > 0.005) dvInfo = `<div class="hint" style="margin:0;color:#22c55e"
+                title="Bônus de varejo da DVE — só é cobrado da fábrica depois da venda">
+                🏬 ${brl(bv.total)} <span style="opacity:.75">varejo · após a venda</span></div>`;
+            }
+            if(!(rb.previsto > 0.005)) return dvInfo;
             return `<div class="hint pos" style="margin:0" title="Bônus a receber deste carro — não entra no custo">
-              🎁 ${brl(rb.previsto)}${rb.recebido>0.005? ' · recebido '+brl(rb.recebido):''}</div>`;
+              🎁 ${brl(rb.previsto)}${rb.recebido>0.005? ' · recebido '+brl(rb.recebido):''}</div>` + dvInfo;
           })()}</td>
         <td class="num">${brl(custoFabrica(v))}${(typeof jurosFabrica==='function' && jurosFabrica(v)>0.005)?`<div class="hint amb" style="margin:0">+ ${brl(jurosFabrica(v))} juros</div>`:''}</td>
         <td><div class="acts">${(!vend && pode('vendas','edit')
@@ -9187,6 +9256,539 @@ function toast(msg){
     clearTimeout(el._t);
     el._t = setTimeout(()=>{ el.style.opacity='0'; }, 2200);
   }catch(e){}
+}
+
+/* ============================================================
+   CADASTRO DE DVE — CONTROLE DOS BÔNUS DE FÁBRICA
+   Pedido do Dr. Frank (25/12/2026)
+   ------------------------------------------------------------
+   Toda DVE tem um CÓDIGO e um dos dois TIPOS:
+
+     🏬 VAREJO   o bônus NÃO vem na nota. Ele é uma informação até o
+                 carro ser vendido; na CONCILIAÇÃO da venda ele vira
+                 um documento no CONTAS A RECEBER e a fábrica tem
+                 **15 dias** para pagar.
+     🏭 ATACADO  o bônus JÁ VEM NA NF do veículo, abatido no valor.
+                 É digitado direto na entrada do carro e NÃO gera
+                 conta a receber (já foi recebido no ato da compra).
+
+   REGRA CENTRAL DO VAREJO: enquanto o carro está no estoque, o bônus
+   é só INFORMAÇÃO — não entra no contas a receber, não entra no
+   resultado, não é "a receber". Ele só nasce como título quando o
+   carro é vendido e o master concilia.
+   ============================================================ */
+
+const DVE_TIPOS = {
+  varejo:  {k:'varejo',  l:'🏬 Varejo',  cor:'#22c55e',
+            d:'Só recebemos depois da venda. Informação no estoque; vira conta a receber na conciliação da venda.'},
+  atacado: {k:'atacado', l:'🏭 Atacado', cor:'#3b82f6',
+            d:'Vem como bônus direto na NF do veículo. É digitado na entrada do carro e não gera conta a receber.'}
+};
+
+const DVE_PRAZO_VAREJO_DIAS = 15;   /* a fábrica tem 15 dias para pagar após a conciliação */
+
+/* ---------- coleções ---------- */
+function dvCad(){ return DB.dves = DB.dves || []; }
+
+/* ---------- a DVE de um veículo (atacado, digitado na entrada) ---------- */
+function dvAtacadoDoVeiculo(v){
+  if(!v || !v.bonusAtacado || (+v.bonusAtacado <= 0.005)) return null;
+  return {valor:+v.bonusAtacado||0, dveRef:v.bonusAtacadoDve||'', em:v.bonusAtacadoEm||''};
+}
+
+/* ============================================================
+   O QUE A DVE GERA: as linhas de bônus de varejo (por veículo/MVS)
+   ============================================================ */
+function itensVarejoDaDve(d){
+  if(!d || !d.itens) return [];
+  /* Cada linha vale o "valor por carro" da DVE. Se a linha trouxer um valor
+     próprio, ele manda; se não, cai no valor da DVE — assim uma DVE antiga ou
+     importada, sem valor por linha, nunca aparece zerada. */
+  return d.itens
+    .map(i=>Object.assign({}, i, {valor: (+i.valor > 0.005 ? +i.valor : (+d.valorPorCarro||0))}))
+    .filter(i=> +i.valor > 0.005);
+}
+
+/* a DVE de varejo que alcança um veículo (pelo MVS, ou pelo modelo) */
+function dvesDoVeiculo(v){
+  if(!v) return [];
+  return dvCad().filter(d=>{
+    if(d.tipo !== 'varejo') return false;
+    return itensVarejoDaDve(d).filter(i=>{
+      if(i.chassi) return typeof chassiIgualSimples==='function'
+        ? chassiIgualSimples(i.chassi, v.chassi) : String(i.chassi)===String(v.chassi);
+      if(i.mvs) return (typeof mesmoMvs==='function')
+        ? mesmoMvs(v, i.mvs) : String(v.mvs||'').toUpperCase()===String(i.mvs).toUpperCase();
+      if(i.modelo) return String(v.modelo||v.veiculo||'').toUpperCase().includes(String(i.modelo).toUpperCase());
+      return false;
+    }).length > 0;
+  });
+}
+
+/* soma do bônus de varejo que um veículo tem para receber (só informação) */
+function bonusVarejoDoVeiculo(v){
+  if(!v) return {total:0, itens:[]};
+  const itens = [];
+  dvCad().forEach(d=>{
+    if(d.tipo !== 'varejo') return;
+    itensVarejoDaDve(d).forEach(i=>{
+      let casa = false;
+      if(i.chassi) casa = typeof chassiIgualSimples==='function'
+        ? chassiIgualSimples(i.chassi, v.chassi) : String(i.chassi)===String(v.chassi);
+      else if(i.mvs) casa = (typeof mesmoMvs==='function')
+        ? mesmoMvs(v, i.mvs) : String(v.mvs||'').toUpperCase()===String(i.mvs).toUpperCase();
+      else if(i.modelo) casa = String(v.modelo||v.veiculo||'').toUpperCase().includes(String(i.modelo).toUpperCase());
+      if(casa) itens.push(Object.assign({}, i, {dveId:d.id, dveCodigo:d.codigo, competencia:d.competencia}));
+    });
+  });
+  return {total: itens.reduce((s,i)=>s+(+i.valor||0),0), itens};
+}
+
+/* já virou conta a receber? (o título nasce na conciliação da venda) */
+function bonusVarejoJaConciliado(v){
+  if(!v) return false;
+  return (DB.receitasDiversas||[]).some(r=>
+    r.origemBonus === 'dve_varejo' && r.chassi &&
+    (typeof chassiIgualSimples==='function'
+      ? chassiIgualSimples(r.chassi, v.chassi) : String(r.chassi)===String(v.chassi)));
+}
+
+/* ============================================================
+   TELA · CADASTRO DE DVE
+   ============================================================ */
+function renderDVECadastro(){
+  const el = document.getElementById('tbl-dve'); if(!el) return;
+  const q = (val('f-busca-dve')||'').toLowerCase().trim();
+  const tp = val('f-tipo-dve') || '';
+
+  let lista = dvCad().slice();
+  if(tp) lista = lista.filter(d=>d.tipo===tp);
+  if(q) lista = lista.filter(d=>[d.codigo, d.obs, d.competencia]
+    .join(' ').toLowerCase().includes(q));
+  lista.sort((a,b)=> String(b.cadastradoEm||'').localeCompare(String(a.cadastradoEm||'')));
+
+  const varejo = dvCad().filter(d=>d.tipo==='varejo');
+  const atacado = dvCad().filter(d=>d.tipo==='atacado');
+  const totalVarejo = varejo.reduce((s,d)=>s+itensVarejoDaDve(d).reduce((a,i)=>a+(+i.valor||0),0),0);
+  const k = document.getElementById('dve-kpis');
+  if(k) k.innerHTML = `
+    <div class="kpi"><div class="l">DVEs cadastradas</div><div class="v">${dvCad().length}</div>
+      <div class="s">${varejo.length} de varejo · ${atacado.length} de atacado</div></div>
+    <div class="kpi"><div class="l">Bônus de varejo previsto</div><div class="v amb">${brl0(totalVarejo)}</div>
+      <div class="s">só informação até a venda</div></div>
+    <div class="kpi"><div class="l">Bônus de atacado na NF</div><div class="v inf">${brl0(atacado.reduce((s,d)=>s+(+d.valorAtacado||0),0))}</div>
+      <div class="s">já abatido na entrada do carro</div></div>`;
+
+  const podeEdit = pode('estoque','edit') || pode('diversos','edit');
+
+  if(!lista.length){
+    el.innerHTML = `<div class="empty">Nenhuma DVE cadastrada.
+      ${podeEdit?'<br><br>Clique em “＋ Cadastrar DVE” para começar.':''}</div>`;
+    return;
+  }
+
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Código da DVE</th><th data-wrap>Tipo</th><th>Competência</th>
+      <th class="num">Bônus por carro</th><th data-wrap>Alcance</th>
+      <th data-wrap>Situação</th><th class="acts-th"></th>
+    </tr></thead><tbody>
+    ${lista.map(d=>{
+      const t = DVE_TIPOS[d.tipo] || DVE_TIPOS.varejo;
+      const itens = itensVarejoDaDve(d);
+      const nCarros = d.tipo==='varejo' ? itens.length : (d.veiculosAtacado||[]).length;
+      const total = d.tipo==='varejo'
+        ? itens.reduce((s,i)=>s+(+i.valor||0),0) : (+d.valorAtacado||0);
+      return `<tr>
+        <td><b>${esc(d.codigo||'')}</b>
+          ${d.obs?`<div class="hint" style="margin:0">${esc(d.obs)}</div>`:''}</td>
+        <td data-wrap><span class="tag" style="background:${t.cor}22;color:${t.cor}">${t.l}</span></td>
+        <td>${esc(d.competencia||'—')}</td>
+        <td class="num">${brl(d.valorPorCarro||d.valorAtacado||0)}</td>
+        <td data-wrap>${nCarros} carro(s)${total>0.005?`<div class="hint" style="margin:0">${brl(total)}</div>`:''}</td>
+        <td data-wrap>${d.tipo==='atacado'
+          ? '<span class="tag t-paritual" style="background:#3b82f622;color:#3b82f6">na NF do carro</span>'
+          : (bonusVarejoDoTotal(d)>0.005
+              ? `<span class="tag t-aberto">${d.conciliado?'conciliado':'aguardando venda'}</span>`
+              : '<span class="hint" style="margin:0">sem carro no estoque</span>')}</td>
+        <td><div class="acts">
+          ${podeEdit?`<button class="b sm sec" onclick="formDVE('${d.id}')" title="Editar">✏️</button>`:''}
+          ${podeEdit?`<button class="b sm dang" onclick="excluirDVE('${d.id}')" title="Excluir">✕</button>`:''}
+        </div></td>
+      </tr>`;
+    }).join('')}
+    </tbody></table></div>`;
+}
+function bonusVarejoDoTotal(d){
+  return itensVarejoDaDve(d).reduce((s,i)=>s+(+i.valor||0),0);
+}
+
+/* ============================================================
+   FORMULÁRIO · CADASTRAR / EDITAR DVE
+   ============================================================ */
+let DVE_ITENS_TMP = [];
+
+function formDVE(id){
+  if(!(pode('estoque','edit') || pode('diversos','edit'))) return precisaPermissao('estoque','edit');
+  const d = id ? dvCad().find(x=>x.id===id) : null;
+  const e = d || {tipo:'varejo', competencia:hoje().slice(0,7)};
+  DVE_ITENS_TMP = (e.itens||[]).map(i=>({...i}));
+
+  modal((id?'Editar':'Cadastrar')+' DVE · bônus de fábrica', `<div class="grid">
+    <div class="fld"><label>Código da DVE *</label>
+      <input id="dvc-codigo" value="${esc(e.codigo||'')}" placeholder="ex.: DVE 12/2026 ou 2026-12" style="text-transform:uppercase"></div>
+    <div class="fld"><label>Competência</label>
+      <input id="dvc-comp" type="month" value="${esc(e.competencia||hoje().slice(0,7))}"></div>
+
+    <div class="fld full"><label>Tipo de bônus desta DVE *</label>
+      <select id="dvc-tipo" onchange="trocarTipoDVE()">
+        <option value="varejo" ${e.tipo!=='atacado'?'selected':''}>🏬 VAREJO — só recebemos depois de vender o carro</option>
+        <option value="atacado" ${e.tipo==='atacado'?'selected':''}>🏭 ATACADO — vem direto na NF do veículo</option>
+      </select>
+      <div class="hint" id="dvc-tipo-info" style="margin:4px 0 0"></div>
+    </div>
+
+    <!-- ================= VAREJO ================= -->
+    <div class="fld full" id="dvc-bloco-varejo">
+      <div style="background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+        <b>Como funciona o varejo</b>
+        <div class="hint" style="margin:4px 0 0">
+          O bônus aparece <b>apenas como informação</b> no carro do estoque. Quando o carro for vendido,
+          ele aparece na <b>conciliação</b>; ao conciliar, é criado um documento no <b>contas a receber</b>
+          e a fábrica tem <b>${DVE_PRAZO_VAREJO_DIAS} dias</b> para pagar.
+        </div>
+      </div>
+    </div>
+
+    <div class="fld"><label>Valor do bônus por carro (R$) *</label>
+      <input id="dvc-valor" type="text" inputmode="decimal" data-mask="moeda" value="${e.valorPorCarro||''}"></div>
+    <div class="fld"><label>Vencimento para a fábrica pagar</label>
+      <input id="dvc-venc" type="date" value="${esc(e.vencimento||'')}">
+      <div class="hint" style="margin:2px 0 0">Deixe vazio para usar ${DVE_PRAZO_VAREJO_DIAS} dias após a conciliação.</div></div>
+
+    <div class="fld full"><label>Carros alcançados (MVS ou modelo)</label>
+      <div class="bar" style="margin:0 0 8px">
+        <input id="dvc-item-mvs" placeholder="MVS — ex.: 12345AB" style="flex:1;min-width:130px;text-transform:uppercase">
+        <input id="dvc-item-modelo" placeholder="ou modelo — ex.: FIAT/ARGO" style="flex:1;min-width:150px;text-transform:uppercase">
+        <button type="button" class="b ok sm" onclick="adicionarItemDVE()">＋ Adicionar</button>
+      </div>
+      <div class="hint" style="margin:0 0 6px">Cada linha vale o valor do bônus por carro. O sistema casa com os carros do estoque pelo MVS.</div>
+      <div id="dvc-itens"></div>
+    </div>
+
+    <!-- ================= ATACADO ================= -->
+    <div class="fld full" id="dvc-bloco-atacado" style="display:none">
+      <div style="background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+        <b>Como funciona o atacado</b>
+        <div class="hint" style="margin:4px 0 0">
+          O bônus já vem <b>abatido na NF</b> do veículo. Na entrada do carro, informe o código desta DVE
+          e o valor do bônus: ele é registrado no cadastro do veículo e <b>não gera conta a receber</b>,
+          porque já foi recebido na compra.
+        </div>
+      </div>
+    </div>
+    <div class="fld" id="dvc-fld-atacado-valor" style="display:none"><label>Valor do bônus na NF (R$)</label>
+      <input id="dvc-atacado-valor" type="text" inputmode="decimal" data-mask="moeda" value="${e.valorAtacado||''}"></div>
+    <div class="fld" id="dvc-fld-atacado-nf" style="display:none"><label>Nota fiscal em que veio</label>
+      <input id="dvc-atacado-nf" value="${esc(e.nfAtacado||'')}" placeholder="nº da NF"></div>
+
+    <div class="fld full" style="display:none" id="dvc-fld-atacado-veics">
+      <label>Carros que receberam este bônus de atacado</label>
+      <div class="bar" style="margin:0">
+        <input id="dvc-atacado-chassi" placeholder="chassi" style="flex:1;min-width:180px;text-transform:uppercase">
+        <button type="button" class="b ok sm" onclick="adicionarVeiculoAtacado()">＋ Adicionar</button>
+      </div>
+      <div id="dvc-veics"></div>
+    </div>
+
+    <div class="fld full"><label>Observação</label>
+      <input id="dvc-obs" value="${esc(e.obs||'')}" placeholder="condição da campanha, restrições…"></div>
+  </div>`, async ()=>{
+    const codigo = (val('dvc-codigo')||'').trim().toUpperCase();
+    const tipo = val('dvc-tipo') || 'varejo';
+    if(!codigo) return alert('Informe o código da DVE.');
+    const dup = dvCad().find(x=> String(x.codigo||'').toUpperCase()===codigo && x.id!==id);
+    if(dup) return alert('Já existe uma DVE com este código.');
+
+    const comp = val('dvc-comp') || hoje().slice(0,7);
+    const obs = (val('dvc-obs')||'').trim();
+    let reg;
+
+    if(tipo === 'varejo'){
+      const valor = valorMoeda('dvc-valor') || 0;
+      if(!(valor>0.005)) return alert('Informe o valor do bônus por carro.');
+      if(!DVE_ITENS_TMP.length) return alert('Adicione ao menos um carro (MVS ou modelo).');
+      reg = Object.assign({}, d, {
+        tipo:'varejo', codigo, competencia:comp, obs,
+        valorPorCarro:valor, vencimento: val('dvc-venc') || '',
+        itens: DVE_ITENS_TMP.map(i=>({...i, valor})),
+        valorAtacado:0, veiculosAtacado:[]
+      });
+    } else {
+      const vAt = valorMoeda('dvc-atacado-valor') || 0;
+      reg = Object.assign({}, d, {
+        tipo:'atacado', codigo, competencia:comp, obs,
+        valorAtacado:vAt, nfAtacado: (val('dvc-atacado-nf')||'').trim(),
+        veiculosAtacado: (d && d.veiculosAtacado ? d.veiculosAtacado.slice() : []),
+        valorPorCarro:0, itens:[]
+      });
+    }
+
+    if(id){
+      const i = dvCad().findIndex(x=>x.id===id);
+      reg.atualizadoEm = new Date().toISOString();
+      reg.atualizadoPor = (usuarioAtual()||{}).nome||'';
+      dvCad()[i] = reg;
+    } else {
+      reg.id = uid();
+      reg.cadastradoEm = new Date().toISOString();
+      reg.cadastradoPor = (usuarioAtual()||{}).nome||'';
+      dvCad().push(reg);
+    }
+    save();
+    logAcao(id?'Alterou DVE':'Cadastrou DVE','estoque',
+      codigo + ' · ' + (DVE_TIPOS[tipo]||{}).l + ' · ' + brl(reg.valorPorCarro||reg.valorAtacado||0));
+    fechar(); renderAll();
+    alert('DVE ' + codigo + ' ' + (id?'atualizada':'cadastrada') + '.\n\n' +
+      (tipo==='varejo'
+        ? 'Varejo: o bônus aparece como informação nos ' + (reg.itens||[]).length +
+          ' carro(s). Ele vira conta a receber na conciliação da venda.'
+        : 'Atacado: informe este código na entrada do carro para registrar o bônus que veio na NF.'));
+  }, true);
+
+  setTimeout(()=>{ pintarItensDVE(); pintarVeicsAtacado(); trocarTipoDVE(); }, 0);
+}
+
+function trocarTipoDVE(){
+  const tipo = val('dvc-tipo') || 'varejo';
+  const info = document.getElementById('dvc-tipo-info');
+  if(info) info.textContent = (DVE_TIPOS[tipo]||{}).d || '';
+  const varejo = tipo === 'varejo';
+  const mostrar = (id, sim) => { const el=document.getElementById(id); if(el) el.style.display = sim?'block':'none'; };
+  mostrar('dvc-bloco-varejo', varejo);
+  mostrar('dvc-fld-varejo-valor', varejo);
+  mostrar('dvc-bloco-atacado', !varejo);
+  mostrar('dvc-fld-atacado-valor', !varejo);
+  mostrar('dvc-fld-atacado-nf', !varejo);
+  mostrar('dvc-fld-atacado-veics', !varejo);
+  /* esconde o valor/vencimento do varejo no atacado */
+  const v = document.getElementById('dvc-valor'); if(v) v.closest('.fld').style.display = varejo?'block':'none';
+  const vc = document.getElementById('dvc-venc'); if(vc) vc.closest('.fld').style.display = varejo?'block':'none';
+  const it = document.getElementById('dvc-item-mvs'); if(it) it.closest('.fld').style.display = varejo?'block':'none';
+}
+
+function adicionarItemDVE(){
+  const mvs = (val('dvc-item-mvs')||'').trim().toUpperCase();
+  const modelo = (val('dvc-item-modelo')||'').trim().toUpperCase();
+  if(!mvs && !modelo) return alert('Informe o MVS ou o modelo.');
+  if(DVE_ITENS_TMP.some(i=> (mvs && i.mvs===mvs) || (!mvs && modelo && i.modelo===modelo)))
+    return alert('Este carro já está na lista.');
+  DVE_ITENS_TMP.push({id:uid(), mvs, modelo});
+  const a=document.getElementById('dvc-item-mvs'); if(a) a.value='';
+  const b=document.getElementById('dvc-item-modelo'); if(b) b.value='';
+  pintarItensDVE();
+}
+function removerItemDVE(i){ DVE_ITENS_TMP.splice(i,1); pintarItensDVE(); }
+function pintarItensDVE(){
+  const alvo = document.getElementById('dvc-itens'); if(!alvo) return;
+  if(!DVE_ITENS_TMP.length){ alvo.innerHTML = '<span class="hint" style="margin:0">Nenhum carro adicionado.</span>'; return; }
+  const valor = (typeof valorMoeda==='function' ? valorMoeda('dvc-valor') : 0) || 0;
+  alvo.innerHTML = `<table class="tbl"><thead><tr><th>MVS / modelo</th><th>No estoque</th><th class="acts-th"></th></tr></thead><tbody>
+    ${DVE_ITENS_TMP.map((i,ix)=>{
+      const casa = (DB.veiculos||[]).filter(v=>{
+        if(typeof veicVendido==='function' && veicVendido(v)) return false;
+        if(i.mvs) return (typeof mesmoMvs==='function') ? mesmoMvs(v,i.mvs) : String(v.mvs||'').toUpperCase()===i.mvs;
+        return String(v.modelo||v.veiculo||'').toUpperCase().includes(i.modelo||'');
+      });
+      return `<tr>
+        <td><b>${esc(i.mvs||'')}</b>${i.mvs&&i.modelo?' · ':''}${esc(i.modelo||'')}</td>
+        <td>${casa.length?`<span class="pos">${casa.length} carro(s)</span> <span class="hint" style="margin:0">${esc(casa[0].chassi)}${casa.length>1?'…':''}</span>`:'<span class="amb">nenhum</span>'}</td>
+        <td><div class="acts"><button type="button" class="b sm dang" onclick="removerItemDVE(${ix})">✕</button></div></td>
+      </tr>`;
+    }).join('')}</tbody></table>
+    <div class="hint" style="margin:4px 0 0">${DVE_ITENS_TMP.length} carro(s) × ${brl(valor)} = <b>${brl(valor*DVE_ITENS_TMP.length)}</b></div>`;
+}
+
+function adicionarVeiculoAtacado(){
+  const ch = (val('dvc-atacado-chassi')||'').trim().toUpperCase();
+  if(!ch) return alert('Informe o chassi.');
+  if(!window.__DVE_ATACADO_TMP) window.__DVE_ATACADO_TMP = [];
+  if(window.__DVE_ATACADO_TMP.includes(ch)) return alert('Este chassi já está na lista.');
+  window.__DVE_ATACADO_TMP.push(ch);
+  const a=document.getElementById('dvc-atacado-chassi'); if(a) a.value='';
+  pintarVeicsAtacado();
+}
+function removerVeiculoAtacado(i){
+  window.__DVE_ATACADO_TMP.splice(i,1); pintarVeicsAtacado();
+}
+function pintarVeicsAtacado(){
+  const alvo = document.getElementById('dvc-veics'); if(!alvo) return;
+  const l = window.__DVE_ATACADO_TMP || [];
+  if(!l.length){ alvo.innerHTML = '<span class="hint" style="margin:0">Nenhum carro informado.</span>'; return; }
+  alvo.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap">${l.map((c,i)=>`
+    <span class="tag" style="background:#3b82f622;color:#3b82f6">${esc(c)}
+      <a href="#" onclick="removerVeiculoAtacado(${i});return false" style="color:#ef4444;text-decoration:none;margin-left:4px">✕</a></span>`).join('')}</div>`;
+}
+
+function excluirDVE(id){
+  const d = dvCad().find(x=>x.id===id); if(!d) return;
+  if(!confirm('Excluir a DVE ' + (d.codigo||'') + '?\n\nOs carros do estoque perdem essa informação de bônus.')) return;
+  DB.dves = dvCad().filter(x=>x.id!==id);
+  save(); logAcao('Excluiu DVE','estoque', d.codigo||'');
+  renderAll();
+}
+
+/* ============================================================
+   BÔNUS DE ATACADO NA ENTRADA DO VEÍCULO
+   Aparece no cadastro do carro: escolhe a DVE, o valor já vem dela.
+   ============================================================ */
+function blocoBonusAtacadoHTML(v){
+  const atacadas = dvCad().filter(d=>d.tipo==='atacado');
+  if(!atacadas.length && !(v && v.bonusAtacado)) return '';
+  return `<div class="fld full" style="border-top:1px solid var(--line);padding-top:12px">
+    <label>🏭 Bônus de atacado (veio na NF)</label>
+    <div class="bar" style="margin:0 0 6px">
+      <select id="v-atac-dve" style="flex:1;min-width:180px">
+        <option value="">— nenhum —</option>
+        ${atacadas.map(d=>`<option value="${d.id}" ${v&&v.bonusAtacadoDve===d.codigo?'selected':''}>${esc(d.codigo)} · ${brl(d.valorAtacado||0)}</option>`).join('')}
+      </select>
+      <input id="v-atac-valor" type="text" inputmode="decimal" data-mask="moeda"
+        value="${v&&v.bonusAtacado?v.bonusAtacado:''}" placeholder="valor do bônus" style="flex:1;min-width:130px">
+    </div>
+    <div class="hint" style="margin:0">Já vem abatido na nota — não gera conta a receber. Cadastre as DVEs de atacado na tela <b>Cadastro de DVE</b>.</div>
+  </div>`;
+}
+function lerBonusAtacadoDoForm(){
+  const sel = document.getElementById('v-atac-dve');
+  const idDve = sel ? sel.value : '';
+  const d = idDve ? dvCad().find(x=>x.id===idDve) : null;
+  const digitado = (typeof valorMoeda==='function' ? valorMoeda('v-atac-valor') : 0) || 0;
+  const valor = digitado > 0.005 ? digitado : (d ? (+d.valorAtacado||0) : 0);
+  return {valor, dve: d ? d.codigo : '', id: idDve};
+}
+
+/* ============================================================
+   A CONCILIAÇÃO DO BÔNUS DE VAREJO
+   ------------------------------------------------------------
+   Na conciliação da venda aparecem TODOS os bônus de varejo daquele
+   carro. Ao conciliar, nasce um documento no CONTAS A RECEBER, com
+   vencimento de 15 dias (a fábrica tem 15 dias para pagar).
+   ============================================================ */
+function bonusVarejoParaConciliar(chassi){
+  const v = (DB.veiculos||[]).find(x=> x.chassi && (typeof chassiIgualSimples==='function'
+    ? chassiIgualSimples(x.chassi, chassi) : String(x.chassi)===String(chassi)));
+  if(!v) return null;
+  const r = bonusVarejoDoVeiculo(v);
+  if(!r.itens.length) return null;
+  return {veiculo:v, itens:r.itens, total:r.total, jaConciliado: bonusVarejoJaConciliado(v)};
+}
+
+/* cria o título em contas a receber para um item de bônus de varejo */
+function criarContaReceberDoBonus(v, item, concilPor){
+  DB.receitasDiversas = DB.receitasDiversas || [];
+  const jaExiste = DB.receitasDiversas.find(x=>
+    x.origemBonus==='dve_varejo' && x.dveRef===item.dveCodigo && x.chassi &&
+    (typeof chassiIgualSimples==='function'
+      ? chassiIgualSimples(x.chassi, v.chassi) : String(x.chassi)===String(v.chassi)));
+  if(jaExiste) return {conta:jaExiste, criada:false};
+
+  const hojeIso = hoje();
+  const venc = item.vencimento && item.vencimento >= hojeIso
+    ? item.vencimento
+    : (function(){ const x=new Date(hojeIso+'T12:00'); x.setDate(x.getDate()+DVE_PRAZO_VAREJO_DIAS); return x.toISOString().slice(0,10); })();
+
+  const reg = {
+    id: uid(),
+    centro: 'novos',
+    categoria: 'Bônus de varejo (DVE)',
+    pagador: 'Fábrica',
+    cliente: 'Fábrica',
+    valor: +item.valor||0,
+    vencimento: venc,
+    documento: item.dveCodigo||'',
+    competencia: item.competencia || hojeIso.slice(0,7),
+    descricao: 'Bônus de varejo · DVE ' + (item.dveCodigo||'') + ' · ' + (veicRotulo(v)||'') +
+      ' · ' + (v.chassi||''),
+    familiaBonus: 'varejo',
+    tipoBonus: 'Bônus de varejo (DVE)',
+    naturezaReceita: 'bonus',
+    origemBonus: 'dve_varejo',
+    origemBonusRotulo: 'Fábrica',
+    chassi: v.chassi,
+    modelo: veicRotulo(v)||'',
+    dveRef: item.dveCodigo||'',
+    dveId: item.dveId||'',
+    vendaId: (DB.vendas.find(x=>x.chassi===v.chassi)||{}).id || '',
+    prazoDias: DVE_PRAZO_VAREJO_DIAS,
+    conciliadoEm: new Date().toISOString(),
+    conciliadoPor: concilPor || '',
+    criadoEm: new Date().toISOString(),
+    criadoPor: (usuarioAtual()||{}).nome || ''
+  };
+  DB.receitasDiversas.push(reg);
+  return {conta:reg, criada:true};
+}
+
+/* concilia todos os bônus de varejo de um carro (chamado pela conciliação) */
+function conciliarBonusVarejoDoVeiculo(chassi, quem){
+  const pac = bonusVarejoParaConciliar(chassi);
+  if(!pac) return {criadas:0, total:0, motivo:'sem-bonus'};
+  /* SÓ CRIA TÍTULO SE O CARRO ESTIVER VENDIDO: o bônus de varejo só é
+     cobrável depois da venda. Antes disso ele é apenas informação. */
+  if(typeof veicVendido==='function' && !veicVendido(pac.veiculo))
+    return {criadas:0, total:0, motivo:'nao-vendido'};
+  let criadas = 0, total = 0;
+  pac.itens.forEach(item=>{
+    const r = criarContaReceberDoBonus(pac.veiculo, item, quem);
+    if(r.criada){ criadas++; total += (+item.valor||0); }
+  });
+  if(criadas){
+    /* marca a DVE como conciliada */
+    dvCad().forEach(d=>{
+      if(pac.itens.some(i=>i.dveId===d.id)) d.conciliado = true;
+    });
+    save();
+    logAcao('Conciliação criou bônus a receber','diversos',
+      chassi + ' · ' + criadas + ' conta(s) · ' + brl(total) + ' · fábrica paga em ' + DVE_PRAZO_VAREJO_DIAS + ' dias');
+  }
+  return {criadas, total, vencimento: criadas ? DVE_PRAZO_VAREJO_DIAS : 0};
+}
+
+/* ============================================================
+   ACOMPANHAMENTO · bônus de varejo a receber da fábrica
+   ============================================================ */
+function renderBonusVarejoJunto(){
+  const el = document.getElementById('bn-varejo-dve');
+  if(!el) return;
+  const contas = (DB.receitasDiversas||[]).filter(r=>r.origemBonus==='dve_varejo');
+  if(!contas.length){
+    el.innerHTML = '';
+    return;
+  }
+  const recebido = c => (DB.recebimentosDiversos||[]).filter(p=>p.contaId===c.id && concOk(p))
+    .reduce((s,p)=>s+(+p.valor||0),0);
+  const abertas = contas.filter(c=> (+c.valor||0) - recebido(c) > 0.005);
+  el.innerHTML = `<div class="sect">🏬 Bônus de varejo já conciliados — a fábrica tem ${DVE_PRAZO_VAREJO_DIAS} dias para pagar</div>
+    <div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Veículo</th><th>DVE</th><th>Conciliado</th><th>Vence</th>
+      <th class="num">Valor</th><th class="num">Recebido</th><th class="num">Falta</th><th>Situação</th>
+    </tr></thead><tbody>
+    ${contas.slice(0,40).map(c=>{
+      const rec = recebido(c), saldo = Math.max(0,(+c.valor||0)-rec);
+      const atraso = c.vencimento ? diasAte(c.vencimento) : null;
+      const sit = saldo<=0.005 ? ['✔ Recebido','t-quitado']
+        : (atraso!==null && atraso<0 ? ['⏰ Vencido há '+(-atraso)+'d','t-vencido'] : ['Aguardando fábrica','t-aberto']);
+      return `<tr>
+        <td><b>${esc(c.chassi||'')}</b><div class="hint" style="margin:0">${esc(c.modelo||'')}</div></td>
+        <td>${esc(c.dveRef||'')}</td>
+        <td>${fmt(String(c.conciliadoEm||'').slice(0,10))}</td>
+        <td>${fmt(c.vencimento)}</td>
+        <td class="num">${brl(c.valor)}</td>
+        <td class="num ${rec>0.005?'pos':''}">${brl(rec)}</td>
+        <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b></td>
+        <td><span class="tag ${sit[1]}">${sit[0]}</span></td>
+      </tr>`;
+    }).join('')}</tbody></table></div>
+    <div class="hint">${abertas.length} bônus aguardando a fábrica · total a receber ${brl0(abertas.reduce((s,c)=>s+((+c.valor||0)-recebido(c)),0))}</div>`;
 }
 
 /* ============================================================
@@ -14932,7 +15534,16 @@ function formBonusVeiculoNovo(chassi, familia){
   const v = chassi ? veics.find(x=>x.chassi===chassi) : null;
   const vendido = v ? (typeof veicVendido==='function' && veicVendido(v)) : false;
 
-  const opts = veics.slice().sort((a,b)=>String(a.chassi).localeCompare(String(b.chassi)))
+  /* BÔNUS DE VEÍCULO JÁ VENDIDO: só o Master e o Gerente de Vendas
+     (Dr. Frank, 25/12/2026). O vendedor lança bônus no carro do estoque,
+     não no que já saiu. */
+  if(vendido && !podeBonusVendido())
+    return alert('Este veículo já está vendido.\n\nO bônus a receber de um carro vendido é cadastrado pelo ' +
+      'Master ou pelo Gerente de Vendas, em “Bônus de veículos vendidos”.');
+
+  const podeVendido = (typeof podeBonusVendido==='function') && podeBonusVendido();
+  const opts = veics.filter(x=> podeVendido || !(typeof veicVendido==='function' && veicVendido(x)))
+    .slice().sort((a,b)=>String(a.chassi).localeCompare(String(b.chassi)))
     .map(x=>{
       const vend = (typeof veicVendido==='function' && veicVendido(x));
       return `<option value="${esc(x.chassi)}" ${v&&x.chassi===v.chassi?'selected':''}>${esc(x.chassi)} — ${esc(veicRotulo(x)||'')}${vend?' · VENDIDO':''}</option>`;
@@ -15246,6 +15857,8 @@ function renderBonus(){
         ${(pode('diversos','edit')||pode('vendas','edit'))?`<button class="b sm sec" onclick="formBonusVeiculoNovo('${esc(l.chassi||'')}','${esc(l.familiaBonus||'outro')}')" title="Editar este bônus">✏️</button>`:''}
       </td></tr>`).join('')}</tbody></table></div>
     <div class="hint">${linhas.length} bônus · falta receber ${brl(linhas.reduce((s,l)=>s+l.saldo,0))}</div>`;
+  /* bônus de varejo já conciliados, cobrando a fábrica em 15 dias */
+  if(typeof renderBonusVarejoJunto==='function'){ try{ renderBonusVarejoJunto(); }catch(e){} }
 }
 
 /* ============================================================
@@ -15298,6 +15911,259 @@ async function trocarEmpresaAtiva(k){
     if(typeof renderPeriodoHint==='function'){ try{ renderPeriodoHint(); }catch(e){} }
     alert('Agora você está na ' + e.l + '.');
   }catch(err){ CLOUD.pronto = true; alert('Não foi possível trocar: ' + err.message); }
+}
+
+/* ============================================================
+   RELAÇÃO DE BÔNUS A RECEBER DOS VEÍCULOS JÁ VENDIDOS
+   Pedido do Dr. Frank (25/12/2026)
+   ------------------------------------------------------------
+   "Para os veículos já vendidos o Master e o Gerente de Vendas
+   pode cadastrar a relação de bônus a receber."
+
+   São os bônus que só aparecem DEPOIS da venda (retorno de
+   financiamento, bônus de varejo da DVE, seguro, consórcio…).
+   Aqui se lança a lista inteira de uma vez, carro por carro, sem
+   abrir um formulário para cada um.
+   ============================================================ */
+
+function podeBonusVendido(){ return pode('bonus_vendido','edit'); }
+
+/* as linhas em edição nesta tela */
+let BV_LINHAS = [];
+
+function formBonusVendidos(){
+  if(!podeBonusVendido())
+    return alert('Somente o Master e o Gerente de Vendas cadastram a relação de bônus dos veículos já vendidos.');
+  BV_LINHAS = [];
+
+  /* só os carros VENDIDOS — é a regra do pedido */
+  const vendidos = (DB.veiculos||[]).filter(v=>
+    typeof veicVendido==='function' && veicVendido(v));
+
+  modal('Relação de bônus a receber · veículos vendidos', `
+    <p class="hint" style="margin:0 0 12px">
+      Lance a <b>relação completa</b> de bônus dos carros <b>já vendidos</b>. Cada linha vira uma conta a receber
+      com o pagador certo (banco ou fábrica) — <b>não altera o custo</b> do veículo e não é dívida do cliente.</p>
+
+    <div class="bar" style="margin-bottom:10px">
+      <button type="button" class="b ok sm" onclick="bvAdicionarLinha()">＋ Adicionar linha</button>
+      <button type="button" class="b sec sm" onclick="bvSomarTodasDVE()" title="Lançar o bônus de varejo das DVEs para todos os carros vendidos que têm bônus">🏬 Trazer das DVEs</button>
+      <span class="hint" style="margin:0">${vendidos.length} veículo(s) vendido(s)</span>
+    </div>
+
+    <div id="bv-tabela"></div>
+    <div id="bv-total" class="hint" style="margin-top:10px"></div>
+  `, async ()=>{
+    if(!BV_LINHAS.length) return alert('Adicione ao menos uma linha de bônus.');
+    const invalidas = BV_LINHAS.filter(l=> !l.chassi || !(+l.valor>0.005));
+    if(invalidas.length) return alert(invalidas.length + ' linha(s) sem veículo ou sem valor. Corrija antes de gravar.');
+
+    let n = 0, total = 0;
+    BV_LINHAS.forEach(l=>{
+      const v = (DB.veiculos||[]).find(x=>x.chassi===l.chassi) || {};
+      const r = salvarBonusDoVeiculo({
+        chassi: l.chassi,
+        familia: l.familia,
+        valor: +l.valor,
+        pagador: l.pagador,
+        competencia: l.competencia || hoje().slice(0,7),
+        vencimento: l.vencimento || somarDias(hoje(),30),
+        dveRef: l.dveRef || '',
+        documento: l.documento || '',
+        modelo: veicRotulo(v)||'',
+        qtdR: l.familia==='financiamento' ? (+l.qtdR||0) : null,
+        valorFinanciado: l.familia==='financiamento' ? (+l.valorFinanciado||0) : null,
+        origem: l.familia==='varejo' ? (v.fabricante==='GM'?'gm':'fiat') : undefined
+      });
+      if(!r.erro){ n++; total += +l.valor; marcarBonusNoVeiculo(l.chassi, +l.valor); }
+    });
+    save();
+    logAcao('Cadastrou relação de bônus de veículos vendidos','vendas',
+      n + ' bônus · ' + brl(total));
+    fechar(); renderAll();
+    alert('Relação cadastrada.\n\n' + n + ' bônus · ' + brl(total) +
+      '\n\nCada um virou uma conta a receber com o pagador informado (banco ou fábrica).');
+  }, true);
+
+  setTimeout(()=>{ bvAdicionarLinha(); }, 60);
+}
+
+/* ---------- a tabela em edição ---------- */
+function bvAdicionarLinha(chassi, familia, valor, extras){
+  BV_LINHAS.push(Object.assign({
+    uid: uid(), chassi: chassi||'', familia: familia||'financiamento',
+    valor: valor||0, pagador:'', competencia: hoje().slice(0,7),
+    vencimento: somarDias(hoje(),30), qtdR:'', valorFinanciado:'', dveRef:'', documento:''
+  }, extras||{}));
+  bvPintar();
+}
+
+function bvRemoverLinha(uid){
+  BV_LINHAS = BV_LINHAS.filter(l=>l.uid!==uid);
+  bvPintar();
+}
+
+function bvLerFormulario(){
+  document.querySelectorAll('#bv-tabela tr[data-uid]').forEach(tr=>{
+    const l = BV_LINHAS.find(x=>x.uid===tr.dataset.uid);
+    if(!l) return;
+    const g = n => { const el = tr.querySelector('[data-f="'+n+'"]'); return el ? el.value : ''; };
+    l.chassi = (g('chassi')||'').trim().toUpperCase();
+    l.familia = g('familia') || 'financiamento';
+    l.valor = (function(){ 
+      const bruto = String(g('valor')||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',', '.');
+      return +bruto || 0;
+    })();
+    l.pagador = (g('pagador')||'').trim();
+    l.competencia = g('competencia') || hoje().slice(0,7);
+    l.vencimento = g('vencimento') || '';
+    l.dveRef = (g('dve')||'').trim();
+  });
+  return BV_LINHAS;
+}
+
+function bvPintar(){
+  const alvo = document.getElementById('bv-tabela'); if(!alvo) return;
+  const vendidos = (DB.veiculos||[]).filter(v=> typeof veicVendido==='function' && veicVendido(v))
+    .sort((a,b)=>String(a.chassi).localeCompare(String(b.chassi)));
+
+  if(!BV_LINHAS.length){
+    alvo.innerHTML = '<div class="empty">Nenhuma linha. Clique em “＋ Adicionar linha”.</div>';
+    const t = document.getElementById('bv-total'); if(t) t.textContent='';
+    return;
+  }
+
+  alvo.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th style="min-width:150px">Veículo vendido *</th><th style="min-width:150px">Tipo de bônus *</th>
+      <th class="num" style="min-width:110px">Valor (R$) *</th><th style="min-width:130px">Quem paga</th>
+      <th style="min-width:110px">Competência</th><th style="min-width:130px">Vencimento</th>
+      <th style="min-width:120px">DVE</th><th class="acts-th"></th>
+    </tr></thead><tbody>
+    ${BV_LINHAS.map(l=>`<tr data-uid="${l.uid}">
+      <td><select data-f="chassi" onchange="bvPintarValorAuto('${l.uid}')" style="min-width:145px">
+        <option value="">— escolha —</option>
+        ${vendidos.map(v=>`<option value="${esc(v.chassi)}" ${l.chassi===v.chassi?'selected':''}>${esc(v.chassi)} — ${esc(veicRotulo(v)||'')}</option>`).join('')}
+      </select></td>
+      <td><select data-f="familia" onchange="bvPintarValorAuto('${l.uid}')" style="min-width:145px">
+        ${Object.values(FAMILIAS_BONUS).map(f=>`<option value="${f.k}" ${l.familia===f.k?'selected':''}>${esc(f.l)}</option>`).join('')}
+      </select></td>
+      <td class="num"><input data-f="valor" value="${l.valor?String(l.valor).replace('.',','):''}" placeholder="0,00"
+        style="width:96px;text-align:right" oninput="bvPintarValorAuto('${l.uid}')"></td>
+      <td><input data-f="pagador" value="${esc(l.pagador||'')}" placeholder="Banco / Fábrica" style="width:120px"></td>
+      <td><input data-f="competencia" type="month" value="${esc(l.competencia||'')}" style="width:118px"></td>
+      <td><input data-f="vencimento" type="date" value="${esc(l.vencimento||'')}" style="width:125px"></td>
+      <td><input data-f="dve" value="${esc(l.dveRef||'')}" placeholder="ex.: 12/2026" style="width:105px"></td>
+      <td><div class="acts"><button type="button" class="b sm dang" onclick="bvRemoverLinha('${l.uid}')">✕</button></div></td>
+    </tr>`).join('')}
+    </tbody></table></div>
+    <div class="hint" style="margin:6px 0 0">Dica: escolha o tipo de bônus para o sistema sugerir o valor
+      (no financiamento, informe o valor financiado e os R).</div>`;
+  bvPintarValorAuto();
+}
+
+/* sugestão de valor/pagador conforme o tipo */
+function bvPintarValorAuto(uid){
+  const t = document.getElementById('bv-total');
+  const lidas = (function(){
+    const out=[];
+    document.querySelectorAll('#bv-tabela tr[data-uid]').forEach(tr=>{
+      const g = n => { const el=tr.querySelector('[data-f="'+n+'"]'); return el?el.value:''; };
+      const bruto = String(g('valor')||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',', '.');
+      out.push({uid:tr.dataset.uid, familia:g('familia'), valor:+bruto||0,
+        chassi:(g('chassi')||'').trim()});
+    });
+    return out;
+  })();
+  /* preenche "quem paga" quando estiver vazio */
+  document.querySelectorAll('#bv-tabela tr[data-uid]').forEach(tr=>{
+    const fam = (tr.querySelector('[data-f="familia"]')||{}).value;
+    const pag = tr.querySelector('[data-f="pagador"]');
+    if(pag && !pag.value.trim()){
+      pag.placeholder = fam==='financiamento' ? 'Banco / financeira'
+        : fam==='varejo' ? 'Fábrica' : 'Seguradora / consórcio';
+    }
+  });
+  if(t){
+    const soma = lidas.reduce((s,x)=>s+x.valor,0);
+    const semChassi = lidas.filter(x=>!x.chassi).length;
+    const semValor = lidas.filter(x=>!(x.valor>0.005)).length;
+    t.innerHTML = `<b>${lidas.length}</b> linha(s) · total <b>${brl(soma)}</b>` +
+      (semChassi?` · <span class="neg">${semChassi} sem veículo</span>`:'') +
+      (semValor?` · <span class="neg">${semValor} sem valor</span>`:'');
+  }
+}
+
+/* traz, de uma vez, o bônus de varejo das DVEs para todos os carros vendidos */
+function bvSomarTodasDVE(){
+  bvLerFormulario();
+  if(typeof bonusVarejoDoVeiculo!=='function') return;
+  const vendidos = (DB.veiculos||[]).filter(v=> typeof veicVendido==='function' && veicVendido(v));
+  let n=0;
+  vendidos.forEach(v=>{
+    const bv = bonusVarejoDoVeiculo(v);
+    if(!(bv.total>0.005)) return;
+    if(BV_LINHAS.some(l=>l.chassi===v.chassi && l.familia==='varejo')) return;  /* já tem */
+    const primeiro = bv.itens[0] || {};
+    bvAdicionarLinha(v.chassi, 'varejo', bv.total, {
+      pagador:'Fábrica', dveRef: primeiro.dveCodigo || '', competencia: primeiro.competencia || hoje().slice(0,7)
+    });
+    n++;
+  });
+  bvPintar();
+  if(!n) alert('Nenhum carro vendido tem bônus de varejo pendente de cadastro.');
+}
+
+/* lista dos bônus já cadastrados nos carros vendidos */
+function renderBonusVendidos(){
+  const el = document.getElementById('tbl-bonusvend'); if(!el) return;
+  const vendidos = (DB.veiculos||[]).filter(v=> typeof veicVendido==='function' && veicVendido(v));
+  const contas = (DB.receitasDiversas||[]).filter(r=>
+    (r.naturezaReceita==='bonus' || r.familiaBonus) &&
+    vendidos.some(v=> typeof chassiIgualSimples==='function'
+      ? chassiIgualSimples(v.chassi, r.chassi) : v.chassi===r.chassi));
+
+  const recebido = c => (DB.recebimentosDiversos||[]).filter(p=>p.contaId===c.id && concOk(p))
+    .reduce((s,p)=>s+(+p.valor||0),0);
+  const total = contas.reduce((s,c)=>s+(+c.valor||0),0);
+  const aberto = contas.reduce((s,c)=>s+Math.max(0,(+c.valor||0)-recebido(c)),0);
+
+  const k = document.getElementById('bkv-kpis');
+  if(k) k.innerHTML = `
+    <div class="kpi"><div class="l">Veículos vendidos</div><div class="v">${vendidos.length}</div>
+      <div class="s">carros que podem receber bônus</div></div>
+    <div class="kpi"><div class="l">Bônus cadastrados</div><div class="v inf">${brl0(total)}</div>
+      <div class="s">${contas.length} lançamento(s)</div></div>
+    <div class="kpi"><div class="l">Falta receber</div><div class="v amb">${brl0(aberto)}</div>
+      <div class="s">do banco e da fábrica</div></div>`;
+
+  if(!contas.length){
+    el.innerHTML = `<div class="empty">Nenhum bônus cadastrado para veículos vendidos.
+      <br><br>Clique em “＋ Cadastrar relação de bônus” para lançar a lista.
+      ${vendidos.length?'':'<br><br><span class="hint" style="margin:0">Ainda não há veículo vendido no sistema.</span>'}</div>`;
+    return;
+  }
+
+  const rot = {financiamento:'Retorno de financiamento', varejo:'Bônus de varejo (DVE)', outro:'Outro bônus'};
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th>Veículo</th><th>Tipo</th><th>Pagador</th><th>Competência</th>
+      <th class="num">Valor</th><th class="num">Recebido</th><th class="num">Falta</th><th>Situação</th>
+    </tr></thead><tbody>
+    ${contas.map(c=>{
+      const rec = recebido(c), saldo = Math.max(0,(+c.valor||0)-rec);
+      const venc = c.vencimento && diasAte(c.vencimento) < 0 && saldo>0.005;
+      return `<tr>
+        <td><b>${esc(c.chassi||'')}</b><div class="hint" style="margin:0">${esc(c.modelo||'')}</div></td>
+        <td>${esc(rot[c.familiaBonus]||c.tipoBonus||'Bônus')}${c.dveRef?`<div class="hint" style="margin:0">${/^dve/i.test(String(c.dveRef).trim())?esc(c.dveRef):'DVE '+esc(c.dveRef)}</div>`:''}</td>
+        <td>${esc(c.pagador||'')}</td>
+        <td>${esc(c.competencia||'—')}</td>
+        <td class="num">${brl(c.valor)}</td>
+        <td class="num ${rec>0.005?'pos':''}">${brl(rec)}</td>
+        <td class="num ${saldo>0.005?'amb':'pos'}"><b>${brl(saldo)}</b></td>
+        <td><span class="tag ${saldo<=0.005?'t-quitado':venc?'t-vencido':'t-aberto'}">${
+          saldo<=0.005?'✔ Recebido':venc?'⏰ Vencido':'Em aberto'}</span></td>
+      </tr>`;
+    }).join('')}</tbody></table></div>
+    <div class="hint">${contas.length} bônus · total ${brl(total)} · falta receber ${brl(aberto)}</div>`;
 }
 
 /* ============================================================
