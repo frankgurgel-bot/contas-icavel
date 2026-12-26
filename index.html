@@ -399,8 +399,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.4.3</div>
-  <script>const VERSAO_SISTEMA = '0.4.3';</script>
+  <div class="logo-sub">Contas a Receber · v0.4.6</div>
+  <script>const VERSAO_SISTEMA = '0.4.6';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -462,7 +462,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.4.3</span>
+      <span class="verchip" title="versão em uso">v0.4.6</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -5674,6 +5674,24 @@ function vendaTravadaPorConc(v){
    registrar um recebimento NOVO não altera nada do que já foi conciliado. */
 function exigirVendaEditavel(v, oQue){
   if(!v) return true;
+  /* ============================================================
+     DEPOIS DO FATURAMENTO (Dr. Frank, 26/12/2026)
+     ------------------------------------------------------------
+     "após o faturamento do carro não há como mudar a parte do banco
+      financeiro, mas a parte do cliente pode, desde que não tenha
+      mudança de preços de venda".
+     Ou seja: faturado o carro, a venda deixa de ser uma coisa só e passa
+     a ter duas metades:
+       · FINANCIAMENTO (o banco) — fechado: valor, banco, vencimento e a
+         forma de recebimento não mudam mais;
+       · CLIENTE (entrada / à vista / parcelas do cliente) — continua
+         editável (parcelar, trocar vencimento, registrar recebimento),
+         mas o valor dele não pode passar do que era, porque isso seria
+         mudar o preço da venda.
+     Quem decide parcela a parcela é tituloTravadoPeloFaturamento(t),
+     chamada antes de alterar/excluir cada título.
+     Venda NÃO faturada segue a regra antiga (só a conciliação trava).
+     ============================================================ */
   const t = vendaTravadaPorConc(v);
   if(!t.travada) return true;
   const acao = oQue || 'alterar a venda';
@@ -5684,6 +5702,76 @@ function exigirVendaEditavel(v, oQue){
     'Para ' + acao + ', o MASTER precisa primeiro RETIRAR a conciliação ' +
     '(Dossiê da venda → 🔓 Retirar conciliação).');
   return false;
+}
+
+/* ============================================================
+   A VENDA FOI FATURADA AO CLIENTE?
+   Olha o que existe de verdade no sistema, sem inventar campo novo:
+   a nota do cliente marcada na venda (nf + data da NF), a venda que veio
+   de venda direta (a fábrica faturou no nome do cliente) ou o pedido
+   faturado daquele chassi.
+   ============================================================ */
+function vendaFaturada(v){
+  if(!v) return {faturada:false};
+  /* O FATO é a data da nota de venda (nfEm): só a data diz que a nota
+     saiu. Ter um número no campo da venda NÃO quer dizer faturada — até
+     agora havia venda sem o número da NF de venda, e um número antigo ali
+     não pode fechar a venda (Dr. Frank, 26/12/2026). */
+  const data = String(v.nfEm || v.dataNf || v.faturadoEm || '').trim();
+  if(data) return {faturada:true, data, nf:String(v.nf||'').trim(), origem:'NF de venda'};
+  /* venda direta: a própria fábrica faturou no nome do cliente */
+  if(v.origemPedido || v.refaturado)
+    return {faturada:true, data:data||String(v.data||''), nf:String(v.nf||'').trim(), origem:'venda direta'};
+  return {faturada:false};
+}
+/* a parcela é de financiamento bancário? */
+function tituloEhFinanciamento(t){
+  if(!t) return false;
+  const f = (typeof formaReceb === 'function') ? formaReceb(t.formaId) : null;
+  if(f) return !!f.comBanco;
+  const nome = String(t.formaNome || t.tipoNome || '');
+  if(/financiamento/i.test(nome)) return true;
+  return !!t.bancoId || !!t.bancoNome;
+}
+/* chamar antes de ALTERAR ou EXCLUIR um título. true = pode.
+   Faturo a venda: o financiamento congela; a parte do cliente só não pode
+   mudar de valor. */
+function tituloTravadoPeloFaturamento(t, oQue){
+  if(!t) return true;
+  const v = t.vendaId ? (typeof venda === 'function' ? venda(t.vendaId) : null) : null;
+  if(!v) return true;
+  const f = vendaFaturada(v);
+  if(!f.faturada) return true;
+  if(tituloEhFinanciamento(t)){
+    alert('Esta venda já está FATURADO CLIENTE' + (f.data ? ' (NF de venda de ' + fmtDataCurta(f.data) + ')' : '') + '.\n\n' +
+      'A parcela de FINANCIAMENTO BANCÁRIO não muda depois do faturamento: valor, banco e ' +
+      'vencimento ficam como o banco recebeu.\n\n' +
+      'A parte do CLIENTE (entrada, à vista, parcelas dele) continua podendo ser alterada e ' +
+      'recebida normalmente.');
+    return false;
+  }
+  /* parte do cliente: pode mexer, desde que não mexa no preço da venda */
+  if(oQue === 'excluir'){
+    alert('Esta venda já está FATURADO CLIENTE.\n\nA parcela do cliente não pode ser EXCLUÍDA ' +
+      '(o valor da venda não muda depois do faturamento).\n\n' +
+      'Você pode alterar o vencimento, parcelar e registrar o recebimento.');
+    return false;
+  }
+  return true;
+}
+/* texto curto para o cabeçalho do dossiê */
+function fmtDataCurta(d){
+  if(!d) return '';
+  const p = String(d).slice(0,10).split('-');
+  return p.length===3 ? p[2]+'/'+p[1]+'/'+p[0] : String(d);
+}
+/* SOMA-TETO da parte do cliente depois do faturamento: o que os títulos
+   do cliente somavam quando a venda foi faturada. Alterar um título acima
+   disso é mudar o preço da venda — não pode. */
+function tetoDoClienteFaturado(v){
+  if(!v) return 0;
+  const ts = (typeof titulosDaVenda==='function') ? titulosDaVenda(v.id) : (DB.titulos||[]).filter(t=>t.vendaId===v.id);
+  return Math.round(ts.filter(t=>!tituloEhFinanciamento(t)).reduce((s,t)=>s+(+t.valor||0),0)*100)/100;
 }
 /* REGISTRAR RECEBIMENTO NOVO NOVA numa venda conciliada (Dr. Frank, 25/12/2026).
    A venda pode ser paga em partes: o cliente paga a entrada hoje, o financiamento
@@ -6075,6 +6163,19 @@ function normalize(){
     /* títulos novos guardam a forma de recebimento; os antigos caem no tipo */
     if(!t.formaNome) t.formaNome = t.tipoNome || 'Outro';
     if(!t.vencimento) t.vencimento = t.emissao || hoje();
+    /* FINANCIAMENTO BANCÁRIO → O PAGADOR É O BANCO (Dr. Frank, 26/12/2026).
+       Título cuja forma de recebimento é a de financiamento bancário e que
+       já tem o banco escolhido passa a ter o banco como pagador. Sem o banco
+       escolhido, o pagador que estiver lá é preservado. */
+    if(t.bancoId && typeof bancoDe === 'function'){
+      const b = bancoDe(t.bancoId);
+      const f = (typeof formaReceb === 'function') ? formaReceb(t.formaId) : null;
+      const ehFinanciamento = !!(f && f.comBanco) || /financiamento/i.test(String(t.formaNome||t.tipoNome||''));
+      if(b && b.nome && ehFinanciamento && t.pagador !== b.nome){
+        t.pagadorAntigo = t.pagadorAntigo || t.pagador || '';
+        t.pagador = b.nome;
+      }
+    }
   });
   DB.recebimentos.forEach(r=>{ r.valor = +r.valor || 0; });
   DB.veiculos = DB.veiculos || [];
@@ -6544,12 +6645,15 @@ function etiquetaEmpresaForm(){
   try{
     if(typeof empresaAtiva!=='function') return '';
     const e = empresaAtiva() || {};
-    if(!e.l) return '';
+    if(!e.l && !e.k) return '';
+    /* aqui vale o nome com que a empresa é chamada (ICAVEL / ASSISVEL),
+       não o rótulo completo do cadastro (Dr. Frank, 25/12/2026) */
+    const nome = (typeof nomeCurtoEmpresa === 'function') ? nomeCurtoEmpresa(e) : (e.l||'');
     const cores = {assisvel:'#f59e0b', icavel_matriz:'#3b82f6', icavel_filial:'#22c55e'};
     const c = cores[e.k] || '#64748b';
     return `<span style="display:inline-block;margin-left:8px;padding:1px 9px;border-radius:999px;
       background:${c}22;border:1px solid ${c};color:${c};font-size:10.5px;font-weight:800;
-      letter-spacing:.06em;text-transform:uppercase;vertical-align:middle">🏢 ${esc(e.l)}</span>`;
+      letter-spacing:.06em;text-transform:uppercase;vertical-align:middle">🏢 ${esc(nome)}</span>`;
   }catch(err){ return ''; }
 }
 function modal(tituloTxt, corpo, onSave, wide){
@@ -6817,7 +6921,7 @@ function formVenda(id){
     <div class="fld"><label>CPF/CNPJ</label><input id="m-doc" value="${esc(v.doc||'')}" data-mask="doc"></div>
     <div class="fld"><label>Vendedor</label><input id="m-vendedor" value="${esc(v.vendedor||'')}" list="dl-vend">
       <datalist id="dl-vend">${DB.vendedores.map(x=>`<option value="${esc(x.nome)}">`).join('')}</datalist></div>
-    <div class="fld"><label>Nota fiscal / pedido</label><input id="m-nf" value="${esc(v.nf||'')}"></div>
+    <div class="fld"><label>Nº da NF de venda (cliente)</label><input id="m-nf" value="${esc(v.nf||'')}" placeholder="opcional"></div>
     <div class="fld full"><label>Observações</label><textarea id="m-obs" rows="2">${esc(v.obs||'')}</textarea></div>
   </div>`, ()=>{
     const chassi = val('m-chassi').trim().toUpperCase();
@@ -6830,6 +6934,53 @@ function formVenda(id){
     else DB.vendas.push(Object.assign({id:uid()}, d));
     save(); fechar(); renderAll();
   });
+}
+
+/* ============================================================
+   MARCAR A NOTA DO CLIENTE (Dr. Frank, 26/12/2026)
+   É o que diz ao sistema que o carro saiu faturado. A partir daí o
+   financiamento bancário fecha e a parte do cliente só se reorganiza
+   (sem mudar o preço da venda).
+   ============================================================ */
+function formFaturamentoVenda(id){
+  if(!precisaPermissao('vendas','edit')) return;
+  const v = venda(id); if(!v) return;
+  const f = (typeof vendaFaturada === 'function') ? vendaFaturada(v) : {faturada:false};
+  modal('Faturado Cliente · NF de venda','<div class="grid">'+
+    '<div class="fld full"><div class="hint" style="margin:0">'+
+      'Aqui é o <b>Faturado Cliente</b>: a nota de venda, no nome do cliente. '+
+      'Não confundir com o <b>Faturado Fábrica</b>, que é a nota da fábrica no recebimento do carro.<br>'+
+      'Depois de marcar, o sistema fecha a parte do financiamento e mantém a parte do cliente editável. '+
+      'A data da NF é o que vale como faturamento — sem ela, a venda continua livre para alterar.</div></div>'+
+    '<div class="fld"><label>Nº da NF de venda</label>'+
+      '<input id="fz-nf" value="'+esc(v.nf||'')+'" placeholder="número da NF de venda"></div>'+
+    '<div class="fld"><label>Data da NF de venda</label>'+
+      '<input id="fz-data" type="date" value="'+esc(v.nfEm || v.dataNf || (f.faturada?f.data:'') || hoje())+'"></div>'+
+    '<div class="fld full"><div class="hint" style="margin:0">Valor da venda: <b>'+brl(valorDaVenda(v))+'</b> · '+
+      'parte do cliente: <b>'+brl(tetoDoClienteFaturado(v))+'</b> · '+
+      'financiamento: <b>'+brl((typeof titulosDaVenda==='function'?titulosDaVenda(id):[]).filter(x=>tituloEhFinanciamento(x)).reduce((s,x)=>s+(+x.valor||0),0))+'</b></div></div>'+
+    (f.faturada ? '<div class="fld full"><button class="b sec" onclick="tirarFaturamentoVenda(\''+id+'\')">↩ Desmarcar faturamento (master)</button></div>' : '')+
+    '</div>', ()=>{
+      const nf = (val('fz-nf')||'').trim();
+      const data = val('fz-data') || '';
+      /* A DATA da NF é o que marca o faturamento. O número pode ficar em
+         branco: há venda antiga que ainda não tem o número da NF de venda
+         (o Dr. Frank vai completar depois) e nem por isso deixa de estar
+         FATURADO CLIENTE. */
+      if(!data) return alert('Informe a data da NF de venda — é ela que marca o faturamento.');
+      v.nf = nf; v.nfEm = data;
+      if(typeof logAcao==='function') logAcao('Marcou o faturamento ao cliente','vendas', v.chassi+' · NF '+nf);
+      save(); fechar(); renderAll(); dossie(id);
+    });
+}
+/* desmarcar o faturamento (só o master, é uma correção de registro) */
+function tirarFaturamentoVenda(id){
+  if(!usuarioEhMaster()) return alert('Só o master pode desmarcar o faturamento de uma venda.');
+  const v = venda(id); if(!v) return;
+  if(!confirm('Desmarcar o faturamento desta venda?\n\nA venda volta a aceitar alteração em tudo — use só para corrigir um registro errado.')) return;
+  v.nfEm = ''; v.dataNf = ''; v.faturadoEm = '';
+  if(typeof logAcao==='function') logAcao('Desmarcou o faturamento ao cliente','vendas', v.chassi);
+  save(); fechar(); renderAll(); dossie(id);
 }
 
 function excluirVenda(id){
@@ -6872,6 +7023,16 @@ function dossie(id){
         <div class="s">${q.b.existe?'recebido '+esc(rq.bonus)+' · pagador: '+esc([...new Set(q.b.contas.map(c=>c.pagador||'—'))].join(', ')):'nada a receber à parte'}</div></div>
     </div>
     <div class="hint" style="margin:-6px 0 14px">${esc(seloQuitacao(v))}</div>
+    ${(()=>{ const f = (typeof vendaFaturada==='function') ? vendaFaturada(v) : {faturada:false};
+      if(!f.faturada) return `<div class="hint" style="margin:-6px 0 14px">
+        🧾 Ainda <b>sem Faturado Cliente</b> (sem a NF de venda) — enquanto não faturar, a venda toda pode ser alterada.
+        ${pode('vendas','edit')?`<button class="b sm sec" style="margin-left:6px" onclick="formFaturamentoVenda('${v.id}')">🧾 Marcar faturamento</button>`:''}</div>`;
+      return `<div class="hint" style="margin:-6px 0 14px;background:#fff7e6;border-left:3px solid #f59e0b;padding:8px 10px;border-radius:6px">
+        🧾 <b>Faturado Cliente</b>${f.data?' em '+fmtDataCurta(f.data):''}${f.nf?' · NF de venda '+esc(f.nf):' · <span class="amb">sem o nº da NF de venda</span>'} (${esc(f.origem)}).
+        A parte do <b>financiamento bancário</b> está fechada — valor, banco e vencimento não mudam.
+        A parte do <b>cliente</b> (${brl(tetoDoClienteFaturado(v))}) pode ser alterada e recebida, sem aumentar o total.
+        ${pode('vendas','edit')?`<button class="b sm sec" style="margin-left:6px" onclick="formFaturamentoVenda('${v.id}')">✏️ Corrigir faturamento</button>`:''}</div>`;
+    })()}
     ${(typeof vendaTravadaPorConc==='function' && vendaTravadaPorConc(v).travada) ? `
       <div class="hint neg" style="margin:-6px 0 14px;border:1px solid var(--line2);border-radius:8px;padding:8px 10px">
         🔒 <b>Venda conciliada</b> — ${vendaTravadaPorConc(v).n} recebimento(s) conciliado(s).
@@ -6932,13 +7093,24 @@ function formPlano(vendaId){
   if(!precisaPermissao('titulos','edit')) return;
   const v = venda(vendaId); if(!v) return;
   if(typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(v)) return;
+  /* FATURADO: a parte do cliente continua editável, o financiamento não
+     (Dr. Frank, 26/12/2026). O aviso abaixo diz o que vale nesta venda. */
+  const fatP = (typeof vendaFaturada === 'function') ? vendaFaturada(v) : {faturada:false};
   const restante = Math.max(0, valorDaVenda(v) - somaTitulos(vendaId));
   PLANO = [];
   modal('Plano de recebimento · '+esc(v.chassi||''), `
     <p class="hint" style="margin:0 0 12px">Valor da venda <b>${brl(valorDaVenda(v))}</b> · já lançado <b>${brl(somaTitulos(vendaId))}</b> · <b>restante ${brl(restante)}</b>.
     Defina cada valor que será recebido, com o tipo de recebimento e o vencimento.</p>
+    ${fatP.faturada ? `<p class="hint" style="margin:0 0 12px;background:#fff7e6;border-left:3px solid #f59e0b;padding:8px 10px;border-radius:6px">
+      <b>Venda faturada${fatP.data?' em '+fmtDataCurta(fatP.data):''}.</b>
+      A parte do <b>financiamento bancário</b> fica fechada — valor, banco e vencimento não mudam.
+      A parte do <b>cliente</b> pode ser alterada (vencimento, parcelamento e recebimento), sem aumentar o
+      total do cliente (${brl(typeof tetoDoClienteFaturado==='function'?tetoDoClienteFaturado(v):0)}), porque isso seria mudar o preço da venda.</p>` : ''}
     <div class="grid" style="margin-bottom:12px">
-      <div class="fld"><label>Tipo padrão das novas linhas</label><select id="pl-tipo">${DB.tipos.map(t=>`<option value="${t.id}">${esc(t.nome)}</option>`).join('')}</select></div>
+      <div class="fld"><label>Tipo padrão das novas linhas</label><select id="pl-tipo">${
+        DB.tipos.filter(t=>!fatP.faturada || !(typeof ehTipoDeBanco==='function' && ehTipoDeBanco(t.id, t.nome)))
+          .map(t=>`<option value="${t.id}">${esc(t.nome)}</option>`).join('')
+      }</select>${fatP.faturada?'<div class="hint" style="margin:2px 0 0;font-size:10.5px">financiamento fechado pelo faturamento</div>':''}</div>
       <div class="fld"><label>Pagador padrão</label><select id="pl-pagador"><option value="">—</option>${DB.pagadores.map(p=>`<option>${esc(p.nome)}</option>`).join('')}</select></div>
       <div class="fld"><label>Parcelar restante em</label><input id="pl-nx" type="number" min="1" step="1" placeholder="ex.: 3"></div>
       <div class="fld"><label>1º vencimento</label><input id="pl-dt" type="date" value="${v.data||hoje()}"></div>
@@ -6958,20 +7130,98 @@ function formPlano(vendaId){
   else addLinha();
 }
 function somarDias(d, n){ const x = new Date((d||hoje())+'T12:00'); x.setDate(x.getDate()+ (+n||0)); return x.toISOString().slice(0,10); }
+/* ============================================================
+   FINANCIAMENTO BANCÁRIO → O PAGADOR É O BANCO (Dr. Frank, 26/12/2026)
+   Estes dois helpers são usados pelos três lugares que lançam parcela:
+   a venda (cre-vender.js), o plano de recebimento e o título avulso.
+   ============================================================ */
+/* ATENÇÃO: o plano de recebimento ainda usa a lista antiga (DB.tipos) e a
+   venda usa a nova (DB.formasReceb). A mesma forma aparece nas duas, com
+   nomes iguais, então a busca cai para o NOME quando o id não está na nova.
+   Sem isso a linha de financiamento lançada pelo plano ficava sem banco. */
+function formaDoTipo(tipoId, nome){
+  const f = (typeof formaReceb === 'function') ? formaReceb(tipoId) : null;
+  if(f) return f;
+  const n = String(nome||'').trim().toLowerCase();
+  if(!n) return null;
+  return (DB.formasReceb||[]).find(x=>String(x.nome||'').trim().toLowerCase()===n) || null;
+}
+function ehTipoDeBanco(tipoId, nome){
+  const f = formaDoTipo(tipoId, nome);
+  if(f) return !!f.comBanco;
+  return /financiamento/i.test(String(nome||''));
+}
+/* banco do cadastro da forma de recebimento (o primeiro), para quando a
+   linha não tem um banco escolhido: pergunta em vez de gravar o cliente */
+function bancoPadraoDaForma(tipoId, nome){
+  if(!ehTipoDeBanco(tipoId, nome)) return null;
+  const bs = DB.bancos || [];
+  return bs.length ? bs[0] : null;
+}
+/* se o pagador digitado é o nome de um banco do cadastro, devolve o nome */
+function bancoDoPagadorDaLinha(l){
+  const p = String((l||{}).pagador||'').trim().toLowerCase();
+  if(!p) return '';
+  const b = (DB.bancos||[]).find(x=>String(x.nome||'').trim().toLowerCase()===p);
+  return b ? b.nome : '';
+}
+/* ao gravar, resolve o pagador da linha de financiamento */
+function pagadorDeFinanciamento(tipoId, nomeTipo, bancoId, pagadorDigitado){
+  if(!ehTipoDeBanco(tipoId, nomeTipo)) return {pagador: pagadorDigitado || '', banco: ''};
+  let b = bancoId && typeof bancoDe === 'function' ? bancoDe(bancoId) : null;
+  if(!b) b = bancoPadraoDaForma(tipoId, nomeTipo);
+  const nome = (b && b.nome) || String(pagadorDigitado||'').trim();
+  return {pagador: nome, banco: nome};
+}
 function addLinha(d){
   d = d || {};
-  PLANO.push({tipoId: d.tipoId || (document.getElementById('pl-tipo')||{}).value || DB.tipos[0].id,
-    pagador: d.pagador!=null ? d.pagador : ((document.getElementById('pl-pagador')||{}).value||''),
+  const tipoIdNova = d.tipoId || (document.getElementById('pl-tipo')||{}).value || DB.tipos[0].id;
+  const tipoNomeNova = ((DB.tipos||[]).find(x=>x.id===tipoIdNova)||{}).nome || '';
+  const pagDigitado = d.pagador!=null ? d.pagador : ((document.getElementById('pl-pagador')||{}).value||'');
+  const pfin = pagadorDeFinanciamento(tipoIdNova, tipoNomeNova, '', pagDigitado);
+  PLANO.push({tipoId: tipoIdNova,
+    pagador: pfin.pagador,
+    bancoNome: pfin.banco || '',
     valor: d.valor!=null ? +d.valor : '', vencimento: d.vencimento || (document.getElementById('pl-dt')||{}).value || hoje(),
     documento:''});
   renderPlano();
 }
 function rmLinha(i){ PLANO.splice(i,1); renderPlano(); }
 function setLinha(i, campo, valor){
-  PLANO[i][campo] = campo==='valor' ? (valor===''?'':+valor) : valor; renderPlano(); return;
+  if(!PLANO[i]) return;
+  PLANO[i][campo] = campo==='valor' ? (valor===''?'':+valor) : valor;
+  if(campo === 'tipoId'){
+    /* mudou a forma de recebimento desta linha */
+    const l = PLANO[i];
+    const nome = ((DB.tipos||[]).find(x=>x.id===valor)||{}).nome || '';
+    if(ehTipoDeBanco(valor, nome)){
+      /* virou financiamento: o pagador passa a ser o banco */
+      const b = bancoPadraoDaForma(valor, nome);
+      if(b){ l.pagador = b.nome; l.bancoNome = b.nome; l.bancoId = b.id; }
+    } else {
+      /* saiu do financiamento: o pagador do banco não vale mais */
+      const antes = l.bancoNome || bancoDoPagadorDaLinha(l) || '';
+      if(antes && String(l.pagador||'') === antes) l.pagador = '';
+      l.bancoNome = ''; l.bancoId = '';
+    }
+  }
+  if(campo === 'pagador'){
+    const l = PLANO[i];
+    const nome = ((DB.tipos||[]).find(x=>x.id===l.tipoId)||{}).nome || '';
+    if(ehTipoDeBanco(l.tipoId, nome)){
+      const alvo = l.bancoNome || (bancoPadraoDaForma(l.tipoId,nome)||{}).nome || '';
+      if(alvo && valor !== alvo){
+        alert('Esta linha é financiamento bancário: o pagador é o banco (' + alvo + ').\n\nPara mudar quem paga, escolha outro tipo de recebimento.');
+        l.pagador = alvo;
+      }
+    }
+  }
+  renderPlano(); return;
 }
 function renderPlano(){
-  document.getElementById('pl-linhas').innerHTML = `<table class="tbl"><thead><tr>
+  const alvo = document.getElementById('pl-linhas');
+  if(!alvo) return;   /* a tela do plano não está aberta */
+  alvo.innerHTML = `<table class="tbl"><thead><tr>
     <th>Tipo de recebimento</th><th>Pagador</th><th>Vencimento</th><th style="width:130px">Valor (R$)</th><th>Documento</th><th></th></tr></thead><tbody>
     ${PLANO.map((l,i)=>`<tr>
       <td><select onchange="setLinha(${i},'tipoId',this.value)">${DB.tipos.map(t=>`<option value="${t.id}" ${l.tipoId===t.id?'selected':''}>${esc(t.nome)}</option>`).join('')}</select></td>
@@ -7005,9 +7255,42 @@ function salvarPlano(vendaId){
   if(typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(vendaId))) return;
   const linhas = PLANO.filter(l=>(+l.valor||0) > 0.005);
   if(!linhas.length) return alert('Adicione ao menos uma linha com valor.');
+  /* ============================================================
+     VENDA FATURADA (Dr. Frank, 26/12/2026)
+     O plano de recebimento só pode acrescentar a parte do CLIENTE, e sem
+     passar do que ela já somava; nenhuma linha de FINANCIAMENTO BANCÁRIO
+     entra depois do faturamento (o banco já fechou).
+     ============================================================ */
+  const vPl = venda(vendaId);
+  if(vPl && typeof vendaFaturada === 'function' && vendaFaturada(vPl).faturada){
+    const fin = linhas.filter(l=>tituloEhFinanciamento(l));
+    if(fin.length){
+      return alert('Esta venda já foi FATURADA.\n\nNenhuma parcela de financiamento bancário entra ' +
+        'depois do faturamento — o banco já fechou o valor.\n\n' +
+        'Lance apenas a parte do cliente (entrada, à vista ou parcelas dele).');
+    }
+    const teto = tetoDoClienteFaturado(vPl);
+    /* o teto vale para o TOTAL do cliente: o que já está lançado MAIS as
+       linhas novas não pode passar do que a parte do cliente somava */
+    const jaLancadoDoCliente = (typeof titulosDaVenda==='function'?titulosDaVenda(vendaId):[])
+      .filter(x=>!tituloEhFinanciamento(x)).reduce((s,x)=>s+(+x.valor||0),0);
+    const totalNovo = linhas.reduce((s,l)=>s+(+l.valor||0),0);
+    const jaLancadoOk = (typeof titulosDaVenda==='function') ? jaLancadoDoCliente : 0;
+    if(totalNovo > (teto - jaLancadoOk) + 0.005){
+      return alert('Esta venda já foi FATURADA.\n\nA parte do cliente soma ' + brl(teto) +
+        (jaLancadoOk > 0.005 ? ' e já está lançado ' + brl(jaLancadoOk) : '') +
+        '. Este plano soma ' + brl(totalNovo) + ' — acima disso seria mudar o preço da venda.\n\n' +
+        'Espaço que ainda cabe na parte do cliente: ' + brl(Math.max(0, teto - jaLancadoOk)) + '.');
+    }
+  }
   linhas.forEach(l=>{
     const t = tipo(l.tipoId) || {};
-    DB.titulos.push({id:uid(), vendaId, tipoId:l.tipoId, tipoNome:t.nome||'Outro', pagador:l.pagador||'',
+    const f = (typeof formaReceb === 'function') ? formaReceb(l.tipoId) : null;
+    const pfin = pagadorDeFinanciamento(l.tipoId, (f&&f.nome)||t.nome, l.bancoId, l.pagador);
+    DB.titulos.push({id:uid(), vendaId, tipoId:l.tipoId, tipoNome:t.nome||'Outro',
+      formaId: l.tipoId || '', formaNome: (f&&f.nome) || t.nome || 'Outro',
+      bancoId: l.bancoId || '', bancoNome: pfin.banco || '',
+      pagador: pfin.pagador,
       documento:l.documento||'', valor:+l.valor, emissao: venda(vendaId).data || hoje(), vencimento:l.vencimento||hoje(), obs:''});
   });
   save(); fechar(); renderAll(); dossie(vendaId);
@@ -7065,6 +7348,8 @@ function formTitulo(id, vendaIdFixo){
   if(!precisaPermissao('titulos', id?'edit':'edit')) return;
   const t = id ? titulo(id) || {} : {};
   if(id && t.vendaId && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(t.vendaId))) return;
+  /* venda faturada: a parcela do financiamento não muda; a do cliente continua */
+  if(id && typeof tituloTravadoPeloFaturamento === 'function' && !tituloTravadoPeloFaturamento(t, 'alterar')) return;
   const vOpts = DB.vendas.map(v=>`<option value="${v.id}" ${(t.vendaId||vendaIdFixo)===v.id?'selected':''}>${esc(v.chassi)} — ${esc(v.cliente||'sem cliente')}</option>`).join('');
   if(!vOpts) return alert('Cadastre uma venda primeiro.');
   modal(id?'Editar título':'Novo título', `<div class="grid">
@@ -7080,8 +7365,32 @@ function formTitulo(id, vendaIdFixo){
     const valor = valorMoeda('m-valor');
     if(!valor) return alert('Informe o valor do título.');
     const tp = tipo(val('m-tipo'));
-    const d = {vendaId: id ? t.vendaId : val('m-venda'), tipoId:val('m-tipo'), tipoNome: tp?tp.nome:'Outro',
-      pagador:val('m-pagador'), valor, emissao:val('m-emissao'), vencimento:val('m-venc'), documento:val('m-doc').trim(), obs:val('m-obs')};
+    const f = (typeof formaReceb === 'function') ? formaReceb(val('m-tipo')) : null;
+    /* FINANCIAMENTO BANCÁRIO → O PAGADOR É O BANCO (Dr. Frank, 26/12/2026).
+       Vale também para título lançado à mão: escolhida a forma de
+       financiamento, quem paga é o banco, não o cliente. */
+    const pfin = pagadorDeFinanciamento(val('m-tipo'), (f&&f.nome)||(tp&&tp.nome), '', val('m-pagador'));
+    const d = {vendaId: id ? t.vendaId : val('m-venda'), tipoId:val('m-tipo'),
+      tipoNome: tp?tp.nome:'Outro',
+      formaId: val('m-tipo'), formaNome: (f&&f.nome)||(tp&&tp.nome)||'Outro',
+      bancoId: '', bancoNome: pfin.banco || '',
+      pagador: pfin.pagador, valor, emissao:val('m-emissao'), vencimento:val('m-venc'), documento:val('m-doc').trim(), obs:val('m-obs')};
+    /* FATURADO: a parte do cliente pode ser reorganizada, nunca aumentada
+       (aumentar seria mudar o preço da venda). */
+    if(typeof vendaFaturada === 'function'){
+      const vv = venda(id ? t.vendaId : val('m-venda'));
+      if(vv && vendaFaturada(vv).faturada && !tituloEhFinanciamento(d)){
+        const teto = tetoDoClienteFaturado(vv);
+        const jaDoCliente = (typeof titulosDaVenda==='function'?titulosDaVenda(vv.id):[])
+          .filter(x=>!tituloEhFinanciamento(x) && x.id!==(id||''))
+          .reduce((s,x)=>s+(+x.valor||0),0);
+        if(jaDoCliente + valor > teto + 0.005){
+          return alert('Esta venda já foi FATURADA.\n\nA parte do cliente soma ' + brl(teto) +
+            ' e não pode passar disso — aumentar seria mudar o preço da venda.\n\n' +
+            'Neste título o valor máximo é ' + brl(Math.max(0, teto - jaDoCliente)) + '.');
+        }
+      }
+    }
     if(id) Object.assign(titulo(id), d);
     else DB.titulos.push(Object.assign({id:uid()}, d));
     save(); fechar(); renderAll();
@@ -7091,6 +7400,8 @@ function excluirTitulo(id){
   if(!precisaPermissao('titulos','del')) return;
   const t = titulo(id); if(!t) return;
   if(t.vendaId && typeof exigirVendaEditavel === 'function' && !exigirVendaEditavel(venda(t.vendaId))) return;
+  /* venda faturada: excluir título mudaria o preço da venda — não pode */
+  if(t.vendaId && typeof tituloTravadoPeloFaturamento === 'function' && !tituloTravadoPeloFaturamento(t, 'excluir')) return;
   const bs = DB.recebimentos.filter(r=>r.tituloId===id);
   if(!confirm(`Excluir o título “${t.tipoNome}” de ${brl(t.valor)}?${bs.length?'\n\n'+bs.length+' baixa(s) vinculada(s) também serão apagadas.':''}`)) return;
   DB.recebimentos = DB.recebimentos.filter(r=>r.tituloId!==id);
@@ -7763,7 +8074,7 @@ function imprimirFicha(id){
   <div class="mut" style="text-align:right">Chassi <b>${esc(v.chassi||'—')}</b><br>${esc(v.veiculo||'')}</div></div>
   <div><span class="box"><b>Cliente:</b> ${esc(v.cliente||'—')}</span>${v.doc?`<span class="box"><b>CPF/CNPJ:</b> ${esc(v.doc)}</span>`:''}
   <span class="box"><b>Venda:</b> ${fmt(v.data)}</span><span class="box"><b>Vendedor:</b> ${esc(v.vendedor||'—')}</span>
-  ${v.nf?`<span class="box"><b>NF/pedido:</b> ${esc(v.nf)}</span>`:''}</div>
+  ${v.nf?`<span class="box"><b>NF de venda:</b> ${esc(v.nf)}${v.nfEm?' · '+fmtDataCurta(v.nfEm):''}</span>`:''}</div>
   <h2>Situação</h2>
   <table><tr><th>Valor da venda</th><th>Total em títulos</th><th>Recebido</th><th>Saldo</th><th>Situação</th></tr>
   <tr><td class="r">${brl(valorDaVenda(v))}</td><td class="r">${brl(total)}</td><td class="r">${brl(rec)}</td>
@@ -8373,7 +8684,7 @@ function formVeiculo(chassi){
     <div class="fld"><label>Cor</label>
       ${campoCorHTML(v.cor)}</div>
     <div class="fld"><label>Ano/modelo</label><input id="v-ano" value="${esc(v.anoModelo||'')}" placeholder="2026/2027"></div>
-    <div class="fld"><label>Nota fiscal</label><input id="v-nf" value="${esc(v.nf||'')}"></div>
+    <div class="fld"><label>NF da fábrica</label><input id="v-nf" value="${esc(v.nf||'')}" placeholder="nota da fábrica (recebimento)"></div>
     <div class="fld"><label>Faturamento fábrica</label><input id="v-fat" type="date" value="${v.dataFaturamento||''}"></div>
     <div class="fld"><label>Pé da NF (R$)</label><input id="v-pen" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.peNF||''}"></div>
     <div class="fld"><label>Desconto em NF (R$)</label><input id="v-desc" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.descontoNF||''}">
@@ -9425,8 +9736,19 @@ const RECEB_MODULO = 'recebimento';
 /* OS NOMES SÃO OS DO DR. FRANK (25/12/2026) — não trocar por sinônimo.
    Ele descreveu o caminho: Faturado Fábrica → Embarcado →
    Chegou Avariado (oficina) ou Disponível. */
+/* ============================================================
+   DOIS "FATURADO" — NÃO CONFUNDIR (Dr. Frank, 26/12/2026)
+   ------------------------------------------------------------
+   1) FATURADO FÁBRICA — a nota da FÁBRICA, no recebimento do carro
+      (faturada → embarcado → avariado/oficina → disponível). É a etapa
+      daqui, e não tem nada a ver com a venda.
+   2) FATURADO CLIENTE — a nota de VENDA, no nome do cliente, com o
+      número da NF de venda (dossiê da venda → "Marcar faturamento").
+   As telas e as mensagens usam esses dois nomes por extenso, para não
+   parecer que são a mesma coisa.
+   ============================================================ */
 const RECEB_SIT = {
-  faturada:  {l:'🧾 Faturado Fábrica',            c:'#64748b', d:'A fábrica faturou — entra assim no cadastro do faturamento'},
+  faturada:  {l:'🧾 Faturado Fábrica',            c:'#64748b', d:'A fábrica faturou (nota da fábrica) — entra assim no cadastro do faturamento'},
   embarcado: {l:'📦 Embarcado',                   c:'#3b82f6', d:'A transportadora carregou, a caminho da loja'},
   oficina:   {l:'🔧 Chegou Avariado (oficina)',   c:'#ef4444', d:'Chegou com avaria — bloqueio oficina'},
   liberado:  {l:'✅ Disponível',                  c:'#22c55e', d:'Vistoriado e liberado para venda'}
@@ -10923,6 +11245,48 @@ const VENDA_TMP = {chassi:'', itens:[]};
 
 const tipoDe = id => DB.tipos.find(t=>t.id===id) || null;
 /* forma de recebimento que o plano começa usando (à vista) */
+/* ============================================================
+   FINANCIAMENTO BANCÁRIO → O PAGADOR É O BANCO
+   ------------------------------------------------------------
+   Dr. Frank, 26/12/2026: "se o veículo sendo vendido tiver financiamento
+   bancário o pagador será o Banco".
+   Regra: a parcela cuja forma de recebimento é um banco (aquele cadastro
+   marcado como "financiamento bancário", com o campo de banco) tem como
+   pagador o BANCO ESCOLHIDO — não o cliente, não a financeira digitada à
+   mão. Assim o título nasce com o pagador certo e a cobrança ("quem paga
+   essa parcela") fica óbvia; a parte à vista ou a prazo segue com o
+   pagador que o usuário escolher.
+   ============================================================ */
+function ehFormaBancaria(f){ return !!(f && f.comBanco); }
+/* nome do banco da parcela: o escolhido ou, se ainda não escolheu, a própria forma */
+function bancoDaParcela(it){
+  it = it || {};
+  if(!it.bancoId) return '';
+  const b = (typeof bancoDe==='function') ? bancoDe(it.bancoId) : null;
+  return (b && b.nome) || '';
+}
+/* o pagador que a parcela DEVE ter, conforme a forma */
+function pagadorDaParcela(it){
+  it = it || {};
+  const f = (typeof formaReceb==='function') ? formaReceb(it.formaId) : null;
+  if(ehFormaBancaria(f)){
+    const nb = bancoDaParcela(it);
+    if(nb) return nb;
+    /* banco ainda não escolhido: mantém o que estiver lá até escolher */
+    return String(it.pagador||'').trim();
+  }
+  return String(it.pagador||'').trim();
+}
+/* o banco do cadastro precisa estar na lista de pagadores, senão o título
+   fica com um pagador que não existe e não casa em relatório/lançamento.
+   Cadastra sozinho, igual às outras listas que se completam. */
+function garantirPagadorDoBanco(nome){
+  const n = String(nome||'').trim();
+  if(!n) return;
+  DB.pagadores = DB.pagadores || [];
+  if(DB.pagadores.some(p=>String(p.nome||'').toLowerCase() === n.toLowerCase())) return;
+  DB.pagadores.push({id: uid(), nome: n, tipo:'Financeira', origem:'banco'});
+}
 function formaPadraoVenda(){
   const lista = DB.formasReceb || [];
   const por = re => lista.find(t=>re.test(String(t.nome||'')));
@@ -10985,6 +11349,7 @@ function formVenderVeiculo(chassi){
   VENDA_TMP.clienteId = ''; VENDA_TMP.clienteNome = '';
   VENDA_TMP.clienteConfirmado = false;
   VENDA_TMP.itens = [{formaId: formaPadraoVenda(), bancoId:'', valor: 0, venc: hoje(), pagador:''}];
+  VENDA_TMP.itens.forEach(it=>{ it.pagador = pagadorDaParcela(it); });
   VENDA_TMP.troca = null;
 
   modal('Vender veículo · '+esc(v.chassi), `
@@ -11063,7 +11428,11 @@ function pintarPlanoVenda(){
       <th style="width:40px"></th></tr></thead><tbody>
     ${VENDA_TMP.itens.map((it,i)=>{
       const f = (typeof formaReceb==='function') ? formaReceb(it.formaId) : null;
-      const pedeBanco = !!(f && f.comBanco);
+      const pedeBanco = ehFormaBancaria(f);
+      /* FINANCIAMENTO: quem paga esta parcela é o banco escolhido.
+         O campo do banco só tem cadastro, então o pagador vem dele. */
+      const bancoNome = pedeBanco ? bancoDaParcela(it) : '';
+      const pagadorTravado = pedeBanco && !!bancoNome;
       return `
       <tr>
         <td>
@@ -11078,8 +11447,15 @@ function pintarPlanoVenda(){
         <td><input type="number" step="0.01" value="${(+it.valor||0).toFixed(2)}"
              oninput="planoMuda(${i},'valor',this.value)" style="text-align:right"></td>
         <td><input type="date" value="${it.venc||''}" onchange="planoMuda(${i},'venc',this.value)"></td>
-        <td><input value="${esc(it.pagador||'')}" placeholder="—" onchange="planoMuda(${i},'pagador',this.value)"
-             list="dl-vv-pag"><datalist id="dl-vv-pag">${DB.pagadores.map(p=>`<option value="${esc(p.nome)}">`).join('')}</datalist></td>
+        <td>${pagadorTravado
+          ? `<input value="${esc(bancoNome)}" readonly title="Financiamento bancário: quem paga esta parcela é o banco" style="background:#eef5ff;font-weight:600">
+             <div class="hint" style="margin:2px 0 0;font-size:10.5px">🏦 pagador = banco</div>`
+          : pedeBanco
+            ? `<input value="${esc(it.pagador||'')}" placeholder="escolha o banco" readonly style="background:#f5f5f5">
+               <div class="hint" style="margin:2px 0 0;font-size:10.5px">🏦 escolha o banco acima</div>`
+            : `<input value="${esc(it.pagador||'')}" placeholder="—" onchange="planoMuda(${i},'pagador',this.value)"
+                 list="dl-vv-pag"><datalist id="dl-vv-pag">${DB.pagadores.map(p=>`<option value="${esc(p.nome)}">`).join('')}</datalist>`}
+        </td>
         <td>${VENDA_TMP.itens.length>1?`<button class="b sm dang" onclick="planoRemove(${i})" title="Remover">🗑</button>`:''}</td>
       </tr>`;}).join('')}
     </tbody></table>
@@ -11109,19 +11485,48 @@ function pintarTotalPlano(){
 }
 function planoMudaForma(i, formaId){
   if(!VENDA_TMP.itens[i]) return;
-  VENDA_TMP.itens[i].formaId = formaId;
+  const it = VENDA_TMP.itens[i];
+  it.formaId = formaId;
   const f = (typeof formaReceb==='function') ? formaReceb(formaId) : null;
-  if(!f || !f.comBanco) VENDA_TMP.itens[i].bancoId = '';
+  if(!ehFormaBancaria(f)){
+    /* saiu do financiamento: o pagador do banco não vale mais */
+    it.bancoId = '';
+    if(it.pagador && it.pagador === it.pagadorDoBanco) it.pagador = '';
+    it.pagadorDoBanco = '';
+  }
+  it.pagador = pagadorDaParcela(it);
   pintarPlanoVenda();               // redesenha para mostrar/esconder o banco
 }
 function planoMuda(i, campo, valor){
   if(!VENDA_TMP.itens[i]) return;
-  VENDA_TMP.itens[i][campo] = campo === 'valor' ? (+valor||0) : valor;
-  pintarTotalPlano();
+  const it = VENDA_TMP.itens[i];
+  it[campo] = campo === 'valor' ? (+valor||0) : valor;
+  /* trocou o banco OU marcou/desmarcou a forma: o pagador acompanha */
+  if(campo === 'bancoId' || campo === 'formaId'){
+    const nb = bancoDaParcela(it);
+    if(nb){ it.pagador = nb; it.pagadorDoBanco = nb; }
+    else if(it.pagadorDoBanco){ it.pagador = ''; it.pagadorDoBanco = ''; }
+  }
+  if(campo === 'pagador'){
+    const f = (typeof formaReceb==='function') ? formaReceb(it.formaId) : null;
+    if(ehFormaBancaria(f)){
+      /* em financiamento o pagador é o banco: quem digitou na mão vira banco */
+      const nb = bancoDaParcela(it);
+      if(nb && String(it.pagador||'').trim() !== nb){
+        alert('Nesta parcela o pagador é o banco do financiamento: ' + nb +
+              '.\n\nPara trocar quem paga, escolha outro banco no campo acima, ou mude a forma de recebimento.');
+        it.pagador = nb;
+      }
+    }
+  }
+  if(campo === 'bancoId' || campo === 'formaId' || campo === 'pagador') pintarPlanoVenda();
+  else pintarTotalPlano();
 }
 function planoAdd(){
   const falta = Math.max(0, valorMoeda('vv-valor') - somaPlanoTmp());
-  VENDA_TMP.itens.push({formaId: formaPadraoVenda(), bancoId:'', valor: Math.round(falta*100)/100, venc: somarDias(hoje(),30), pagador:''});
+  const novo = {formaId: formaPadraoVenda(), bancoId:'', valor: Math.round(falta*100)/100, venc: somarDias(hoje(),30), pagador:''};
+  novo.pagador = pagadorDaParcela(novo);
+  VENDA_TMP.itens.push(novo);
   pintarPlanoVenda();
 }
 function planoRemove(i){
@@ -11137,11 +11542,13 @@ function planoParcelar(n){
   VENDA_TMP.itens = [];
   for(let i=1;i<=n;i++){
     const v = i === n ? Math.round((valor - base*(n-1))*100)/100 : base;
-    VENDA_TMP.itens.push({
+    const novo = {
       formaId: (DB.formasReceb||[]).find(f=>/a prazo/i.test(f.nome||''))?.id || formaPadraoVenda(),
       bancoId:'',
       valor: v, venc: somarDias(hoje(), 30*i), pagador:''
-    });
+    };
+    novo.pagador = pagadorDaParcela(novo);
+    VENDA_TMP.itens.push(novo);
   }
   pintarPlanoVenda();
 }
@@ -11309,8 +11716,19 @@ function salvarVendaVeiculo(){
   };
   DB.vendas.push(nova);
 
+  /* o banco do financiamento entra na lista de pagadores, se ainda não estiver */
+  itens.forEach(it=>{
+    const f = (typeof formaReceb==='function') ? formaReceb(it.formaId) : null;
+    if(ehFormaBancaria(f)){ const nb = bancoDaParcela(it); if(nb) garantirPagadorDoBanco(nb); }
+  });
+
   itens.forEach(it=>{
     const fm = (typeof formaReceb==='function') ? formaReceb(it.formaId) : null;
+    /* FINANCIAMENTO BANCÁRIO: o pagador do título é o BANCO (Dr. Frank, 26/12) */
+    if(ehFormaBancaria(fm)){
+      const nb = bancoDaParcela(it);
+      if(nb) it.pagador = nb;
+    }
     DB.titulos.push({
       id: uid(), vendaId: nova.id,
       /* A forma de recebimento é a classificação principal do título. */
@@ -11321,7 +11739,8 @@ function salvarVendaVeiculo(){
       /* tipoId/tipoNome seguem existindo para o que já lia por ali;
          na falta deles, cai para a forma de recebimento. */
       tipoId: it.tipoId || it.formaId || '', tipoNome: fm ? fm.nome : 'Outro',
-      pagador: it.pagador || '', valor: +it.valor, emissao: nova.data,
+      pagador: (ehFormaBancaria(fm) ? (bancoDaParcela(it) || it.pagador || '') : (it.pagador || '')),
+      valor: +it.valor, emissao: nova.data,
       vencimento: it.venc || nova.data, documento: '', obs: ''
     });
   });
