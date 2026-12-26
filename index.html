@@ -399,8 +399,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.4.6</div>
-  <script>const VERSAO_SISTEMA = '0.4.6';</script>
+  <div class="logo-sub">Contas a Receber · v0.4.7</div>
+  <script>const VERSAO_SISTEMA = '0.4.7';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -419,6 +419,7 @@
     <button data-v="pedidos">📝 Pedidos de venda direta</button>
     <button data-v="fases">🔄 Fases da venda direta</button>
     <button data-v="vendas">🚗 Carros vendidos</button>
+    <button data-v="nfvenda">🧾 NF de venda pendente</button>
     <button data-v="bonus">🎁 Bônus a receber</button>
   </div>
 
@@ -462,7 +463,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.4.6</span>
+      <span class="verchip" title="versão em uso">v0.4.7</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -596,6 +597,25 @@
       <button class="b ok" data-perm="vendas:edit" onclick="escolherVeiculoParaVender()">💰 Vender um carro</button>
     </div>
     <div id="tbl-estoque"></div>
+  </section>
+
+  <!-- NF DE VENDA PENDENTE (Dr. Frank, 26/12/2026): tela temporária para
+       completar o número da nota de venda nas vendas já FATURADO CLIENTE. -->
+  <section class="view" id="v-nfvenda">
+    <h1>NF de venda pendente</h1>
+    <p class="sub">Vendas que já são <b>Faturado Cliente</b> e ainda estão sem o <b>número da NF de venda</b>.
+      Digite o número e tecle Enter. O sistema grava só o número — não mexe em valor, parcela nem recebimento.
+      <span class="hint">Esta tela é temporária: quando acabar de preencher, ela sai do sistema.</span></p>
+    <div id="nfv-kpis" class="kpis" style="margin-bottom:12px"></div>
+    <div class="bar">
+      <input id="nfv-busca" placeholder="buscar chassi, cliente ou nº da NF" style="max-width:260px"
+             oninput="filtrarNfVenda()">
+      <button class="b" data-nfvf="sem" onclick="renderNfVenda('sem')">Sem o número</button>
+      <button class="b sec" data-nfvf="todas" onclick="renderNfVenda('todas')">Todas as faturadas</button>
+      <button class="b sec" data-nfvf="com" onclick="renderNfVenda('com')">Já com o número</button>
+      <button class="b ok" onclick="salvarTodasNfDeVenda()" data-perm="vendas:edit">💾 Salvar as NF preenchidas</button>
+    </div>
+    <div id="nfv-corpo"></div>
   </section>
 
   <section class="view" id="v-usados">
@@ -6564,6 +6584,10 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   if(b.dataset.v === 'cpr' && typeof abrirAbaCPR === 'function'){
     try{ abrirAbaCPR(b.dataset.cpr || 'receber'); }catch(e){ console.warn(e.message); }
   }
+  /* tela temporária da NF de venda pendente: monta ao abrir */
+  if(b.dataset.v === 'nfvenda' && typeof renderNfVenda === 'function'){
+    try{ renderNfVenda(); }catch(e){ console.warn(e.message); }
+  }
   /* telas que montam o próprio conteúdo ao abrir */
   if(b.dataset.v === 'cadastros'){
     if(typeof renderVisaoCadastros==='function') renderVisaoCadastros();
@@ -8255,6 +8279,8 @@ function renderAll(){
      receber) só mudavam ao reabrir a tela — o número ficava velho logo após
      salvar (Dr. Frank, 25/12). */
   if(typeof renderBonusVendidos==='function'){ try{ renderBonusVendidos(); }catch(e){} }
+  /* tela temporária da NF de venda pendente (Dr. Frank, 26/12/2026) */
+  if(typeof renderNfVenda==='function'){ try{ renderNfVenda(); }catch(e){} }
   if(typeof renderConciliacao==='function'){ renderConciliacao(); atualizarBadgeConc(); }
   if(typeof renderUsuarios==='function') renderUsuarios();
   renderPeriodoHint();
@@ -20984,6 +21010,188 @@ function escolherUsadoParaVender(){
         <td><button class="b sm ok" onclick="fechar();formVenderVeiculo('${esc(v.chassi)}')">Vender</button></td>
       </tr>`).join('')}
     </tbody></table></div>`, null, true);
+}
+
+/* ============================================================
+   NF DE VENDA PENDENTE  (Dr. Frank, 26/12/2026)
+   ------------------------------------------------------------
+   "são muitos casos, pode fazer a tela e depois a gente retira."
+   Uma tela só para completar o número da NF de VENDA das vendas que já
+   estão FATURADO CLIENTE mas ficaram sem o número — o sistema foi feito
+   antes de a nota de venda passar a ser lançada, então há muita venda
+   antiga sem ela.
+
+   Por que existe: o número da NF de venda é o que liga a venda à nota
+   fiscal. Sem ele o sistema sabe que a venda foi faturada (pela data),
+   mas não consegue casar com a nota.
+
+   A tela é temporária: quando o Dr. Frank terminar de preencher, ela sai.
+   Nada aqui altera valor, parcela ou recebimento — só o número e a data
+   da NF de venda.
+   ============================================================ */
+
+/* Uma venda entra na lista quando já é FATURADO CLIENTE e está sem o
+   número da NF de venda. Quem não é faturado não entra: a nota ainda vai
+   sair e o número é digitado na hora.
+   `filtro` = 'todas' | 'sem' | 'com' para a lista não virar um paredão. */
+function nfsDeVendaPendentes(filtro){
+  const eu = (typeof empresaPorK === 'function') ? null : null;
+  const out = [];
+  (DB.vendas||[]).forEach(v=>{
+    const f = (typeof vendaFaturada === 'function') ? vendaFaturada(v) : {faturada:false};
+    if(!f.faturada) return;
+    const numero = String(v.nf||'').trim();
+    if(filtro === 'sem' && numero) return;
+    if(filtro === 'com' && !numero) return;
+    out.push({
+      venda:v, numero, data:f.data || '', origem:f.origem || '',
+      cliente:String(v.cliente||'').trim(),
+      chassi:String(v.chassi||'').trim(),
+      veiculo:String(v.veiculo||'').trim(),
+      valor:(typeof valorDaVenda==='function') ? valorDaVenda(v) : (+v.valorVenda||0)
+    });
+  });
+  /* os sem número primeiro (é o que se quer corrigir), depois por data */
+  out.sort((a,b)=>{
+    const sa = a.numero?1:0, sb = b.numero?1:0;
+    if(sa !== sb) return sa - sb;
+    return String(b.data||'').localeCompare(String(a.data||''));
+  });
+  return out;
+}
+
+function renderNfVenda(filtro){
+  const el = document.getElementById('nfv-corpo');
+  if(!el) return;
+  filtro = filtro || (window.__nfvFiltro || 'sem');
+  window.__nfvFiltro = filtro;
+  const todas = nfsDeVendaPendentes('todas');
+  const lista = nfsDeVendaPendentes(filtro);
+  const sem = todas.filter(x=>!x.numero).length;
+  const com = todas.length - sem;
+
+  const kp = document.getElementById('nfv-kpis');
+  if(kp) kp.innerHTML = `
+    <div class="kpi"><div class="l">Faturado Cliente</div>
+      <div class="v">${todas.length}</div><div class="s">vendas faturadas no total</div></div>
+    <div class="kpi"><div class="l">Sem o nº da NF de venda</div>
+      <div class="v ${sem?'amb':'pos'}">${sem}</div><div class="s">o que falta preencher</div></div>
+    <div class="kpi"><div class="l">Já com a NF de venda</div>
+      <div class="v pos">${com}</div><div class="s">completas</div></div>`;
+
+  document.querySelectorAll('[data-nfvf]').forEach(b=>{
+    b.classList.toggle('sec', b.dataset.nfvf !== filtro);
+  });
+
+  if(!todas.length){
+    el.innerHTML = '<div class="empty">Nenhuma venda está <b>Faturado Cliente</b> ainda.<br>' +
+      '<span class="hint">Marque a NF de venda no dossiê da venda (🧾 Marcar faturamento) e ela aparece aqui.</span></div>';
+    return;
+  }
+  if(!lista.length){
+    el.innerHTML = filtro === 'sem'
+      ? '<div class="empty">✔ Todas as vendas faturadas já têm o número da NF de venda.</div>'
+      : '<div class="empty">Nenhuma venda neste filtro.</div>';
+    return;
+  }
+
+  el.innerHTML = `<div class="tblwrap"><table class="tbl"><thead><tr>
+      <th style="min-width:78px">NF de venda</th>
+      <th style="min-width:96px">Data da NF</th>
+      <th style="min-width:110px">Chassi</th>
+      <th style="min-width:130px">Carro / cliente</th>
+      <th class="num" style="width:96px">Valor</th>
+      <th style="width:44px"></th>
+    </tr></thead><tbody>
+    ${lista.map(x=>{
+      const v = x.venda;
+      return `<tr>
+        <td data-label="NF de venda">
+          <input id="nfv-${v.id}" value="${esc(x.numero)}" placeholder="nº da NF" inputmode="numeric"
+                 style="min-width:74px;text-align:center;font-weight:700"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();salvarNfDaVenda('${v.id}',true);}">
+        </td>
+        <td data-label="Data da NF">${x.data?fmt(x.data):'<span class="amb">sem data</span>'}</td>
+        <td data-label="Chassi">${esc(x.chassi||'—')}</td>
+        <td data-label="Carro / cliente">${esc(x.veiculo||'—')}
+          <div class="hint" style="margin:0">${esc(x.cliente||'—')}</div></td>
+        <td class="num" data-label="Valor">${brl(x.valor)}</td>
+        <td class="acts" data-label="">
+          <button class="b sm" onclick="salvarNfDaVenda('${v.id}',true)" title="Salvar esta NF">✔</button>
+        </td>
+      </tr>`;
+    }).join('')}
+    </tbody></table></div>
+    <div class="hint" style="margin-top:8px">
+      Digite o número e tecle <b>Enter</b> (ou ✔) para salvar a linha. O sistema só grava o número —
+      <b>não</b> mexe em valor, parcela nem recebimento.
+    </div>`;
+}
+
+/* grava o número da NF de venda de UMA venda */
+function salvarNfDaVenda(vendaId, avisar){
+  const v = (typeof venda==='function') ? venda(vendaId) : null;
+  if(!v) return false;
+  if(typeof pode === 'function' && !pode('vendas','edit')) return alert('Você não tem permissão para alterar a venda.');
+  const campo = document.getElementById('nfv-'+vendaId);
+  if(!campo) return false;
+  const numero = String(campo.value||'').trim();
+  if(!numero) return alert('Digite o número da NF de venda.');
+  /* o número da nota não pode se repetir em outra venda — é o que liga a
+     venda à nota; repetido, a conciliação não saberia qual é qual */
+  const outra = (DB.vendas||[]).find(x=>x.id!==vendaId && String(x.nf||'').trim() === numero && String(x.nfEm||x.dataNf||'').trim());
+  if(outra){
+    return alert('O número ' + numero + ' já está na venda ' + (outra.chassi||'') +
+      ' (' + (outra.cliente||'sem cliente') + ').\n\nConfira o número antes de salvar.');
+  }
+  const antes = String(v.nf||'').trim();
+  if(antes === numero){ if(avisar) return true; return true; }
+  v.nf = numero;
+  if(typeof logAcao === 'function') logAcao('Lançou a NF de venda','vendas', (v.chassi||'') + ' · NF ' + numero + (antes?' (antes '+antes+')':''));
+  save();
+  try{ if(typeof renderAll==='function') renderAll(); }catch(e){}
+  try{ renderNfVenda(); }catch(e){}
+  if(avisar && typeof toast==='function'){ try{ toast('NF de venda ' + numero + ' salva em ' + (v.chassi||'')); }catch(e){} }
+  return true;
+}
+
+/* salva todas as linhas da lista de uma vez */
+function salvarTodasNfDeVenda(){
+  if(typeof pode === 'function' && !pode('vendas','edit')) return alert('Você não tem permissão para alterar a venda.');
+  const lista = nfsDeVendaPendentes(window.__nfvFiltro || 'sem');
+  let n = 0, repetidas = [], vazias = 0;
+  lista.forEach(x=>{
+    const campo = document.getElementById('nfv-'+x.venda.id);
+    if(!campo) return;
+    const numero = String(campo.value||'').trim();
+    if(!numero){ vazias++; return; }
+    if(numero === x.numero) return;                       /* não mudou */
+    const outra = (DB.vendas||[]).find(o=>o.id!==x.venda.id && String(o.nf||'').trim()===numero && String(o.nfEm||o.dataNf||'').trim());
+    if(outra){ repetidas.push(numero + ' (= ' + (outra.chassi||'?') + ')'); return; }
+    x.venda.nf = numero;
+    if(typeof logAcao === 'function') logAcao('Lançou a NF de venda','vendas', (x.venda.chassi||'')+' · NF '+numero);
+    n++;
+  });
+  if(n) save();
+  try{ if(typeof renderAll==='function') renderAll(); }catch(e){}
+  renderNfVenda();
+  let msg = n + ' NF(s) de venda salva(s).';
+  if(vazias) msg += '\n' + vazias + ' em branco ficaram como estavam.';
+  if(repetidas.length) msg += '\n\nEstes números NÃO foram salvos porque já existem em outra venda:\n' + repetidas.join('\n');
+  alert(msg);
+}
+
+/* procura por chassi, cliente ou número nas duas listas */
+function filtrarNfVenda(){
+  const b = String((document.getElementById('nfv-busca')||{}).value||'').trim().toLowerCase();
+  const linhas = document.querySelectorAll('#nfv-corpo tbody tr');
+  if(!b){ linhas.forEach(l=>l.style.display=''); return; }
+  linhas.forEach(l=>{
+    const t = (l.textContent||'').toLowerCase();
+    const campo = l.querySelector('input');
+    const junto = t + ' ' + ((campo&&campo.value)||'').toLowerCase();
+    l.style.display = junto.indexOf(b) >= 0 ? '' : 'none';
+  });
 }
 
 /* ============================================================
