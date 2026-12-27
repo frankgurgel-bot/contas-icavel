@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.14</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.16</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -460,8 +460,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.14</div>
-  <script>const VERSAO_SISTEMA = '0.5.14';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.16</div>
+  <script>const VERSAO_SISTEMA = '0.5.16';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -550,7 +550,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.14</span>
+      <span class="verchip" title="versão em uso">v0.5.16</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -681,12 +681,12 @@
         <option value="reservado">🔖 Reservados</option>
         <option value="aguardando">↩️ Aguardando NF do cliente</option>
         <option value="devolvido">Devolvidos à fábrica</option>
-        <option value="vendido">Vendidos</option>
         <option value="todos">Todos (inclui baixados)</option>
       </select>
       <button class="b ok" data-perm="vendas:edit" onclick="escolherVeiculoParaVender()">💰 Vender um carro</button>
       <button class="b sec" data-perm="estoque:ver" onclick="abrirVeiculosSemNf()" title="Veículos do estoque que ainda estão sem a nota arquivada">📄 Veículos sem NF</button>
     </div>
+    <div id="est-aviso"></div>
     <div id="tbl-estoque"></div>
   </section>
 
@@ -9180,10 +9180,29 @@ function formVeiculo(chassi){
     ${(typeof blocoBonusAtacadoHTML==='function') ? blocoBonusAtacadoHTML(v) : ''}
     ${fotosEditorHTML()}
   </div>`, async ()=>{
-    const ch = (chassi || val('v-chassi')).trim().toUpperCase();
+    /* O CHASSI É GRAVADO SÓ COM LETRAS E NÚMEROS (Dr. Frank, 27/12/2026):
+       espaço, ponto e hífen faziam o MESMO carro passar por dois — a busca
+       não achava e o cadastro aceitava de novo. */
+    const ch = normalizarChassi(chassi || val('v-chassi'));
     if(!ch) return alert('Informe o chassi.');
-    const dup = DB.veiculos.find(x=>x.chassi===ch && x.chassi!==chassi);
-    if(dup) return alert('Já existe um veículo com este chassi.');
+    const existente = (typeof veiculoComEsteChassi==='function')
+      ? veiculoComEsteChassi(ch, (v && v.id) || null)
+      : DB.veiculos.find(x=>normalizarChassi(x.chassi)===ch);
+    if(existente){
+      /* NÃO deixa cadastrar de novo e diz ONDE o carro está — a mensagem
+         antiga ("já existe") deixava a pessoa sem saber aonde ir. */
+      const onde = (typeof ondeEstaOVeiculo==='function') ? ondeEstaOVeiculo(existente) : '';
+      const gravado = String(existente.chassi||'');
+      alert('Este chassi JÁ ESTÁ CADASTRADO e não pode entrar duas vezes.\n\n' +
+        'Chassi no sistema: ' + gravado + '\n' +
+        'Veículo: ' + (existente.modelo || existente.veiculo || '—') + '\n' +
+        'Situação: ' + onde + '\n\n' +
+        (gravado !== ch ? 'Atenção: o chassi que você digitou é o mesmo, com grafia diferente.\n\n' : '') +
+        'O cadastro do carro existente será aberto agora.');
+      /* abre o carro que já existe, em vez de deixar a pessoa procurando */
+      setTimeout(()=>{ try{ fechar(); formVeiculo(existente.chassi); }catch(e){} }, 60);
+      return;
+    }
     const cond = val('v-cond');
     const dados = {
       chassi: ch, natureza: val('v-nat'),
@@ -9334,7 +9353,8 @@ function oQueSeraApagado(v){
 }
 function excluirVeiculo(chassi){
   if(!precisaPermissao('estoque','del')) return;
-  const v = DB.veiculos.find(x=>x.chassi===chassi); if(!v) return;
+  const v = DB.veiculos.find(x=>x.chassi===chassi) || (typeof veiculoComEsteChassi==='function' ? veiculoComEsteChassi(chassi) : null);
+  if(!v) return;
   const ch = v.chassi;
   const mesmo = x => (typeof mesmoChassiGlobal === 'function')
     ? mesmoChassiGlobal(x, ch) : String(x||'').toUpperCase() === String(ch||'').toUpperCase();
@@ -9434,11 +9454,71 @@ function chassiContem(chassi, termo){
   if(!c || !t) return false;
   return c.includes(t) || c.endsWith(t);
 }
+/* ============================================================
+   UM CHASSI SÓ PODE EXISTIR UMA VEZ (Dr. Frank, 27/12/2026)
+   ------------------------------------------------------------
+   "consultei um chassi no estoque e não encontrei, fui cadastrar o
+    carro e ao final informou carro já existe no estoque, veja o que
+    pode fazer para que não aconteça nunca"
+
+   Duas causas, as duas corrigidas aqui:
+   1) O carro FORA do filtro (vendido, baixado, venda direta) não
+      aparecia na busca — parecia não existir. Agora, quando a pessoa
+      digita um chassi, ele APARECE mesmo fora do filtro, com a marca.
+   2) A trava de duplicidade comparava o texto EXATO: "9bd 1234 abc"
+      passava por um chassi que já existia. Agora o chassi é gravado
+      só com letras e números, e a comparação aceita a variação.
+   ============================================================ */
+function normalizarChassi(x){
+  return String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+}
+/* o veículo que já usa este chassi (com tolerância de grafia e do final) */
+function veiculoComEsteChassi(ch, ignorarId){
+  const alvo = normalizarChassi(ch);
+  if(!alvo) return null;
+  return (DB.veiculos||[]).find(v=>{
+    if(ignorarId && v.id === ignorarId) return false;
+    const c = normalizarChassi(v.chassi);
+    if(c === alvo) return true;
+    /* o mesmo chassi digitado pela metade (a loja usa o final) */
+    if(typeof mesmoChassiGlobal === 'function' && c && mesmoChassiGlobal(c, alvo)) return true;
+    return false;
+  }) || null;
+}
+/* onde este veículo está, em palavras — para a mensagem dizer */
+function ondeEstaOVeiculo(v){
+  if(!v) return '';
+  const partes = [];
+  let vendido = false;
+  try{ vendido = (typeof veicVendido==='function') && veicVendido(v); }catch(e){}
+  if(vendido) partes.push('VENDIDO (em Carros vendidos)');
+  else if(v.baixadoEstoque) partes.push('baixado do estoque (NF do cliente emitida)');
+  else if(v.devolvidoFabrica) partes.push('devolvido à fábrica');
+  else if(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v)) partes.push('RESERVADO');
+  else partes.push('disponível no estoque');
+  const nat = (typeof natDe==='function') ? natDe(v) : v.natureza;
+  if(nat && nat !== 'estoque') partes.push('natureza: ' + nat);
+  return partes.join(' · ');
+}
 
 function estoqueFiltrado(){
   const q = (val('f-busca-e')||'').toLowerCase().trim();
   const nat = val('f-nat-e'), sit = val('f-sit-e');
   return DB.veiculos.filter(v=>{
+    /* CHASSI DIGITADO = O CARRO APARECE, ACIMA DE QUALQUER FILTRO.
+       Natura (estoque / venda direta / test-drive), situação, vendido,
+       baixado, devolvido: nada disso esconde um carro quando a busca é
+       pelo chassi ou pela placa (Dr. Frank, 27/12/2026 — foi assim que
+       ele procurou um carro e não achou, e foi cadastrar de novo). */
+    const qChassi = !!(q && (chassiContem(v.chassi, q) || chassiContem(v.placa, q)));
+    /* VEÍCULO VENDIDO NÃO APARECE NO ESTOQUE (Dr. Frank, 27/12/2026):
+       "veículos vendidos não devem aparecer no estoque; se for feita uma
+        consulta em um veículo que já foi vendido deve aparecer a mensagem
+        'Veículo já vendido'".
+       Então o chassi vence os filtros MENOS o de vendido: quem foi vendido
+       fica em Carros vendidos, e aqui a busca devolve o aviso. */
+    const ehVendAgora = (typeof veicVendido==='function') && veicVendido(v);
+    if(qChassi) return !ehVendAgora;
     if(nat && natDe(v) !== nat) return false;
     /* REGRA DA BUSCA (19/12/2026, caso do Pulse final 6093):
        quando a pessoa digita algo na busca, ela está procurando UM carro —
@@ -9454,12 +9534,16 @@ function estoqueFiltrado(){
        Agora só aparece aqui em "Vendidos" e "Todos (inclui baixados)",
        que são as duas opções em que ele é pedido DE PROPÓSITO. */
     const vendido = (typeof veicVendido==='function') && veicVendido(v);
-    const verVendido = (sit === 'vendido' || sit === 'todos');
+    /* o estoque não lista vendido de jeito nenhum (27/12/2026); "todos"
+       continua incluindo os baixados, mas não os vendidos */
+    const verVendido = false;
     if(vendido && !verVendido) return false;
 
     if(!procurando){
-      /* carro devolvido à fábrica ou já com NF do cliente não é estoque */
-      if(v.baixadoEstoque && !verVendido) return false;
+      /* carro devolvido à fábrica ou já com NF do cliente não é estoque.
+         "Todos (inclui baixados)" é a opção que os traz (verVendido era o
+         antigo interruptor; agora vale a opção 'todos' explicitamente). */
+      if(v.baixadoEstoque && !(sit === 'todos')) return false;
       if(sit === 'disponivel' && v.devolvidoFabrica) return false;
       if(sit === 'reservado' && !(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v))) return false;
       if(sit === 'vendido' && !vendido) return false;
@@ -9480,6 +9564,18 @@ function estoqueFiltrado(){
       /* mesmo procurando: carro vendido só aparece se foi pedido */
       if(vendido && !verVendido) return false;
     }
+    /* QUEM DIGITA UM CHASSI QUER ACHAR O CARRO (Dr. Frank, 27/12/2026).
+       Antes, um carro vendido / baixado / de venda direta era escondido
+       pelo filtro mesmo estando na busca — parecia que não existia, e a
+       pessoa ia cadastrar de novo ("já existe no estoque"). Agora, se o
+       termo casa com o CHASSI, o carro aparece SEMPRE, com a marca de
+       onde ele está (foraDoFiltro). O filtro de situação só esconde
+       carro quando a busca não é por chassi. */
+    const casaChassi = q && (chassiContem(v.chassi, q) || chassiContem(v.placa, q));
+    if(casaChassi){
+      /* já resolvido no topo: chassi digitado não é escondido por filtro */
+      return true;
+    }
     /* PAGOS: carro sem nada a pagar à fábrica (carro + juros)
        NÃO PAGOS: ainda tem saldo (carro ou juros) */
     if(sit === 'pago' && saldoFabrica(v) > 0.005) return false;
@@ -9494,8 +9590,60 @@ function estoqueFiltrado(){
     return true;
   });
 }
+/* ============================================================
+   AVISO DA CONSULTA POR CHASSI — "Veículo já vendido"
+   (Dr. Frank, 27/12/2026)
+   O carro vendido não é mais listado no estoque. Quando a pessoa
+   procura pelo chassi dele aqui, a tela diz onde ele está, com o
+   botão para abrir a venda, em vez de simplesmente "não existe".
+   ============================================================ */
+function vendidosQueCasamComABusca(){
+  const q = String((typeof val==='function' ? val('f-busca-e') : '') || '').trim();
+  if(!q) return [];
+  return (DB.veiculos||[]).filter(v=>{
+    if(!(typeof veicVendido==='function' && veicVendido(v))) return false;
+    return chassiContem(v.chassi, q) || chassiContem(v.placa, q) ||
+      String(v.modelo||v.veiculo||'').toLowerCase().includes(q.toLowerCase());
+  });
+}
+function pintarAvisoEstoque(){
+  const el = document.getElementById('est-aviso');
+  if(!el) return;
+  const achados = vendidosQueCasamComABusca();
+  if(!achados.length){ el.innerHTML = ''; return; }
+  el.innerHTML = achados.map(v=>{
+    const venda = (DB.vendas||[]).find(x=>x.chassi===v.chassi);
+    return `<div class="card" style="margin:0 0 12px;border-color:var(--warn);background:rgba(245,158,11,.08)">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="tag t-parcial" style="font-size:11px">Veículo já vendido</span>
+        <b>${esc(v.chassi||'')}</b>
+        <span class="hint" style="margin:0">${esc(v.modelo||v.veiculo||'')}${v.cor?' · '+esc(v.cor):''}</span>
+        <span style="flex:1"></span>
+        ${venda?`<button class="b sec sm" onclick="dossie('${venda.id}')">📄 Ver a venda</button>`:''}
+        <button class="b sec sm" onclick="irParaCarrosVendidos()">🚗 Carros vendidos</button>
+      </div>
+      <div class="hint" style="margin:6px 0 0">
+        Ele não aparece no estoque porque já saiu da loja.${venda && venda.cliente? ' Cliente: <b>'+esc(venda.cliente)+'</b>.':''}
+        ${venda && venda.data? ' Venda em '+fmt(venda.data)+'.':''}</div>
+    </div>`;
+  }).join('');
+}
+/* leva para a tela Carros vendidos, já com o chassi na busca */
+function irParaCarrosVendidos(){
+  try{
+    const q = String(val('f-busca-e')||'').trim();
+    const b = [...document.querySelectorAll('nav button[data-v]')].find(x=>x.dataset.v==='vendas');
+    if(b) b.click();
+    setTimeout(()=>{
+      const inp = document.getElementById('f-busca-v');
+      if(inp && q){ inp.value = q; if(typeof renderVendas==='function') renderVendas(); }
+    }, 60);
+  }catch(e){}
+}
+
 function renderEstoque(){
   const el = document.getElementById('tbl-estoque'); if(!el) return;
+  try{ pintarAvisoEstoque(); }catch(e){}
   const lista = estoqueFiltrado();
   const disp = DB.veiculos.filter(veicDisponivel);
   const k = document.getElementById('est-kpis');
@@ -9515,7 +9663,28 @@ function renderEstoque(){
       <div class="kpi"><div class="l">Vendidos no mês</div><div class="v">${DB.vendas.filter(x=>String(x.data||'').slice(0,7)===hoje().slice(0,7)).length}</div>
         <div class="s">${brl0(DB.vendas.filter(x=>String(x.data||'').slice(0,7)===hoje().slice(0,7)).reduce((s,x)=>s+(+x.valorVenda||0),0))} em vendas</div></div>`;
   }
-  if(!lista.length){ el.innerHTML = '<div class="empty">Nenhum veículo. Use “Importar faturamento da fábrica” para carregar o relatório do dia.</div>'; return; }
+  if(!lista.length){
+    /* LISTA VAZIA — a tela diz POR QUE está vazia (Dr. Frank, 21/12 e 27/12:
+       "não tinha movimentação na tela por isso achei que podia tá bloqueado").
+       Quem buscou um chassi tem a resposta certa; quem só filtrou, sabe o que
+       fazer. */
+    const q = String(val('f-busca-e')||'').trim();
+    const vendidos = vendidosQueCasamComABusca();
+    if(vendidos.length){
+      /* o aviso já está em cima: aqui só não repete a mensagem de estoque */
+      el.innerHTML = '';
+      return;
+    }
+    if(q){
+      el.innerHTML = `<div class="empty">Nenhum veículo no estoque com <b>“${esc(q)}”</b>.<br>
+        <span class="hint">Confira se o chassi está completo (ou busque só o final dele).</span></div>`;
+      return;
+    }
+    el.innerHTML = `<div class="empty">Nenhum veículo ${val('f-sit-e') && val('f-sit-e')!=='todos' ? 'com este filtro' : ''}.<br>
+      <span class="hint">Troque a <b>situação</b> ou a <b>natureza</b> no filtro acima, limpe a busca,
+      ou use “＋ Novo veículo” / “Importar faturamento da fábrica”.</span></div>`;
+    return;
+  }
   el.innerHTML = `<table class="tbl tbl-estoque"><thead><tr>
       <th style="min-width:84px">Chassi</th><th style="min-width:104px">Veículo</th><th data-wrap>Natureza</th><th style="min-width:88px" data-wrap>Situação</th><th style="min-width:70px" data-wrap>Faturamento fábrica</th><th style="min-width:80px" data-wrap>Fábrica</th><th style="min-width:80px" data-wrap>Cliente</th><th data-wrap>NF</th><th></th><th class="num">Pé da NF</th><th class="num">Custo</th><th class="acts-th"></th>
     </tr></thead><tbody>
@@ -9532,7 +9701,20 @@ function renderEstoque(){
             <div class="hint" style="margin:0">${esc(v.cor||'')}</div>
             ${pode('estoque','edit')?`<button class="b sm sec" style="margin-top:3px;padding:2px 7px;font-size:11px" onclick="formVeiculo('${v.chassi}')">✏️ pôr o nome</button>`:''}`;
         })()}</td>
-        <td data-wrap>${badgeNat(v)}</td>
+        <td data-wrap>${badgeNat(v)}
+          ${(()=>{
+            /* carro que apareceu por causa da BUSCA estando fora do filtro:
+               a tela diz isso, para ninguém achar que o filtro está furado */
+            const q = (val('f-busca-e')||'').trim();
+            const sit = val('f-sit-e') || 'disponivel';
+            if(!q) return '';
+            if(!(chassiContem(v.chassi, q) || chassiContem(v.placa, q))) return '';
+            const vend = (typeof veicVendido==='function') && veicVendido(v);
+            const fora = (sit==='disponivel' && (vend || v.baixadoEstoque || v.devolvidoFabrica)) ||
+                         (sit==='vendido' && !vend) ||
+                         (sit==='reservado' && !(typeof reservaDoVeiculo==='function' && reservaDoVeiculo(v)));
+            return fora ? `<div><span class="tag t-parcial" title="Aparece porque você buscou o chassi; está fora do filtro escolhido">fora do filtro</span></div>` : '';
+          })()}</td>
         <td data-wrap>${(()=>{
           /* A SITUAÇÃO do carro é só isto: vendido, reservado ou disponível.
              O pagamento à fábrica mora na coluna FÁBRICA e a quitação do
