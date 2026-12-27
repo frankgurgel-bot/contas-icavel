@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.5</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -33,6 +33,23 @@
       background:linear-gradient(135deg,#3b82f6,#8b5cf6); display:grid; place-items:center;
       font-size:12px; font-weight:800; color:#fff; box-shadow:0 4px 12px -4px rgba(59,130,246,.8)}
   .logo span.d{color:var(--acc2)}
+  /* PAGADOR DO FINANCIAMENTO: selo do próprio tema, sem campo branco
+     (Dr. Frank, 27/12/2026) */
+  /* fundo, borda, raio e altura IGUAIS aos dos outros campos (#101828),
+     para a linha ficar uniforme — só o texto é que informa quem paga */
+  .neg-pagador{background:#101828;border:1px solid var(--line2);border-radius:9px;
+    padding:8px 10px;font-size:13px;font-weight:700;color:var(--acc2);
+    text-align:center;white-space:nowrap;box-sizing:border-box}
+  /* NEGOCIAÇÃO EM ESTOQUE (Dr. Frank, 27/12/2026) */
+  .neg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .neg-card{text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:11px 12px;cursor:pointer;transition:.12s;display:block;width:100%}
+  .neg-card:hover{border-color:var(--acc);background:var(--panel2);transform:translateY(-1px)}
+  .neg-card .nc-topo{font-weight:700;font-size:13px;color:var(--ink)}
+  .neg-card .nc-chassi{font-size:11px;color:var(--mut2);letter-spacing:.04em;margin-top:1px}
+  .neg-card .nc-preco{font-size:17px;font-weight:800;color:var(--ok);margin-top:7px}
+  .neg-card .nc-pe{font-size:10.5px;color:var(--mut2);text-transform:uppercase;letter-spacing:.06em}
+  .neg-card .nc-bonus{margin-top:8px;font-size:11.5px;color:var(--acc2);font-weight:600}
   .logo-sub{font-size:10px; color:var(--mut2); padding:5px 18px 12px 53px; letter-spacing:.09em; text-transform:uppercase}
   .nav-group{margin-bottom:6px}
   .nav-lbl{font-size:9.5px; letter-spacing:.11em; text-transform:uppercase; color:var(--mut2);
@@ -399,13 +416,14 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.3</div>
-  <script>const VERSAO_SISTEMA = '0.5.3';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.5</div>
+  <script>const VERSAO_SISTEMA = '0.5.5';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
     <div class="nav-lbl">Visão geral</div>
     <button data-v="dash" class="on">📊 Dashboard</button>
+    <button data-v="negociacao">💰 Negociação em estoque</button>
     <button data-v="relatorios">📈 Relatórios</button>
   </div>
 
@@ -465,7 +483,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.3</span>
+      <span class="verchip" title="versão em uso">v0.5.5</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -602,6 +620,23 @@
       <button class="b ok" data-perm="vendas:edit" onclick="escolherVeiculoParaVender()">💰 Vender um carro</button>
     </div>
     <div id="tbl-estoque"></div>
+  </section>
+
+  <!-- NEGOCIAÇÃO EM ESTOQUE (Dr. Frank, 27/12/2026): consulta do vendedor
+       às melhores condições do veículo — preço de chamada e bônus liberados. -->
+  <section class="view" id="v-negociacao">
+    <h1>Negociação em estoque</h1>
+    <p class="sub">Consulte as <b>melhores condições</b> do veículo para o cliente: o
+      <b>preço sugerido para chamada</b> e os <b>bônus liberados</b>. Bônus não está na NF
+      e não muda o custo do carro — é o que a loja recebe do banco ou da fábrica depois, e
+      serve para dar desconto com segurança.</p>
+    <div class="bar">
+      <input id="neg-busca" placeholder="buscar chassi, veículo ou cor" style="max-width:280px"
+             oninput="renderNegociacao()">
+      <select id="neg-chassi" style="max-width:320px"></select>
+      <button class="b ok" onclick="abrirNegociacaoPorChassi()">💰 Ver condições deste veículo</button>
+    </div>
+    <div id="neg-lista"></div>
   </section>
 
   <!-- NF DE VENDA PENDENTE (Dr. Frank, 26/12/2026): tela temporária para
@@ -6776,6 +6811,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   if(b.dataset.v === 'bonus' && typeof renderBonus==='function') renderBonus();
   if(b.dataset.v === 'recebimento' && typeof renderRecebimento==='function'){ try{ renderRecebimento(); }catch(e){} }
   if(b.dataset.v === 'usados' && typeof renderUsados==='function'){ try{ renderUsados(); }catch(e){} }
+  if(b.dataset.v === 'negociacao' && typeof renderNegociacao==='function'){ try{ renderNegociacao(); }catch(e){ console.warn(e.message); } }
   if(b.dataset.v === 'dvecad' && typeof renderDVECadastro==='function'){ try{ renderDVECadastro(); }catch(e){} }
   if(b.dataset.v === 'bonusvend' && typeof renderBonusVendidos==='function'){ try{ renderBonusVendidos(); }catch(e){} }
   if(b.dataset.v === 'dados' && typeof conferirDadosAntigos==='function'){ try{ conferirDadosAntigos(); }catch(e){} }
@@ -8449,6 +8485,7 @@ function renderAll(){
   if(typeof renderBonusVendidos==='function'){ try{ renderBonusVendidos(); }catch(e){} }
   /* tela temporária da NF de venda pendente (Dr. Frank, 26/12/2026) */
   if(typeof renderNfVenda==='function'){ try{ renderNfVenda(); }catch(e){} }
+  if(typeof renderNegociacao==='function'){ try{ renderNegociacao(); }catch(e){} }
   if(typeof renderConciliacao==='function'){ renderConciliacao(); atualizarBadgeConc(); }
   if(typeof renderUsuarios==='function') renderUsuarios();
   renderPeriodoHint();
@@ -8883,6 +8920,10 @@ function formVeiculo(chassi){
     <div class="fld"><label>Pé da NF (R$)</label><input id="v-pen" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.peNF||''}"></div>
     <div class="fld"><label>Desconto em NF (R$)</label><input id="v-desc" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.descontoNF||''}">
         <div class="hint" style="margin:2px 0 0">Abate do pé da NF. Deixe vazio ou 0 quando não houver.</div></div>
+    <div class="fld"><label>Preço sugerido para chamada (R$)</label>
+      <input id="v-sug" type="text" inputmode="decimal" data-mask="moeda" value="${v.precoSugerido||''}"
+             placeholder="preço que o vendedor chama na negociação">
+      <div class="hint" style="margin:2px 0 0">Aparece para o vendedor em <b>Negociação em estoque</b>. Em branco, a consulta usa o preço do carro.</div></div>
     <div class="fld"><label>Bônus da fábrica (R$)</label><input id="v-bonus" type="text" inputmode="decimal" data-mask="moeda" step="0.01" value="${v.bonusFabrica||''}"></div>
     <div class="fld"><label>Condição de pagamento à fábrica</label><select id="v-cond">
       ${(DB.condicoesCompra||[]).map(c=>`<option value="${c.id}" ${v.condicao===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}
@@ -8903,6 +8944,7 @@ function formVeiculo(chassi){
       modelo: String(lerModeloDoForm()).trim().toUpperCase(),
       cor: String(lerCorDoForm()).trim().toUpperCase(), anoModelo: val('v-ano').trim(),
       nf: val('v-nf').trim(), dataFaturamento: val('v-fat'),
+      precoSugerido: (typeof valorMoeda==='function' ? valorMoeda('v-sug') : 0) || 0,
       peNF: valorMoeda('v-pen')||0, descontoNF: valorMoeda('v-desc')||0, bonusFabrica: valorMoeda('v-bonus')||0,
       condicao: cond,
       inicioJuros: val('v-inij') || inicioJurosCond(cond, val('v-fat')),
@@ -11642,11 +11684,15 @@ function pintarPlanoVenda(){
              oninput="planoMuda(${i},'valor',this.value)" style="text-align:right"></td>
         <td><input type="date" value="${it.venc||''}" onchange="planoMuda(${i},'venc',this.value)"></td>
         <td>${pagadorTravado
-          ? `<input value="${esc(bancoNome)}" readonly title="Financiamento bancário: quem paga esta parcela é o banco" style="background:#eef5ff;font-weight:600">
-             <div class="hint" style="margin:2px 0 0;font-size:10.5px">🏦 pagador = banco</div>`
+          /* O BANCO JÁ ESTÁ ESCRITO ACIMA (Dr. Frank, 27/12/2026): repetir
+             o nome num campo branco só poluía a linha. Aqui fica o PAPEL
+             dele — "o banco paga" — no fundo do próprio tema, como os
+             outros campos. */
+          ? `<div class="neg-pagador" title="Financiamento bancário: quem paga esta parcela é o banco escolhido acima">
+               🏦 o banco paga
+             </div>`
           : pedeBanco
-            ? `<input value="${esc(it.pagador||'')}" placeholder="escolha o banco" readonly style="background:#f5f5f5">
-               <div class="hint" style="margin:2px 0 0;font-size:10.5px">🏦 escolha o banco acima</div>`
+            ? `<div class="neg-pagador" style="opacity:.7">🏦 escolha o banco acima</div>`
             : `<input value="${esc(it.pagador||'')}" placeholder="—" onchange="planoMuda(${i},'pagador',this.value)"
                  list="dl-vv-pag"><datalist id="dl-vv-pag">${DB.pagadores.map(p=>`<option value="${esc(p.nome)}">`).join('')}</datalist>`}
         </td>
@@ -16777,6 +16823,7 @@ function salvarBonusDoVeiculo(dados){
     existente.valorFinanciado = dados.valorFinanciado;
     existente.dveRef = dados.dveRef || existente.dveRef;
     if(dados.nomeBonus !== undefined) existente.nomeBonus = dados.nomeBonus;
+    if(dados.mostrarVendedor !== undefined) existente.mostrarVendedor = !!dados.mostrarVendedor;
     existente.atualizadoEm = new Date().toISOString();
     existente.atualizadoPor = (usuarioAtual()||{}).nome || '';
     return {conta: existente, atualizado: true};
@@ -16804,6 +16851,8 @@ function salvarBonusDoVeiculo(dados){
     valorFinanciado: dados.valorFinanciado,
     dveRef: dados.dveRef || '',
     nomeBonus: dados.nomeBonus || '',
+    /* visível para o vendedor na negociação? (false = carta na manga) */
+    mostrarVendedor: (dados.mostrarVendedor === undefined) ? true : !!dados.mostrarVendedor,
     naturezaReceita: 'bonus',
     /* o bônus tem conciliação própria: quem paga é a fábrica ou o banco,
        nunca o cliente que comprou o carro */
@@ -16896,6 +16945,18 @@ function formBonusVeiculoNovo(chassi, familia){
       <div class="fld"><label>Nome do bônus</label>
         <input id="bvn-nome" placeholder="ex.: Bônus de venda, Campanha…"></div>
       <div class="fld"><label>Documento / NF</label><input id="bvn-doc" placeholder="opcional"></div>
+      <!-- CARTA NA MANGA (Dr. Frank, 27/12/2026): o Master/Gerente escolhe
+           se este bônus aparece para o vendedor na Negociação em estoque.
+           Desmarcado, o vendedor NÃO vê o bônus — fica para o gerente usar
+           no fechamento da venda. -->
+      <div class="fld full" style="background:#f1f5ff;border:1px solid #c7d7ff;border-radius:8px;padding:8px 10px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="bvn-mostrar" ${'checked'}
+                 style="width:16px;height:16px;min-width:16px">
+          <span><b>Mostrar este bônus ao vendedor</b> na Negociação em estoque</span>
+        </label>
+        <div class="hint" style="margin:4px 0 0">Desmarcado, o bônus fica só com o gestor — mais uma carta na manga no fechamento.</div>
+      </div>
     </div>
     <div id="bvn-preview" class="hint" style="margin-top:10px"></div>`, ()=>{
     const dados = {
@@ -16908,6 +16969,7 @@ function formBonusVeiculoNovo(chassi, familia){
       dveRef: (val('bvn-dve')||'').trim(),
       nomeBonus: (val('bvn-nome')||'').trim(),
       documento: (val('bvn-doc')||'').trim(),
+      mostrarVendedor: (function(){ const c=document.getElementById('bvn-mostrar'); return c ? !!c.checked : true; })(),
       qtdR: val('bvn-familia')==='financiamento' ? (+val('bvn-r')||0) : null,
       valorFinanciado: val('bvn-familia')==='financiamento' ? (valorMoeda('bvn-financiado')||0) : null
     };
@@ -21360,6 +21422,255 @@ function filtrarNfVenda(){
     const junto = t + ' ' + ((campo&&campo.value)||'').toLowerCase();
     l.style.display = junto.indexOf(b) >= 0 ? '' : 'none';
   });
+}
+
+/* ============================================================
+   NEGOCIAÇÃO EM ESTOQUE  (Dr. Frank, 27/12/2026)
+   ------------------------------------------------------------
+   Botão bem visível para o VENDEDOR consultar as melhores condições de
+   venda do veículo para o cliente. Mostra:
+     · o PREÇO SUGERIDO PARA CHAMADA (cadastrado pelo Master ou pelo
+       Gerente de Vendas, no cadastro do veículo);
+     · os BÔNUS do veículo — só os que o Master/Gerente marcou como
+       "mostrar ao vendedor", porque bônus escondido é carta na manga
+       para o fechamento;
+     · o cenário de negociação: quanto o cliente pode dar de entrada,
+       o valor financiado e o que a loja recebe de bônus.
+   Só consulta: não altera nada no veículo nem na venda.
+   ============================================================ */
+
+/* quem pode ver os bônus marcados como "só no fechamento"? */
+function podeVerTodoBonusNaNegociacao(){
+  try{ if(typeof usuarioEhMaster==='function' && usuarioEhMaster()) return true; }catch(e){}
+  try{ if(typeof PERFIL!=='undefined' && PERFIL && PERFIL.master) return true; }catch(e){}
+  /* gerente de vendas: função no perfil */
+  try{
+    const f = (typeof funcaoDoPerfil==='function') ? funcaoDoPerfil(PERFIL) : '';
+    if(f === 'gerente_vendas' || f === 'master') return true;
+  }catch(e){}
+  /* quem edita o cadastro do estoque também é gestor */
+  try{ if(typeof pode==='function' && pode('estoque','edit')) return true; }catch(e){}
+  return false;
+}
+
+/* bônus do carro que o vendedor PODE ver nesta consulta */
+function bonusVisiveisNaNegociacao(chassi){
+  const todos = (typeof bonusDoChassi==='function') ? bonusDoChassi(chassi) : [];
+  if(podeVerTodoBonusNaNegociacao()){
+    return {lista: todos, ocultos: 0, gestor:true};
+  }
+  const lista = todos.filter(b=>b.mostrarVendedor !== false);
+  return {lista, ocultos: todos.length - lista.length, gestor:false};
+}
+
+/* o carro pode ser negociado? (à venda, sem reserva de outro, disponível) */
+function carroNegociavel(v){
+  if(!v) return {ok:false, motivo:'Veículo não encontrado.'};
+  if(typeof veicVendido==='function' && veicVendido(v))
+    return {ok:false, motivo:'Este veículo já está vendido.'};
+  if(v.baixadoEstoque || v.devolvidoFabrica)
+    return {ok:false, motivo:'Este veículo já saiu do estoque.'};
+  const rec = (typeof recebimentoDoVeiculo==='function') ? recebimentoDoVeiculo(v) : null;
+  if(rec && rec.existe && rec.bloqueado)
+    return {ok:false, motivo:'Este veículo ainda está no recebimento (' +
+      ((typeof RECEB_SIT!=='undefined' && RECEB_SIT[rec.situacao] && RECEB_SIT[rec.situacao].l) || rec.situacao) + ').'};
+  const res = (typeof reservaDoVeiculo==='function') ? reservaDoVeiculo(v) : null;
+  if(res && res.origem === 'livre' && res.registro){
+    const meu = String((res.registro.vendedor||res.registro.por||'')||'').trim();
+    const eu = String(((typeof usuarioAtual==='function' && (usuarioAtual()||{}).nome) || '')||'').trim();
+    if(!eu || meu.toLowerCase() !== eu.toLowerCase())
+      return {ok:false, motivo:'Este veículo está reservado por ' + (meu||'outro vendedor') + '.'};
+  }
+  return {ok:true, motivo:''};
+}
+
+/* ============================================================
+   O PREÇO SUGERIDO
+   Fica NO CADASTRO DO VEÍCULO (campo novo), porque é ali que o Master e
+   o Gerente de Vendas já trabalham. Sem preço sugerido, a consulta mostra
+   o preço do carro como referência e avisa que a sugestão não foi lançada.
+   ============================================================ */
+function precoSugeridoDoVeiculo(v){
+  if(!v) return 0;
+  return Math.max(0, +(v.precoSugerido||0));
+}
+
+/* ============================================================
+   A TELA
+   ============================================================ */
+let NEG_TMP = {chassi:'', entrada:0, parcelas:0};
+
+function carrosParaNegociar(){
+  return (DB.veiculos||[]).filter(v=>{
+    if(typeof veicVendido==='function' && veicVendido(v)) return false;
+    if(v.baixadoEstoque || v.devolvidoFabrica) return false;
+    /* carro no recebimento (faturado fábrica, embarcado, na oficina) ainda
+       não pode ser negociado — a regra é a mesma do carroNegociavel */
+    if(typeof recebimentoDoVeiculo==='function'){
+      const r = recebimentoDoVeiculo(v);
+      if(r && r.existe && r.bloqueado) return false;
+    }
+    return true;
+  }).sort((a,b)=>String(veicRotulo(a)||'').localeCompare(String(veicRotulo(b)||'')));
+}
+
+function renderNegociacao(){
+  const el = document.getElementById('neg-lista');
+  if(!el) return;
+  /* o seletor do topo acompanha a mesma lista dos cartões */
+  const selCh = document.getElementById('neg-chassi');
+  if(selCh){
+    const atual = selCh.value;
+    const opcoes = carrosParaNegociar();
+    selCh.innerHTML = '<option value="">— todos os veículos disponíveis ('+opcoes.length+') —</option>' +
+      opcoes.map(v=>`<option value="${esc(v.chassi)}">${esc(v.chassi)} — ${esc(veicRotulo(v)||'')}</option>`).join('');
+    if(atual) selCh.value = atual;
+  }
+  const busca = String((document.getElementById('neg-busca')||{}).value||'').trim().toLowerCase();
+  const carros = carrosParaNegociar().filter(v=>{
+    if(!busca) return true;
+    return [v.chassi, v.modelo, v.veiculo, v.cor, v.anoModelo].join(' ').toLowerCase().includes(busca);
+  });
+
+  if(!carros.length){
+    el.innerHTML = '<div class="empty">' +
+      (busca ? 'Nenhum veículo com esse filtro.' : 'Nenhum veículo disponível para negociação agora.') +
+      '<br><span class="hint">Carros no recebimento, reservados por outro vendedor ou vendidos não entram aqui.</span></div>';
+    return;
+  }
+  el.innerHTML = `<div class="neg-grid">${carros.map(v=>{
+    const sug = precoSugeridoDoVeiculo(v);
+    const bonus = bonusVisiveisNaNegociacao(v.chassi);
+    const totalBonus = bonus.lista.reduce((s,b)=>s+(+b.valor||0),0);
+    return `<button class="neg-card" onclick="abrirNegociacaoDoCarro('${esc(v.chassi)}')">
+      <div class="nc-topo">${esc(veicRotulo(v)||'—')}</div>
+      <div class="nc-chassi">${esc(v.chassi||'')}</div>
+      <div class="nc-preco">${sug>0.005 ? brl(sug) : '<span class="amb">preço sugerido não lançado</span>'}</div>
+      <div class="nc-pe">${sug>0.005 ? 'chamada' : (v.preco ? brl(v.preco) : '—')}</div>
+      <div class="nc-bonus">${bonus.lista.length
+        ? '🎁 ' + bonus.lista.length + ' bônus · ' + brl(totalBonus)
+        : '<span class="hint" style="margin:0">sem bônus liberado</span>'}</div>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function abrirNegociacaoPorChassi(){
+  const sel = document.getElementById('neg-chassi');
+  const ch = sel ? sel.value : '';
+  if(!ch) return alert('Escolha o veículo.');
+  abrirNegociacaoDoCarro(ch);
+}
+
+function abrirNegociacaoDoCarro(chassi){
+  const v = (DB.veiculos||[]).find(x=>String(x.chassi||'').toUpperCase()===String(chassi||'').toUpperCase());
+  if(!v) return alert('Veículo não encontrado.');
+  const ok = carroNegociavel(v);
+  const sug = precoSugeridoDoVeiculo(v);
+  const referencia = sug > 0.005 ? sug : (+v.preco || 0);
+  const bonus = bonusVisiveisNaNegociacao(v.chassi);
+  const totalBonus = bonus.lista.reduce((s,b)=>s+(+b.valor||0),0);
+  NEG_TMP = {chassi:v.chassi, entrada:0, parcelas:0};
+
+  const linhasBonus = bonus.lista.length ? bonus.lista.map(b=>{
+    const fam = (typeof FAMILIAS_BONUS!=='undefined' && FAMILIAS_BONUS[b.familiaBonus]) ? FAMILIAS_BONUS[b.familiaBonus].l : (b.tipoBonus||'Bônus');
+    return `<tr>
+      <td>${esc(fam)}${b.nomeBonus?'<div class="hint" style="margin:0">'+esc(b.nomeBonus)+'</div>':''}</td>
+      <td>${esc(b.pagador||'—')}</td>
+      <td class="num"><b>${brl(b.valor)}</b></td>
+    </tr>`;
+  }).join('') : '';
+
+  modal('Negociação em estoque', `
+    ${ok.ok ? '' : `<div class="hint amb" style="margin:0 0 12px;background:#fff7e6;border-left:3px solid #f59e0b;padding:8px 10px;border-radius:6px">
+      ⚠ ${esc(ok.motivo)}</div>`}
+    <div class="cards" style="margin-bottom:14px">
+      <div class="kpi"><div class="l">Preço sugerido para chamada</div>
+        <div class="v" style="font-size:19px">${sug>0.005 ? brl(sug) : '—'}</div>
+        <div class="s">${sug>0.005 ? 'cadastrado pelo gestor' : 'não lançado — use o preço do carro'}</div></div>
+      <div class="kpi"><div class="l">Bônus liberados ao vendedor</div>
+        <div class="v pos" style="font-size:19px">${brl(totalBonus)}</div>
+        <div class="s">${bonus.lista.length} bônus · o que a loja recebe à parte</div></div>
+      <div class="kpi"><div class="l">Preço do carro (referência)</div>
+        <div class="v" style="font-size:19px">${referencia>0.005?brl(referencia):'—'}</div>
+        <div class="s">${esc(veicRotulo(v)||'')}</div></div>
+    </div>
+
+    <div class="grid" style="margin-bottom:10px">
+      <div class="fld"><label>Valor da venda (R$)</label>
+        <input id="neg-valor" type="text" inputmode="decimal" data-mask="moeda"
+               value="" placeholder="${referencia>0.005?String(Math.round(referencia*100)):''}"
+               oninput="calcularNegociacao()"></div>
+      <div class="fld"><label>Entrada do cliente (R$)</label>
+        <input id="neg-entrada" type="text" inputmode="decimal" data-mask="moeda"
+               value="" placeholder="0,00" oninput="calcularNegociacao()"></div>
+      <div class="fld"><label>Quantas parcelas</label>
+        <input id="neg-parcelas" type="number" min="1" step="1" value="1" oninput="calcularNegociacao()"></div>
+    </div>
+    <div id="neg-calculo"></div>
+
+    ${bonus.lista.length ? `<h3 style="margin:16px 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px">Bônus que você pode usar</h3>
+      <div class="tblwrap"><table class="tbl"><thead><tr>
+        <th>Tipo</th><th>Quem paga</th><th class="num">Valor</th></tr></thead><tbody>${linhasBonus}</tbody></table></div>
+      <div class="hint" style="margin:6px 0 0">Bônus <b>não está na NF</b> e <b>não altera o custo</b> do carro — é o que a loja recebe
+        do banco ou da fábrica depois. Serve para você <b>dar desconto no preço</b> com segurança.</div>` : ''}
+    ${bonus.ocultos > 0 ? `<div class="hint" style="margin:8px 0 0">🔒 ${bonus.ocultos === 1
+      ? '1 bônus deste veículo não está liberado para consulta'
+      : bonus.ocultos + ' bônus deste veículo não estão liberados para consulta'}
+      — fale com o gerente no fechamento.</div>` : ''}
+    <div class="hint" style="margin:10px 0 0;font-size:11px">É só consulta: nada aqui altera o veículo nem a venda.</div>`,
+    null, true);
+  setTimeout(()=>{ calcularNegociacao(); }, 60);
+}
+
+/* simulação: quanto o cliente paga de entrada, quanto vai financiado e
+   quanto a loja recebe de bônus — o vendedor vê a conta inteira */
+function calcularNegociacao(){
+  const el = document.getElementById('neg-calculo');
+  if(!el) return;
+  const v = (DB.veiculos||[]).find(x=>String(x.chassi||'').toUpperCase()===String(NEG_TMP.chassi||'').toUpperCase());
+  if(!v) return;
+  const sug = precoSugeridoDoVeiculo(v);
+  const referencia = sug > 0.005 ? sug : (+v.preco || 0);
+  let valor = 0;
+  try{ valor = (typeof valorMoeda==='function') ? valorMoeda('neg-valor') : 0; }catch(e){ valor = 0; }
+  let entrada = 0;
+  try{ entrada = (typeof valorMoeda==='function') ? valorMoeda('neg-entrada') : 0; }catch(e){ entrada = 0; }
+  const parcelas = Math.max(1, parseInt((document.getElementById('neg-parcelas')||{}).value)||1);
+  const bonus = bonusVisiveisNaNegociacao(v.chassi);
+  const totalBonus = bonus.lista.reduce((s,b)=>s+(+b.valor||0),0);
+
+  if(valor <= 0.005){
+    el.innerHTML = `<div class="hint">Digite o valor da venda para ver o cálculo.` +
+      (referencia>0.005?` O preço sugerido é <b>${brl(referencia)}</b>.`:'')+`</div>`;
+    return;
+  }
+  const financiado = Math.max(0, valor - entrada);
+  const parcela = financiado / parcelas;
+  const descontoSobreSugerido = referencia > 0.005 ? (referencia - valor) : 0;
+  /* o desconto só é seguro até o bônus liberado */
+  const sobraBonus = totalBonus - descontoSobreSugerido;
+  const barra = percent => `<div class="prog" style="height:7px;margin:6px 0 0"><i style="width:${Math.max(0,Math.min(100,percent))}%"></i></div>`;
+
+  el.innerHTML = `
+    <div class="cards" style="margin:10px 0 0">
+      <div class="kpi"><div class="l">Financiado / a prazo</div>
+        <div class="v" style="font-size:17px">${brl(financiado)}</div>
+        <div class="s">${parcelas} parcela(s) de ${brl(parcela)}</div></div>
+      <div class="kpi"><div class="l">Entrada do cliente</div>
+        <div class="v" style="font-size:17px">${brl(entrada)}</div>
+        <div class="s">${valor>0.005?((entrada/valor)*100).toFixed(1):'0'}% do valor</div></div>
+      <div class="kpi"><div class="l">${descontoSobreSugerido>=0?'Desconto dado':'Acima do sugerido'}</div>
+        <div class="v ${descontoSobreSugerido>0.005?'amb':'pos'}" style="font-size:17px">${brl(Math.abs(descontoSobreSugerido))}</div>
+        <div class="s">sobre o preço sugerido ${referencia>0.005?brl(referencia):'—'}</div></div>
+      <div class="kpi"><div class="l">Resultado com o bônus</div>
+        <div class="v ${sobraBonus>=0?'pos':'neg'}" style="font-size:17px">${sobraBonus>=0?brl(sobraBonus):'− '+brl(-sobraBonus)}</div>
+        <div class="s">bônus ${brl(totalBonus)} ${sobraBonus>=0?'− desconto':''}</div></div>
+    </div>
+    ${totalBonus>0.005 ? `<div class="hint" style="margin:8px 0 0">
+      ${sobraBonus>=0
+        ? `✔ O desconto de ${brl(descontoSobreSugerido)} cabe no bônus: a loja ainda fica com <b>${brl(sobraBonus)}</b>.`
+        : `⚠ O desconto passou do bônus em <b>${brl(-sobraBonus)}</b> — o gerente precisa aprovar.`}
+      ${barra(totalBonus>0.005?(descontoSobreSugerido/totalBonus)*100:0)}</div>` : ''}`;
 }
 
 /* ============================================================
