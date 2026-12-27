@@ -399,13 +399,13 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.4.9</div>
-  <script>const VERSAO_SISTEMA = '0.4.9';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.1</div>
+  <script>const VERSAO_SISTEMA = '0.5.1';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
     <div class="nav-lbl">Visão geral</div>
-    <button data-v="dash">📊 Dashboard</button>
+    <button data-v="dash" class="on">📊 Dashboard</button>
     <button data-v="relatorios">📈 Relatórios</button>
   </div>
 
@@ -463,7 +463,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.4.9</span>
+      <span class="verchip" title="versão em uso">v0.5.1</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -475,7 +475,10 @@
 
   <div class="empty" id="sem-acesso" style="display:none;margin-bottom:16px">Seu usuário não tem acesso a nenhum módulo. Peça ao master para liberar as permissões.</div>
 
-  <section class="view" id="v-dash">
+  <!-- O DASHBOARD É A TELA DE ENTRADA (Dr. Frank, 26/12/2026): nasce com a
+       classe "on" para aparecer na hora, sem esperar o carregamento dos dados.
+       Antes a tela abria em branco e só mostrava algo depois de um clique. -->
+  <section class="view on" id="v-dash">
     <h1>Dashboard · Contas a Receber</h1>
     <p class="sub">Carteira de veículos vendidos. Cada valor da venda é um título com seu tipo de recebimento; a baixa pode ser total ou parcial.</p>
     <div class="cards" id="dashd-kpis"></div>
@@ -2949,6 +2952,11 @@ async function iniciarAppNuvem(){
      visível, mostrando a empresa em uso — e o master troca por ali. */
   if(typeof desenharSeletorEmpresa==='function') desenharSeletorEmpresa();
   pintarEmpresaNoTopo();
+  /* A TELA DE ENTRADA APARECE JÁ (Dr. Frank, 26/12/2026): o Dashboard é
+     mostrado antes de baixar/desenhar tudo, para o sistema nunca abrir em
+     branco. Antes, quem abria o sistema ficava olhando uma tela vazia até o
+     fim do carregamento — e às vezes só aparecia depois de um clique. */
+  abrirDashboardJa();
   await baixarTudo();
   /* os cadastros-semente (tipos, pagadores) criados pelo normalize() NÃO
      existem na nuvem ainda: envia antes de tirar o snapshot, senão o
@@ -2961,8 +2969,8 @@ async function iniciarAppNuvem(){
   renderAll();
   if(typeof iniciarControleReservas==='function') iniciarControleReservas();
   iniciarSyncAutomatico();
-  const primeira = [...document.querySelectorAll('nav button[data-v]')].find(b=>b.style.display !== 'none');
-  if(primeira) primeira.click();
+  /* termina no Dashboard — não em "qualquer primeiro botão do menu" */
+  abrirDashboardJa();
   salvarLog('Login', 'sessao', '');
   if(typeof concluirConciliacaoAtrasada === 'function') concluirConciliacaoAtrasada();
   if(typeof marcarUso === 'function') marcarUso();
@@ -3088,12 +3096,70 @@ async function iniciarSessao(){
   }
 }
 
+/* ============================================================
+   SAIR DO SISTEMA — À PROVA DE REDE RUIM
+   ------------------------------------------------------------
+   Dr. Frank, 26/12/2026: "o botão sair do sistema deixou de funcionar".
+   Causa: esta função ESPERAVA (await) o envio das mudanças e o logout no
+   servidor. Nenhuma dessas chamadas tinha prazo, então bastava uma delas
+   ficar pendurada — internet do celular caindo, servidor lento, envio de
+   fotos em andamento — para o botão não fazer NADA: sem sair, sem recarregar,
+   sem mensagem. A pessoa clicava e nada acontecia.
+   Agora a ordem é a do usuário: primeiro ele sai, depois o sistema tenta
+   avisar o servidor, e no fim recarrega SEMPRE — aconteça o que acontecer.
+   ============================================================ */
+let __saindo = false;
+/* prazo para uma promessa, sem travar quem espera */
+function comPrazo(p, ms){
+  return Promise.race([
+    Promise.resolve(p).catch(()=>{}),
+    new Promise(r=>setTimeout(r, ms||4000))
+  ]);
+}
+/* recarrega e volta para a tela de entrada (separado para poder testar) */
+function recarregarSaindo(){
+  try{ location.replace(location.pathname + '?_=' + Date.now()); return; }catch(e){}
+  try{ location.reload(); }catch(e){}
+}
 async function sair(){
-  salvarLog('Logout', 'sessao', '');
-  await enviarMudancas();
-  await sairNuvem();
-  PERFIL = null;
-  location.reload();
+  /* clique repetido não faz o sistema sair pela metade */
+  if(__saindo) return;
+  __saindo = true;
+  const botao = document.querySelector('nav button[onclick="sair()"], button[onclick="sair()"]');
+  try{
+    document.querySelectorAll('button').forEach(b=>{
+      if((b.getAttribute('onclick')||'') === 'sair()'){ b.disabled = true; b.dataset.antes = b.textContent; b.textContent = 'Saindo…'; }
+    });
+  }catch(e){}
+  /* o token é guardado antes de limpar: o logout precisa dele */
+  const token = (typeof CLOUD !== 'undefined' && CLOUD && CLOUD.sessao) ? CLOUD.sessao.access_token : '';
+
+  /* 1) grava o que está pendente, mas SEM segurar o usuário (4 s) */
+  try{ await comPrazo(enviarMudancas(), 4000); }catch(e){}
+
+  /* 2) avisa o servidor do logout, também com prazo — não é ele que decide
+        se o usuário sai */
+  try{ if(token) await comPrazo(apiAuth('logout', {}), 4000); }catch(e){}
+
+  /* 3) sai DAQUI: sessão e perfil limpos na hora */
+  try{ if(typeof salvarLog==='function') salvarLog('Logout', 'sessao', ''); }catch(e){}
+  try{ if(typeof limparSessao==='function') limparSessao(); }catch(e){}
+  try{ localStorage.removeItem('icavel_cr_sessao'); }catch(e){}
+  try{ PERFIL = null; }catch(e){}
+  try{ if(typeof fechar==='function') fechar(); }catch(e){}
+  try{ if(typeof CLOUD!=='undefined' && CLOUD){ CLOUD.pronto = false; CLOUD.sessao = null; } }catch(e){}
+
+  /* 4) recarrega SEMPRE — é isso que o usuário vê */
+  recarregarSaindo();
+  /* rede de segurança: se o recarregamento não pegar, força em 1,2 s */
+  setTimeout(function(){ try{ recarregarSaindo(); }catch(e){} }, 1200);
+  /* e libera o botão, para o caso de a página não recarregar */
+  setTimeout(function(){
+    __saindo = false;
+    try{ document.querySelectorAll('button').forEach(b=>{
+      if(b.dataset && b.dataset.antes){ b.textContent = b.dataset.antes; b.disabled = false; delete b.dataset.antes; }
+    }); }catch(e){}
+  }, 2500);
 }
 
 /* ---------- alterar senha ---------- */
@@ -6574,6 +6640,50 @@ const divergente = v => { const ts = titulosDaVenda(v.id); if(!ts.length) return
 const badge = (k,l) => `<span class="tag t-${k}">${l}</span>`;
 
 /* ================= NAVEGAÇÃO / MODAL ================= */
+/* ============================================================
+   ABRIR O DASHBOARD DIRETO
+   ------------------------------------------------------------
+   Dr. Frank, 26/12/2026: "quando entro no sistema a tela Dashboard demora
+   para aparecer e às vezes só aparece se clicar em cima — ao abrir já
+   mostrar o Dashboard".
+   Antes o login chamava o clique do "primeiro botão do menu que estivesse
+   visível": dependia de permissão, de ordem e de o renderAll inteiro ter
+   terminado sem erro. Se qualquer coisa falhasse no meio, nenhuma tela
+   ficava ativa e o sistema abria em branco.
+   Aqui a tela do Dashboard é ligada direto, pelo nome (data-v="dash"),
+   sem depender de clique, de permissão do menu ou do resto do desenho.
+   ============================================================ */
+function abrirDashboardJa(){
+  try{
+    const alvo = document.getElementById('v-dash');
+    if(!alvo) return false;
+    /* se o usuário não tem o Dashboard liberado, respeita: abre o que ele tem */
+    const btnDash = document.querySelector('nav button[data-v="dash"]');
+    const liberado = !btnDash || btnDash.style.display !== 'none';
+    if(!liberado){
+      const outro = [...document.querySelectorAll('nav button[data-v]')].find(b=>b.style.display !== 'none');
+      if(outro && typeof outro.click === 'function'){ outro.click(); return true; }
+      return false;
+    }
+    document.querySelectorAll('.view').forEach(x=>x.classList.remove('on'));
+    document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));
+    alvo.classList.add('on');
+    if(btnDash) btnDash.classList.add('on');
+    const t = document.getElementById('nav-titulo');
+    if(t) t.textContent = 'Dashboard';
+    const c = document.getElementById('crumb-atual');
+    if(c) c.textContent = 'Dashboard';
+    /* desenha o conteúdo agora, se ainda não houver */
+    const alvoKpi = document.getElementById('dashd-kpis');
+    if((!alvoKpi || !alvoKpi.innerHTML.trim()) && typeof renderDash === 'function'){
+      try{ renderDash(); }catch(e){ console.warn('renderDash', e.message); }
+    }
+    if(typeof renderDashDef === 'function'){
+      try{ renderDashDef(); }catch(e){}
+    }
+    return true;
+  }catch(e){ return false; }
+}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));
   document.querySelectorAll('.view').forEach(x=>x.classList.remove('on'));
