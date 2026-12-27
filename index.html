@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.21</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.22</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -286,6 +286,15 @@
   .tbl .num{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
   .tbl .tag{white-space:nowrap}
 
+  /* ESTADO DE CARGA (27/12/2026): um traço no lugar do número, nunca um 0
+     que o usuário leria como "estoque zerado" */
+  .kpi .v .esp{display:inline-block;width:56px;height:19px;border-radius:5px;
+    background:linear-gradient(90deg,#2a3550 25%,#3a4665 50%,#2a3550 75%);
+    background-size:200% 100%;animation:esp-shimmer 1.2s infinite;color:transparent;overflow:hidden}
+  @keyframes esp-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+  .spin{width:13px;height:13px;border-radius:50%;border:2px solid rgba(157,195,255,.35);
+    border-top-color:#9dc3ff;display:inline-block;animation:esp-spin .8s linear infinite}
+  @keyframes esp-spin{to{transform:rotate(360deg)}}
   .tag{display:inline-block; padding:2px 8px; border-radius:20px; font-size:10.5px; font-weight:700; letter-spacing:.02em; white-space:nowrap}
   .t-quitado{background:rgba(34,197,94,.16); color:#6ee795}
   .t-parcial{background:rgba(245,158,11,.16); color:#f7c86a}
@@ -474,8 +483,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.21</div>
-  <script>const VERSAO_SISTEMA = '0.5.21';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.22</div>
+  <script>const VERSAO_SISTEMA = '0.5.22';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -565,7 +574,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.21</span>
+      <span class="verchip" title="versão em uso">v0.5.22</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -2228,6 +2237,32 @@ async function atualizarPerfil(uid, dados){
 
 /* ---------- carga e gravação ---------- */
 async function baixarTudo(ano){
+  /* ESTADO DE CARGA (Dr. Frank, 27/12/2026)
+     "as informações demoram a ser atualizadas inicialmente mostrando
+      equivocadamente informações zeradas"
+     O sistema abre o Dashboard antes de os dados chegarem (para não abrir em
+     branco) — e aí ele mostrava R$ 0 em tudo, que o usuário lê como se o
+     estoque estivesse zerado. Enquanto CLOUD.carregando for true, as telas
+     mostram "carregando os dados" em vez de número. */
+  CLOUD.carregando = true;
+  try{
+    if(typeof renderAll === 'function') renderAll();
+  }catch(e){}
+  CLOUD.carregandoDesde = new Date().toISOString();
+  /* ÚLTIMO VALOR CONHECIDO (Dr. Frank, 27/12/2026): o rascunho local guarda
+     o que o sistema viu na última vez que esteve aberto. Em vez de tela em
+     espera, o painel mostra esse valor marcado como "última atualização" —
+     e troca pelo número novo quando a carga termina. */
+  try{
+    const bruto = localStorage.getItem(KEY);
+    if(bruto){
+      const local = JSON.parse(bruto);
+      if(local && (local.veiculos||[]).length){
+        CLOUD.ultimoLocal = local;
+        CLOUD.ultimoLocalEm = localStorage.getItem(KEY + '_em') || '';
+      }
+    }
+  }catch(e){}
   /* primeira carga: abre no ANO CORRENTE, não na base inteira */
   if(ano === undefined) ano = CLOUD.ano !== null && CLOUD.ano !== undefined
       ? CLOUD.ano : new Date().getFullYear();
@@ -2268,6 +2303,7 @@ async function baixarTudo(ano){
   CLOUD.truncado = !!truncado;
   CLOUD.ultimaSync = new Date().toISOString();
   CLOUD.pronto = true;
+  CLOUD.carregando = false;
   normalize();
   /* data com ano impossível (ex.: 0026-02-25) fica fora de TODO filtro de
      ano: existe na nuvem e nunca aparece. Aqui ela é corrigida pelo
@@ -3220,7 +3256,17 @@ async function iniciarAppNuvem(){
      branco. Antes, quem abria o sistema ficava olhando uma tela vazia até o
      fim do carregamento — e às vezes só aparecia depois de um clique. */
   abrirDashboardJa();
-  await baixarTudo();
+  try{
+    await baixarTudo();
+  }catch(e){
+    /* a carga falhou: sem este conserto a tela ficaria "carregando" para
+       sempre e o usuário não saberia que precisa recarregar */
+    CLOUD.carregando = false;
+    if(typeof renderAll === 'function') renderAll();
+    try{ window.__erroDeCarga = e.message; }catch(_){}
+    console.warn('carga falhou', e.message);
+    throw e;
+  }
   /* os cadastros-semente (tipos, pagadores) criados pelo normalize() NÃO
      existem na nuvem ainda: envia antes de tirar o snapshot, senão o
      próximo login os perde de novo. */
@@ -6648,7 +6694,12 @@ function renderAbaCadastroAtiva(){
 }
 /* save(): grava no navegador (rascunho) e envia a diferença para a nuvem */
 const save = () => {
-  try{ localStorage.setItem(KEY, JSON.stringify(DB)); }catch(e){}
+  try{
+    localStorage.setItem(KEY, JSON.stringify(DB));
+    /* quando este rascunho foi gravado: a tela usa isso para dizer
+       "última atualização de ..." enquanto os dados novos não chegam */
+    localStorage.setItem(KEY + '_em', new Date().toISOString());
+  }catch(e){}
   if(typeof enviarMudancas === 'function' && typeof CLOUD !== 'undefined' && CLOUD.pronto) enviarMudancas();
 };
 
@@ -7012,6 +7063,8 @@ function abrirDashboardJa(){
     if(typeof renderDashDef === 'function'){
       try{ renderDashDef(); }catch(e){}
     }
+    /* o Dashboard aparece antes da carga: nenhum R$ 0 fica na tela */
+    try{ faixaDeCarga(estaCarregandoDados()); pintarEsperaDeDados(); }catch(e){}
     return true;
   }catch(e){ return false; }
 }
@@ -7191,6 +7244,22 @@ function renderDash(){
   const saldoFab = saldoCarroFab;
   const vencidoFab = DB.veiculos.filter(v=>atrasoFabrica(v)>0).reduce((s,v)=>s+saldoFabrica(v),0);
 
+  /* CARREGANDO (Dr. Frank, 27/12/2026): os cartões abaixo dos do painel
+     mostravam R$ 0 antes de os dados chegarem. Aqui eles ficam em espera. */
+  /* os cartões de baixo mostram o último conhecido quando há; senão esperam */
+  const aguardandoDados = (typeof esperandoDados==='function') && esperandoDados();
+  const espera = (l, s) => `<div class="kpi"><div class="l">${l}</div>
+    <div class="v"><span class="esp"></span></div><div class="s">${s}</div></div>`;
+  if(aguardandoDados){
+    document.getElementById('dash-kpis').innerHTML =
+      (typeof cartoesDoPainel==='function' ? cartoesDoPainel() : '') +
+      espera('A receber (clientes)','carregando os dados…') +
+      espera('Recebido vencido','carregando os dados…') +
+      espera('Juros à fábrica em aberto','carregando os dados…') +
+      espera('Pago vencido à fábrica','carregando os dados…') +
+      espera('Recebido no mês','carregando os dados…') +
+      espera('Carros vendidos','carregando os dados…');
+  } else {
   document.getElementById('dash-kpis').innerHTML = `
     ${(typeof cartoesDoPainel==='function') ? cartoesDoPainel() : ''}
     <div class="kpi"><div class="l">A receber (clientes)</div><div class="v inf">${brl0(aberto)}</div><div class="s">${todos.filter(t=>saldoTitulo(t)>0.005).length} título(s) em aberto</div></div>
@@ -7207,6 +7276,7 @@ function renderDash(){
       return `<div class="kpi"><div class="l">Carros vendidos</div><div class="v">${carros}</div>
         <div class="s"><span class="pos">${quitados} quitado(s)</span> · <span class="amb">${parciais} parcial(is)</span> · <span class="inf">${abertos} em aberto</span>${semPlano? ' · <span class="hint" style="margin:0">'+semPlano+' sem plano de títulos</span>':''}</div></div>`;
     })()}`;
+  }
 
   // por tipo
   const porTipo = {};
@@ -7219,7 +7289,9 @@ function renderDash(){
   });
   const arrTipo = Object.entries(porTipo).map(([nome,d])=>({nome,...d})).sort((a,b)=>b.saldo-a.saldo);
   const maxTipo = Math.max(1, ...arrTipo.map(x=>x.saldo));
-  document.getElementById('ch-tipo').innerHTML = arrTipo.length
+  document.getElementById('ch-tipo').innerHTML = aguardandoDados
+    ? '<div class="empty" style="padding:18px">Carregando os dados do servidor…</div>'
+    : arrTipo.length
     ? arrTipo.map(x=>{
         const cor = (DB.tipos.find(t=>t.nome===x.nome)||{}).cor || '#3b82f6';
         return `<div class="hbar"><div class="nm" title="${esc(x.nome)}">${esc(x.nome)}</div>
@@ -7238,7 +7310,9 @@ function renderDash(){
   ];
   const aging = faixas.map(f=>({l:f.l, c:f.c, v: DB.titulos.filter(f.f).reduce((s,t)=>s+saldoTitulo(t),0), n: DB.titulos.filter(f.f).length}));
   const maxAg = Math.max(1, ...aging.map(a=>a.v));
-  document.getElementById('ch-aging').innerHTML = aging.map(a=>`
+  document.getElementById('ch-aging').innerHTML = aguardandoDados
+    ? '<div class="empty" style="padding:18px">Carregando os dados do servidor…</div>'
+    : aging.map(a=>`
     <div class="hbar"><div class="nm">${a.l}</div>
       <div class="tr"><div class="fl" style="width:${pct(a.v,maxAg)}%;background:${a.c}"></div></div>
       <div class="vl">${brl0(a.v)}<br><span style="font-size:10px">${a.n} tít.</span></div></div>`).join('');
@@ -8712,6 +8786,94 @@ function caminhoDaTabela(t){
   }
   return partes.join('>');
 }
+/* ============================================================
+   ENQUANTO OS DADOS NÃO CHEGAM (Dr. Frank, 27/12/2026)
+   ------------------------------------------------------------
+   "as informações demoram a ser atualizadas inicialmente mostrando
+    equivocadamente informações zeradas"
+
+   O sistema abre o Dashboard antes do fim da carga (para nunca abrir em
+   branco). Só que, sem os dados, o painel mostrava R$ 0 em tudo — e R$ 0
+   não se lê como "carregando", se lê como "o estoque está zerado".
+   Agora, enquanto CLOUD.carregando for true, cada KPI mostra um traço no
+   lugar do número e as listas dizem que estão carregando.
+   ============================================================ */
+function estaCarregandoDados(){
+  try{
+    return !!(typeof CLOUD !== 'undefined' && CLOUD && CLOUD.carregando && !CLOUD.pronto);
+  }catch(e){ return false; }
+}
+/* "esperando de verdade": sem os dados E sem a última atualização guardada */
+function esperandoDados(){
+  if(!estaCarregandoDados()) return false;
+  return !(typeof temUltimoLocal==='function' && temUltimoLocal());
+}
+/* o conteúdo de "ainda não sei o número" */
+function esperando(){ return '<span class="esp">—</span>'; }
+/* troca os números zerados de um bloco de KPIs por esperando, e marca as listas */
+function pintarEsperaDeDados(){
+  /* com a última atualização guardada no navegador, os números NA TELA são
+     os dela e não podem virar traço (Dr. Frank, 27/12/2026) */
+  if(!esperandoDados()) return false;
+  /* cartões numéricos: o valor grande vira um traço */
+  document.querySelectorAll('.cards .kpi').forEach(k=>{
+    const v = k.querySelector('.v');
+    if(v && !v.dataset.carregando){ v.dataset.carregando='1'; v.dataset.valorOriginal = v.innerHTML; }
+    if(v) v.innerHTML = esperando();
+    const s = k.querySelector('.s');
+    if(s && !s.dataset.carregando){ s.dataset.carregando='1'; s.dataset.textoOriginal = s.innerHTML; }
+    if(s) s.textContent = 'carregando os dados…';
+  });
+  document.querySelectorAll('[id$="-lista"], [id^="tbl-"]').forEach(el=>{
+    if(el.innerHTML.trim()) return;
+    el.innerHTML = '<div class="empty">Carregando os dados do servidor…<br>' +
+      '<span class="hint">Os números aparecem assim que a carga terminar.</span></div>';
+  });
+  return true;
+}
+/* TEMOS O ÚLTIMO VALOR CONHECIDO NO NAVEGADOR? (Dr. Frank, 27/12/2026)
+   Se temos, o painel mostra ELE (marcado como "última atualização") em vez de
+   esperar com traços: o Dr. Frank reclamou de abrir e ver tudo zerado, e uma
+   tela em espera também não é resposta — ele quer ver o número. */
+function temUltimoLocal(){
+  try{
+    return !!(typeof CLOUD !== 'undefined' && CLOUD && CLOUD.ultimoLocal &&
+      (CLOUD.ultimoLocal.veiculos||[]).length + (CLOUD.ultimoLocal.vendas||[]).length > 0);
+  }catch(e){ return false; }
+}
+function quandoFoiOUltimoLocal(){
+  const iso = (typeof CLOUD!=='undefined' && CLOUD && CLOUD.ultimoLocalEm) || '';
+  if(!iso) return 'da última vez que o sistema esteve aberto';
+  try{
+    const d = new Date(iso);
+    return 'de ' + d.toLocaleDateString('pt-BR') + ' às ' +
+      d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  }catch(e){ return 'da última vez'; }
+}
+
+/* a faixa no topo do conteúdo, dizendo o estado da carga */
+function faixaDeCarga(ligar){
+  let f = document.getElementById('faixa-carga');
+  if(!ligar){ if(f) f.remove(); return; }
+  const doLocal = temUltimoLocal();
+  if(!f){
+    f = document.createElement('div');
+    f.id = 'faixa-carga';
+    f.style.cssText = 'margin:0 0 12px;padding:9px 12px;border-radius:8px;background:rgba(59,130,246,.12);' +
+      'border:1px solid rgba(59,130,246,.45);color:#9dc3ff;font-size:13px;font-weight:600;display:flex;' +
+      'align-items:center;gap:8px';
+    const main = document.querySelector('main') || document.querySelector('.main');
+    if(main && main.firstChild) main.insertBefore(f, main.firstChild); else document.body.appendChild(f);
+  }
+  f.innerHTML = '<span class="spin"></span> Carregando os dados do servidor…' +
+    (doLocal
+      ? ' <span style="font-weight:400;opacity:.85">mostrando a última atualização ' +
+        esc(quandoFoiOUltimoLocal()) + ' — os números se ajustam ao terminar.</span>'
+      : ' <span style="font-weight:400;opacity:.85">os números abaixo ficam prontos ao terminar.</span>');
+}
+
+/* ATENÇÃO: existe OUTRA renderAll em cre-estoque.js, carregada DEPOIS desta —
+   é ela que vale. Mudança de desenho tem de entrar nas duas. */
 function renderAll(){
   renderDash(); renderVendas(); renderTitulos();
   if(typeof renderDashDef==='function'){ try{ renderDashDef(); }catch(e){} }
@@ -8747,6 +8909,11 @@ function renderAll(){
   renderPeriodoHint();
   if(typeof desenharSeletorEmpresa==='function'){ try{ desenharSeletorEmpresa(); }catch(e){} }
   /* a ordem das colunas é reaplicada sozinha (cre-ordenacao) */
+  /* ÚLTIMO PASSO (Dr. Frank, 27/12/2026): enquanto os dados não chegam,
+     nenhum número zerado fica na tela fingindo ser informação. Tem de ser
+     aqui no fim — cada render acima escreve nos seus próprios cartões. */
+  try{ faixaDeCarga(estaCarregandoDados()); pintarEsperaDeDados(); }
+  catch(e){ console.warn('espera de dados', e.message); window.__erroEspera = e.message; }
 }
 document.querySelectorAll('#rep-ini,#rep-fim').forEach(i=>i.addEventListener('change', renderPeriodoHint));
 /* máscaras de moeda, CPF/CNPJ e telefone em todos os campos */
@@ -10495,8 +10662,38 @@ function exportarEstoque(){
 /* ============================================================
    DASHBOARD DEFINITIVO
    ============================================================ */
+/* desenha os KPIs com o ÚLTIMO dado conhecido (rascunho do navegador),
+   enquanto a carga da nuvem não termina. É o mesmo cálculo, numa base só
+   temporária: DB é trocado, desenha e volta. Nada é gravado. */
+let DESENHANDO_DO_LOCAL = false;
+function renderDashDefDoLocal(){
+  const kk = document.getElementById('dashd-kpis'); if(!kk) return;
+  const salvo = (typeof DB !== 'undefined') ? DB : null;
+  /* a trava evita a recursão: renderDashDef chamaria este de novo */
+  DESENHANDO_DO_LOCAL = true;
+  try{
+    DB = CLOUD.ultimoLocal;
+    if(typeof normalize === 'function'){ try{ normalize(); }catch(e){} }
+    renderDashDef();
+    /* marca visual em cada cartão: este número é o da última atualização */
+    kk.querySelectorAll('.kpi .s').forEach(s=>{
+      s.innerHTML = '<span style="color:#9dc3ff">última atualização</span> · ' + s.innerHTML;
+    });
+  }catch(e){
+    console.warn('dashboard do local', e.message);
+  }finally{
+    DESENHANDO_DO_LOCAL = false;
+    if(salvo) DB = salvo;
+  }
+}
 function renderDashDef(){
   const kk = document.getElementById('dashd-kpis'); if(!kk) return;
+  /* CARREGANDO: se o navegador tem a última atualização, os números saem
+     DELA (o Dr. Frank preferiu ver o número a ver traço); sem ela, espera. */
+  if(!DESENHANDO_DO_LOCAL && estaCarregandoDados() &&
+     typeof temUltimoLocal==='function' && temUltimoLocal()){
+    return renderDashDefDoLocal();
+  }
   const disp = DB.veiculos.filter(veicDisponivel);
   const vendidos = DB.veiculos.filter(v=>veicVendido(v));
   /* mesma conta das outras telas: pé da NF + desconto, e o saldo à
@@ -10536,7 +10733,12 @@ function renderDashDef(){
      quantos desses já estão quitados com a fábrica (saldo zero).
      ============================================================ */
   const elNat = document.getElementById('dashd-estoque');
-  if(elNat){
+  /* CARREGANDO: sem os dados, "R$ 0" e "0 carro(s)" em cada linha do estoque
+     por modalidade é lido como "não tenho estoque" — mostra a espera */
+  if(elNat && esperandoDados() && !DESENHANDO_DO_LOCAL){
+    elNat.innerHTML = '<div class="empty">Carregando os dados do servidor…<br>' +
+      '<span class="hint">O valor por modalidade aparece ao terminar a carga.</span></div>';
+  } else if(elNat){
     const modal = (typeof modalidadeDoCarro === 'function') ? modalidadeDoCarro : (()=> '');
     const lista = disp;                       /* disp = só os não vendidos */
     const grupo = (filtro)=> lista.filter(filtro);
@@ -10575,7 +10777,9 @@ function renderDashDef(){
 
   // o que falta receber dos vendidos
   const elRec = document.getElementById('dashd-receber');
-  if(elRec){
+  if(elRec && esperandoDados() && !DESENHANDO_DO_LOCAL){
+    elRec.innerHTML = '<div class="empty">Carregando os dados do servidor…</div>';
+  } else if(elRec){
     const porTipo = {};
     // percorre as VENDAS (o título aponta para a venda, não para o veículo)
     DB.vendas.forEach(vd=>{
@@ -10591,7 +10795,9 @@ function renderDashDef(){
       <div class="hbar"><div class="nm" title="${esc(x.l)}">${esc(x.l)}</div>
         <div class="tr"><div class="fl" style="width:${pct(x.valor,max)}%;background:#3b82f6"></div></div>
         <div class="vl">${brl0(x.valor)}</div></div>`).join('')
-      : '<div class="empty" style="padding:18px">Nada a receber — todos os vendidos estão quitados.</div>';
+      : ((esperandoDados() && !DESENHANDO_DO_LOCAL)
+          ? '<div class="empty" style="padding:18px">Carregando os dados do servidor…</div>'
+          : '<div class="empty" style="padding:18px">Nada a receber — todos os vendidos estão quitados.</div>');
   }
 
   // vendido e nao pago a fabrica
@@ -10609,7 +10815,9 @@ function renderDashDef(){
           <td>${fmt(vencFabrica(v))}</td><td>${badgePag(statusPagamento(v))}</td></tr>`;
       }).join('')}</tbody></table>
       <div class="hint">Carros que já saíram mas ainda têm boleto à fábrica em aberto — atenção ao juro correndo.</div>`
-      : '<div class="empty" style="padding:18px">Nenhum veículo vendido com saldo à fábrica. Todos quitados.</div>';
+      : ((esperandoDados() && !DESENHANDO_DO_LOCAL)
+          ? '<div class="empty" style="padding:18px">Carregando os dados do servidor…</div>'
+          : '<div class="empty" style="padding:18px">Nenhum veículo vendido com saldo à fábrica. Todos quitados.</div>');
   }
 }
 
@@ -10654,6 +10862,13 @@ function renderAll(){
   if(typeof renderUsuarios==='function') renderUsuarios();
   renderPeriodoHint();
   if(typeof desenharSeletorEmpresa==='function'){ try{ desenharSeletorEmpresa(); }catch(e){} }
+  /* ÚLTIMO PASSO (Dr. Frank, 27/12/2026): enquanto os dados não chegam,
+     nenhum número zerado fica na tela fingindo ser informação.
+     ATENÇÃO: ESTA é a renderAll que vale — existe uma cópia em cre-app.js e
+     a carregada por último (a daqui) vence. Qualquer passo novo do desenho
+     tem de entrar nas DUAS ou só nesta. */
+  try{ faixaDeCarga(estaCarregandoDados()); pintarEsperaDeDados(); }
+  catch(e){ console.warn('espera de dados', e.message); }
 }
 
 /* ============================================================
@@ -21184,6 +21399,18 @@ function numerosDoPainel(){
 /* HTML dos cartões — usado pelo Dashboard */
 function cartoesDoPainel(){
   const n = numerosDoPainel();
+  /* CARREGANDO (Dr. Frank, 27/12/2026): enquanto os dados não chegam, os
+     seis cartões mostravam R$ 0 — que se lê como "não tenho estoque" */
+  if(typeof esperandoDados==='function' && esperandoDados()){
+    const aguardando = (l, s) => `<div class="kpi"><div class="l">${l}</div>
+      <div class="v"><span class="esp"></span></div><div class="s">${s}</div></div>`;
+    return aguardando('Total estoque', 'carregando os dados…')
+      + aguardando('Total FDIC', 'carregando os dados…')
+      + aguardando('Total Floor Plan', 'carregando os dados…')
+      + aguardando('Total Outros', 'carregando os dados…')
+      + aguardando('A pagar de veículos vendidos', 'carregando os dados…')
+      + aguardando('A pagar à fábrica (estoque)', 'carregando os dados…');
+  }
   return `
     <div class="kpi"><div class="l">Total estoque</div>
       <div class="v inf">${brl0(n.totalEstoque)}</div>
