@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.13</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.14</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -409,6 +409,16 @@
     .tbl{font-size:11.8px}
     .tbl th, .tbl td{padding:7px 8px}
     .tbl th{font-size:9.5px}
+  /* RODAPÉ DE TOTAL DA CONSULTA (Dr. Frank, 27/12/2026) */
+  .est-total td{background:var(--panel2); border-top:2px solid var(--line2);
+      font-size:12.5px; padding-top:9px; padding-bottom:9px}
+  .est-total-det td{background:var(--panel2); border-top:1px dashed var(--line);
+      padding-top:4px; padding-bottom:9px}
+  .est-total-det .hint{font-size:11.5px; line-height:1.6}
+  @media(max-width:820px){
+    .tbl-estoque tfoot td{display:block; width:100%; text-align:right}
+    .tbl-estoque tfoot .num{font-size:15px}
+  }
     .modal{padding:16px; border-radius:13px}
     .modal-bg{padding:10px 8px}
     .mfoot .b{flex:1}
@@ -450,8 +460,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.13</div>
-  <script>const VERSAO_SISTEMA = '0.5.13';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.14</div>
+  <script>const VERSAO_SISTEMA = '0.5.14';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -540,7 +550,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.13</span>
+      <span class="verchip" title="versão em uso">v0.5.14</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -9632,8 +9642,54 @@ function renderEstoque(){
             return `<button class="b sm dang" onclick="excluirVeiculo('${v.chassi}')" title="Excluir este veículo (apaga a fatura da fábrica e os títulos)">🗑</button>`;
           })()}
         </div></td></tr>`;
-    }).join('')}</tbody></table>
-    <div class="hint">${lista.length} veículo(s). Fábrica: ${badgePag({k:'quitado',l:'Quitado'})} ${badgePag({k:'parcial',l:'Parcialmente pago'})} ${badgePag({k:'aberto',l:'Em aberto'})} ${badgePag({k:'vencido',l:'Vencido'})}</div>`;
+    }).join('')}</tbody>
+    ${(()=>{
+      /* RODAPÉ DA CONSULTA — TOTAL DO ESTOQUE (Dr. Frank, 27/12/2026)
+         "inclua informação total estoque no rodapé da página de consulta
+          após a quantidade de veículos"
+         O total é o da LISTA que está na tela (respeita o filtro), e a
+         legenda diz de onde saiu e quanto é de cada coisa: pé da NF,
+         desconto, cor/opcionais, pago e saldo. */
+      const T = {
+        carros: lista.length,
+        peNF: lista.reduce((s,v)=>s+(+v.peNF||0),0),
+        desconto: lista.reduce((s,v)=>s+((typeof descontoNFde==='function')?descontoNFde(v):Math.abs(+v.descontoNF||0)),0),
+        extra: lista.reduce((s,v)=>s+((typeof contaDosAcrescimos==='function')?contaDosAcrescimos(v).total:0),0),
+        custo: lista.reduce((s,v)=>s+((typeof custoFabrica==='function')?custoFabrica(v):0),0),
+        juros: lista.reduce((s,v)=>s+((typeof jurosFabrica==='function')?jurosFabrica(v):0),0),
+        pago: lista.reduce((s,v)=>s+((typeof pagoFabrica==='function')?pagoFabrica(v.chassi):0),0),
+        saldo: lista.reduce((s,v)=>s+((typeof saldoFabrica==='function')?saldoFabrica(v):0),0)
+      };
+      const filtro = (val('f-sit-e')||'todos');
+      const rotulo = {disponivel:'disponíveis',reservado:'reservados',vendido:'vendidos',
+        aguardando:'aguardando NF',devolvido:'devolvidos à fábrica',todos:'na lista',
+        faturada:'faturados',embarcado:'embarcados',oficina:'na oficina',recebido:'recebidos'}[filtro] || 'na lista';
+      return `<tfoot>
+        <tr class="est-total">
+          <td colspan="9"><b>TOTAL DO ESTOQUE</b>
+            <span class="hint" style="margin:0"> · ${T.carros} veículo(s) ${rotulo}</span></td>
+          <td class="num"><b>${brl(T.peNF)}</b>
+            <div class="hint" style="margin:0">pé da NF</div></td>
+          <td class="num"><b>${brl(T.custo)}</b>
+            <div class="hint" style="margin:0">custo${T.extra>0.005?' (c/ cor e opcionais)':''}</div></td>
+          <td class="num"></td>
+        </tr>
+        <tr class="est-total-det">
+          <td colspan="12">
+            <span class="hint" style="margin:0">
+              Pé da NF <b>${brl(T.peNF)}</b>
+              ${T.desconto>0.005? ` + desconto em NF <b>${brl(T.desconto)}</b>`:''}
+              ${T.extra>0.005? ` + cor/opcionais <b>${brl(T.extra)}</b>`:''}
+              = custo <b>${brl(T.custo)}</b>
+              · juros <b>${brl(T.juros)}</b>
+              · pago à fábrica <b>${brl(T.pago)}</b>
+              · <b style="color:var(--warn)">saldo ${brl(T.saldo)}</b>
+            </span>
+          </td>
+        </tr>
+      </tfoot></table>
+      <div class="hint">${lista.length} veículo(s). Fábrica: ${badgePag({k:'quitado',l:'Quitado'})} ${badgePag({k:'parcial',l:'Parcialmente pago'})} ${badgePag({k:'aberto',l:'Em aberto'})} ${badgePag({k:'vencido',l:'Vencido'})}</div>`;
+    })()}`;
 }
 
 /* ---------- boletos do veículo ---------- */
