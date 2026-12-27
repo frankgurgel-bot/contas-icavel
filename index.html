@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.12</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.13</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -450,8 +450,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.12</div>
-  <script>const VERSAO_SISTEMA = '0.5.12';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.13</div>
+  <script>const VERSAO_SISTEMA = '0.5.13';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -540,7 +540,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.12</span>
+      <span class="verchip" title="versão em uso">v0.5.13</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -9241,14 +9241,179 @@ function formVeiculo(chassi){
   setTimeout(()=>{ try{ if(typeof pintarOpcionaisDoVeiculo==='function') pintarOpcionaisDoVeiculo(); }catch(e){} }, 40);
   setTimeout(()=>{ try{ if(typeof pintarPrecoDaCor==='function') pintarPrecoDaCor(); }catch(e){} }, 60);
 }
+/* ============================================================
+   EXCLUSÃO DO VEÍCULO DO ESTOQUE (Dr. Frank, 27/12/2026)
+   ------------------------------------------------------------
+   "implemente a exclusão de um veículo do estoque para que todas as
+    informações de fatura da fábrica sejam apagadas; um veículo vendido
+    ou reservado não pode ser excluído até que volte a ficar disponível
+    no estoque ou que a conciliação (se houver) seja excluída e a venda
+    seja excluída. Ao excluir também se excluir possíveis títulos a
+    receber e a pagar"
+
+   O QUE BLOQUEIA (a tela explica o que fazer, não só "não pode"):
+     1) RESERVADO  → liberar a reserva
+     2) VENDIDO    → excluir a venda (e antes a conciliação, se houver)
+     3) CONCILIAÇÃO → há movimento conciliado preso a este carro; excluir/desfazer
+     4) PEDIDO DE VENDA DIRETA aberto com este chassi
+
+   O QUE APAGA junto com o carro (fatura da fábrica + títulos):
+     · boleto/pagamento à fábrica, quitação e histórico de juros
+     · títulos A RECEBER do carro e os recebimentos deles
+     · títulos A PAGAR e pagamentos diversos com o chassi
+     · receitas/despesas vinculadas e recebimentos de pedido
+     · bônus cadastrados no carro, bônus do chassi e as DVE do chassi
+     · fotos e a NF arquivada (inclusive o arquivo no storage)
+   O que NÃO é apagado: o cliente, o vendedor e o histórico de log.
+   ============================================================ */
+function apontamentosDoVeiculo(v){
+  if(!v) return {reserva:null, venda:null, pedido:null};
+  const ch = v.chassi;
+  const mesmo = (x) => (typeof mesmoChassiGlobal === 'function')
+    ? mesmoChassiGlobal(x, ch)
+    : String(x||'').toUpperCase() === String(ch||'').toUpperCase();
+  const reserva = (typeof reservaDoVeiculo === 'function') ? reservaDoVeiculo(v) : null;
+  const venda = (DB.vendas||[]).find(x=>mesmo(x.chassi)) || null;
+  const pedido = (DB.pedidos||[]).find(x=>x.situacao==='pedido' && mesmo(x.chassi)) || null;
+  return {reserva, venda, pedido};
+}
+/* movimentos CONCILIADOS presos ao carro (boleto pago/conciliado e
+   recebimento conferido). Conciliado não se apaga sem querer. */
+function conciliacaoDoVeiculo(v){
+  if(!v) return [];
+  const ch = v.chassi;
+  const mesmo = x => (typeof mesmoChassiGlobal === 'function')
+    ? mesmoChassiGlobal(x, ch) : String(x||'').toUpperCase() === String(ch||'').toUpperCase();
+  const out = [];
+  /* Só o que ESTÁ CONCILIADO trava. 'pendente' (a conciliar) e 'rejeitado'
+     não: o lançamento pendente pode ser apagado com o carro, e o rejeitado
+     já está fora do cálculo de saldo. */
+  const foiConciliado = r => !!(r && r.conc === 'conciliado');
+  (DB.pagamentosFabrica||[]).forEach(p=>{
+    if(mesmo(p.chassi) && foiConciliado(p)) out.push({tipo:'pagar', reg:p, o:'Pagamento à fábrica'});
+  });
+  const venda = (DB.vendas||[]).find(x=>mesmo(x.chassi));
+  const idsTit = venda ? (DB.titulos||[]).filter(t=>t.vendaId===venda.id).map(t=>t.id) : [];
+  (DB.recebimentos||[]).forEach(r=>{
+    if(idsTit.indexOf(r.tituloId)>=0 && foiConciliado(r)) out.push({tipo:'receber', reg:r, o:'Recebimento do cliente'});
+  });
+  return out;
+}
+/* tudo que será apagado — usado no aviso e na execução */
+function oQueSeraApagado(v){
+  const ch = v.chassi;
+  const mesmo = x => (typeof mesmoChassiGlobal === 'function')
+    ? mesmoChassiGlobal(x, ch) : String(x||'').toUpperCase() === String(ch||'').toUpperCase();
+  const venda = (DB.vendas||[]).find(x=>mesmo(x.chassi));
+  const titVenda = venda ? (DB.titulos||[]).filter(t=>t.vendaId===venda.id) : [];
+  const idsTit = titVenda.map(t=>t.id);
+  const titChassi = (DB.titulos||[]).filter(t=>mesmo(t.chassi));
+  const titulos = [...titVenda, ...titChassi.filter(t=>idsTit.indexOf(t.id)<0)];
+  return {
+    fabrica: (DB.pagamentosFabrica||[]).filter(p=>mesmo(p.chassi)),
+    titulos,
+    recebimentos: titulos.length ? (DB.recebimentos||[]).filter(r=>titulos.some(t=>t.id===r.tituloId)) : [],
+    despesas: (DB.despesasDiversas||[]).filter(d=>mesmo(d.chassi)),
+    pagDiversos: (DB.pagamentosDiversos||[]).filter(d=>mesmo(d.chassi)),
+    receitas: (DB.receitasDiversas||[]).filter(d=>mesmo(d.chassi)),
+    recDiversos: (DB.recebimentosDiversos||[]).filter(d=>mesmo(d.chassi)),
+    bonus: (DB.bonus||[]).filter(b=>mesmo(b.chassi)),
+    dves: (DB.dves||[]).filter(d=>mesmo(d.chassi)),
+    recebPedido: venda ? (DB.recebimentosPedido||[]).filter(r=>r.vendaId===venda.id) : []
+  };
+}
 function excluirVeiculo(chassi){
   if(!precisaPermissao('estoque','del')) return;
   const v = DB.veiculos.find(x=>x.chassi===chassi); if(!v) return;
-  const bol = boletosDoVeic(chassi).length;
-  if(!confirm(`Excluir o veículo ${chassi}?\n\nIsso apaga ${bol} boleto(s) à fábrica vinculados. A venda, se houver, não é apagada.`)) return;
-  DB.veiculos = DB.veiculos.filter(x=>x.chassi!==chassi);
-  DB.pagamentosFabrica = DB.pagamentosFabrica.filter(p=>p.chassi!==chassi);
+  const ch = v.chassi;
+  const mesmo = x => (typeof mesmoChassiGlobal === 'function')
+    ? mesmoChassiGlobal(x, ch) : String(x||'').toUpperCase() === String(ch||'').toUpperCase();
+
+  /* ---------- TRAVAS ---------- */
+  const {reserva, venda, pedido} = apontamentosDoVeiculo(v);
+  const conc = conciliacaoDoVeiculo(v);
+
+  /* PEDIDO DE VENDA DIRETA vem ANTES: `reservaDoVeiculo` devolve o pedido
+     como se fosse reserva (origem 'vd'), e a mensagem de "reservado" mandava
+     liberar uma reserva que não existe. Quem tem pedido precisa cancelar o
+     pedido. */
+  if(pedido){
+    return alert('Este chassi está num PEDIDO DE VENDA DIRETA aberto (' +
+      (pedido.cliente || '') + ').\n\nCancele o pedido (ou tire o chassi dele) e depois exclua o veículo.');
+  }
+  if(reserva && reserva.origem !== 'vd'){
+    return alert('Este veículo está RESERVADO e não pode ser excluído.\n\n' +
+      'Reservado por: ' + (reserva.cliente || 'cliente em negociação') +
+      (reserva.ate ? ' · até ' + fmt(String(reserva.ate).slice(0,10)) : '') + '\n\n' +
+      'Libere a reserva (🔓 no Estoque) e depois exclua o veículo.');
+  }
+  if(venda){
+    return alert('Este veículo está VENDIDO e não pode ser excluído.\n\n' +
+      'Ordem correta:\n' +
+      (conc.length ? '1) excluir / desfazer a conciliação (' + conc.length + ' movimento(s))\n2) excluir a venda\n3) excluir o veículo'
+                   : '1) excluir a venda (Carros vendidos → 🗑)\n2) excluir o veículo') +
+      '\n\nExcluir a venda já apaga os títulos a receber dela.');
+  }
+  if(conc.length){
+    return alert('Há movimento CONCILIADO preso a este veículo (' + conc.length + '):\n' +
+      conc.map(c=>'· ' + c.o + ' · ' + brl(c.reg.valor || 0)).join('\n') +
+      '\n\nExclua ou desfaça a conciliação antes de excluir o veículo.');
+  }
+  /* ---------- O QUE VAI SAIR ---------- */
+  const ap = oQueSeraApagado(v);
+  const nTit = ap.titulos.length, nRec = ap.recebimentos.length;
+  const nFab = ap.fabrica.length;
+  const nDiv = ap.despesas.length + ap.pagDiversos.length + ap.receitas.length + ap.recDiversos.length;
+  const linhas = [
+    'EXCLUIR O VEÍCULO ' + ch + '?',
+    '',
+    'Serão apagados:',
+    '· ' + nFab + ' lançamento(s) de pagamento à fábrica (boletos, quitação e juros)',
+    '· ' + nTit + ' título(s) — a receber e a pagar — deste carro',
+    '· ' + nRec + ' recebimento(s) desses títulos',
+    nDiv ? '· ' + nDiv + ' lançamento(s) de contas diversas com este chassi' : '',
+    ap.bonus.length ? '· ' + ap.bonus.length + ' bônus cadastrado(s) no carro' : '',
+    ap.dves.length ? '· ' + ap.dves.length + ' DVE(s) deste chassi' : '',
+    ((v.fotos||[]).length || v.nfArquivo) ? '· ' + (v.fotos||[]).length + ' foto(s)' + (v.nfArquivo ? ' e a NF arquivada' : '') : '',
+    '',
+    'O cliente, o vendedor e o histórico de log NÃO são apagados.',
+    'Esta ação não tem volta.'
+  ].filter(Boolean).join('\n');
+  if(!confirm(linhas)) return;
+
+  /* ---------- APAGA OS ARQUIVOS DO STORAGE (sem travar a exclusão) ---------- */
+  try{
+    const anexos = [...(v.fotos||[])];
+    if(v.nfArquivo) anexos.push(v.nfArquivo);
+    if(typeof apagarArquivoStorage === 'function'){
+      anexos.forEach(a=>{ if(a && a.path) apagarArquivoStorage(a.path); });
+    }
+  }catch(e){}
+
+  /* ---------- APAGA OS REGISTROS ---------- */
+  const idsTit = ap.titulos.map(t=>t.id);
+  /* recebimentos: dos títulos do carro + os que citam o chassi */
+  DB.recebimentos = (DB.recebimentos||[]).filter(r=>idsTit.indexOf(r.tituloId)<0 && !mesmo(r.chassi));
+  DB.titulos = (DB.titulos||[]).filter(t=>idsTit.indexOf(t.id)<0 && !mesmo(t.chassi));
+  DB.pagamentosFabrica = (DB.pagamentosFabrica||[]).filter(p=>!mesmo(p.chassi));
+  if(DB.despesasDiversas) DB.despesasDiversas = DB.despesasDiversas.filter(d=>!mesmo(d.chassi));
+  if(DB.pagamentosDiversos) DB.pagamentosDiversos = DB.pagamentosDiversos.filter(d=>!mesmo(d.chassi));
+  if(DB.receitasDiversas) DB.receitasDiversas = DB.receitasDiversas.filter(d=>!mesmo(d.chassi));
+  if(DB.recebimentosDiversos) DB.recebimentosDiversos = DB.recebimentosDiversos.filter(d=>!mesmo(d.chassi));
+  if(DB.bonus) DB.bonus = DB.bonus.filter(b=>!mesmo(b.chassi));
+  if(DB.dves) DB.dves = DB.dves.filter(d=>!mesmo(d.chassi));
+  if(ap.recebPedido.length){
+    const ids = ap.recebPedido.map(r=>r.id);
+    DB.recebimentosPedido = (DB.recebimentosPedido||[]).filter(r=>ids.indexOf(r.id)<0);
+  }
+  DB.veiculos = DB.veiculos.filter(x=>x.chassi!==ch);
+
+  try{
+    logAcao('Excluiu o veículo do estoque','estoque',
+      ch + ' · ' + nFab + ' fab. · ' + nTit + ' título(s) · ' + nRec + ' recebimento(s)');
+  }catch(e){}
   save(); renderAll();
+  if(typeof fechar === 'function') fechar();
 }
 
 /* ---------- tela do estoque ---------- */
@@ -9452,7 +9617,20 @@ function renderEstoque(){
           ${pode('pagamentos','edit')?`<button class="b sm sec" onclick="gerirBoletos('${v.chassi}')" title="Boletos à fábrica">🏭</button>`:''}
           ${(typeof formBonusVeiculo==='function' && pode('diversos','edit'))
             ? `<button class="b sm sec" onclick="formBonusVeiculo('${v.chassi}')" title="Bonificação / F&I a receber deste veículo">💰</button>` : ''}
-          ${pode('estoque','del')?`<button class="b sm dang" onclick="excluirVeiculo('${v.chassi}')" title="Excluir">🗑</button>`:''}
+          ${(()=>{
+            if(!pode('estoque','del')) return '';
+            const ap = (typeof apontamentosDoVeiculo==='function') ? apontamentosDoVeiculo(v) : {reserva:null,venda:null,pedido:null};
+            const conc = (typeof conciliacaoDoVeiculo==='function') ? conciliacaoDoVeiculo(v) : [];
+            /* só pode excluir carro disponível: reservado, vendido, conciliado
+               ou preso a pedido de VD mostra o 🔒 com o motivo (Dr. Frank, 27/12) */
+            const trava = ap.reserva ? 'Está reservado — libere a reserva para excluir'
+              : ap.venda ? 'Está vendido — exclua a venda (e a conciliação) para excluir'
+              : conc.length ? 'Tem conciliação — exclua ou desfaça a conciliação para excluir'
+              : ap.pedido ? 'Está num pedido de venda direta — cancele o pedido para excluir'
+              : '';
+            if(trava) return `<button class="b sm sec" onclick="excluirVeiculo('${v.chassi}')" title="${esc(trava)}">🔒</button>`;
+            return `<button class="b sm dang" onclick="excluirVeiculo('${v.chassi}')" title="Excluir este veículo (apaga a fatura da fábrica e os títulos)">🗑</button>`;
+          })()}
         </div></td></tr>`;
     }).join('')}</tbody></table>
     <div class="hint">${lista.length} veículo(s). Fábrica: ${badgePag({k:'quitado',l:'Quitado'})} ${badgePag({k:'parcial',l:'Parcialmente pago'})} ${badgePag({k:'aberto',l:'Em aberto'})} ${badgePag({k:'vencido',l:'Vencido'})}</div>`;
@@ -20172,6 +20350,27 @@ function ligarMiniaturasAutomaticas(){
   };
   try{ new MutationObserver(observar).observe(document.body, {childList:true, subtree:true}); }catch(e){}
   observar();
+}
+
+/* ---------- apaga um arquivo do bucket ----------
+   Usado quando o veículo é excluído: a NF e as fotos dele saem do
+   storage também, senão o bucket enche de arquivo órfão. Nunca lança
+   (a exclusão do carro não pode falhar por causa do arquivo). */
+async function apagarArquivoStorage(caminho){
+  if(!caminho || !storageDisponivel()) return {erro:'sem-nuvem'};
+  try{
+    const r = await fetch(`${STORAGE_URL()}/object/${BUCKET}/${encodeURI(caminho)}`, {
+      method:'DELETE',
+      headers:{ 'apikey': SUPA_KEY, 'Authorization': 'Bearer ' + CLOUD.sessao.access_token }
+    });
+    const txt = await r.text();
+    delete URLS_ASSINADAS[caminho];
+    if(!r.ok){
+      let j = {}; try{ j = JSON.parse(txt||'{}'); }catch(e){}
+      return {erro: (j.message || j.error || ('HTTP '+r.status))};
+    }
+    return {ok:true};
+  }catch(e){ return {erro:e.message}; }
 }
 
 /* ============================================================
