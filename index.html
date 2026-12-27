@@ -399,8 +399,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.1</div>
-  <script>const VERSAO_SISTEMA = '0.5.1';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.2</div>
+  <script>const VERSAO_SISTEMA = '0.5.2';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -463,7 +463,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.1</span>
+      <span class="verchip" title="versão em uso">v0.5.2</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -1901,7 +1901,33 @@ async function apiRest(path, opts){
 }
 
 /* ---------- sessão ---------- */
+/* ============================================================
+   A SESSÃO NÃO PODE VOLTAR DEPOIS DO "SAIR"
+   ------------------------------------------------------------
+   Dr. Frank, 26/12/2026: o botão continuava sem funcionar.
+   Causa: sair() apagava a sessão, mas o sistema tem rotinas que GRAVAM a
+   sessão de novo sozinhas — a renovação de token (renovarToken) e o
+   marcarUso() chamado todo login. Se uma delas rodasse no instante do
+   logout (envio de dados em andamento, por exemplo), a sessão era
+   reescrita e, ao recarregar, o sistema entrava de novo — como se o botão
+   não tivesse feito nada.
+   Agora existe uma MARCA de saída: enquanto ela estiver posta, nenhuma
+   rotina consegue gravar a sessão. Ela só cai quando a pessoa entra pelo
+   login de novo.
+   ============================================================ */
+const CHAVE_SAIU = 'icavel_cr_saiu';
+function marcouSaida(){
+  try{ return localStorage.getItem(CHAVE_SAIU) === '1'; }catch(e){ return false; }
+}
+function marcarSaida(){
+  try{ localStorage.setItem(CHAVE_SAIU, '1'); }catch(e){}
+}
+function limparMarcaDeSaida(){
+  try{ localStorage.removeItem(CHAVE_SAIU); }catch(e){}
+}
 function salvarSessao(s){
+  /* depois de sair, ninguém regrava a sessão */
+  if(marcouSaida()) return;
   /* a sessão guarda a EMPRESA: ao voltar, o sistema reconecta no banco certo */
   try{ s.empresa = (CONEXAO_ATIVA && CONEXAO_ATIVA.empresa) ||
     (localStorage.getItem('icavel_cr_empresa') || (empresaPadrao()||{}).k); }catch(e){}
@@ -2239,6 +2265,12 @@ function iniciarSyncAutomatico(){
   }, 12000);
 }
 
+/* para o envio automático: usado no Sair, senão o relógio continua
+   rodando e pode reabrir a sessão que acabou de ser encerrada */
+function pararSyncAutomatico(){
+  try{ if(TIMER_SYNC){ clearInterval(TIMER_SYNC); TIMER_SYNC = null; } }catch(e){}
+}
+
 /* ------------------------------------------------------------
    SELETOR DE PERÍODO (ano) — o painel abre com o ano corrente e
    só carrega os anos anteriores quando alguém pede. Assim a base
@@ -2566,6 +2598,8 @@ function telaPrimeiroAcesso(){
 }
 
 async function entrarNuvemUI(){
+  /* entrando de novo: a marca de saída cai, senão a sessão não seria gravada */
+  try{ if(typeof limparMarcaDeSaida==='function') limparMarcaDeSaida(); }catch(e){}
   const email = (val('lg-email')||'').trim().toLowerCase();
   const senha = val('lg-senha');
   const erro = document.getElementById('lg-erro');
@@ -3058,6 +3092,7 @@ function sessaoExpirada(s){
   return null;
 }
 function marcarUso(){
+  if(typeof marcouSaida === 'function' && marcouSaida()) return;  /* já saiu */
   const s = lerSessao(); if(!s) return;
   s.usado_em = Date.now();
   if(!s.logado_em) s.logado_em = Date.now();
@@ -3067,6 +3102,16 @@ function marcarUso(){
 async function iniciarSessao(){
   /* chegou pelo link do e-mail de recuperação? então é a senha nova, não o painel */
   try{ if(await tratarLinkRecuperacao()) return; }catch(e){ /* segue o fluxo normal */ }
+  /* SAIU DE PROPÓSITO: não tenta entrar de novo, mostra o login.
+     (o botão Sair põe esta marca antes de apagar a sessão) */
+  if(typeof marcouSaida === 'function' && marcouSaida()){
+    try{ limparSessao(); }catch(e){}
+    try{ PERFIL = null; }catch(e){}
+    /* a marca NÃO é apagada aqui: ela só cai quando alguém entra de fato
+       (entrarNuvemUI), senão basta recarregar para a sessão voltar */
+    telaLoginNuvem();
+    return;
+  }
   const s = lerSessao();
   const motivo = sessaoExpirada(s);
   if(motivo){ limparSessao(); telaLoginNuvem(motivo); return; }
@@ -3141,13 +3186,24 @@ async function sair(){
         se o usuário sai */
   try{ if(token) await comPrazo(apiAuth('logout', {}), 4000); }catch(e){}
 
-  /* 3) sai DAQUI: sessão e perfil limpos na hora */
+  /* 3) sai DAQUI: marca a saída (para nenhuma rotina regravar a sessão),
+        apaga a sessão e o perfil, e encerra o envio automático */
+  try{ if(typeof marcarSaida==='function') marcarSaida(); }catch(e){}
   try{ if(typeof salvarLog==='function') salvarLog('Logout', 'sessao', ''); }catch(e){}
   try{ if(typeof limparSessao==='function') limparSessao(); }catch(e){}
   try{ localStorage.removeItem('icavel_cr_sessao'); }catch(e){}
-  try{ PERFIL = null; }catch(e){}
+  try{ sessionStorage.removeItem('icavel_cr_sessao'); }catch(e){}
+  try{ PERFIL = null; SESSAO = null; }catch(e){}
   try{ if(typeof fechar==='function') fechar(); }catch(e){}
-  try{ if(typeof CLOUD!=='undefined' && CLOUD){ CLOUD.pronto = false; CLOUD.sessao = null; } }catch(e){}
+  try{
+    if(typeof CLOUD!=='undefined' && CLOUD){
+      CLOUD.pronto = false; CLOUD.sessao = null; CLOUD.usuarioId = null; CLOUD.enviando = false;
+    }
+  }catch(e){}
+  /* para o envio automático e o relógio de reservas, que poderiam reabrir a sessão */
+  try{ if(typeof pararSyncAutomatico==='function') pararSyncAutomatico(); }catch(e){}
+  try{ if(window.__syncTimer){ clearInterval(window.__syncTimer); window.__syncTimer = null; } }catch(e){}
+  try{ if(window.__reservaTimer){ clearInterval(window.__reservaTimer); window.__reservaTimer = null; } }catch(e){}
 
   /* 4) recarrega SEMPRE — é isso que o usuário vê */
   recarregarSaindo();
