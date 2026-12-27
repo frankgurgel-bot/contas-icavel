@@ -399,8 +399,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.2</div>
-  <script>const VERSAO_SISTEMA = '0.5.2';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.3</div>
+  <script>const VERSAO_SISTEMA = '0.5.3';</script>
   <div class="nav-titulo" id="nav-titulo"></div>
 
   <div class="nav-group">
@@ -446,8 +446,10 @@
   </div>
 
   <div class="navfoot">
+    <!-- O "SAIR" DO MENU FOI RETIRADO (Dr. Frank, 26/12/2026): havia dois
+         botões de sair, um aqui em cima e outro no topo, e isso confundia.
+         A saída agora é UMA só: o botão do topo, no canto direito. -->
     <button onclick="trocarSenha()" style="padding:8px 10px">🔑 Minha senha</button>
-    <button onclick="sair()" style="padding:8px 10px">↩ Sair</button>
   </div>
 </nav>
 <div id="mask" onclick="toggleMenu()"></div>
@@ -463,7 +465,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.2</span>
+      <span class="verchip" title="versão em uso">v0.5.3</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
