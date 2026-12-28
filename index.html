@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.22</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.23</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -483,8 +483,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.22</div>
-  <script>const VERSAO_SISTEMA = '0.5.22';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.23</div>
+  <script>const VERSAO_SISTEMA = '0.5.23';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -574,7 +574,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.22</span>
+      <span class="verchip" title="versão em uso">v0.5.23</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -1946,13 +1946,33 @@ function aplicarConsertosDeData(){
   return lista.length;
 }
 
-function filtroAno(ano){
+const TABELAS_SEM_DATA = ['tipos','tiposPagar','pagadores','clientes','vendedores',
+                          'fornecedores','usuarios','juros','dveArquivos','dves','condicoesCompra','formasReceb','bancos','modelos'];
+
+function filtroAno(ano, opcoes){
   if(!ano) return '';
+  const o = opcoes || {};
   const ini = ano + '-01-01', fim = (Number(ano)+1) + '-01-01';
-  const or = CAMPOS_DATA.map(c =>
-    'and(payload->>' + c + '.gte.' + ini + ',payload->>' + c + '.lt.' + fim + ')'
-  ).join(',');
-  return '&or=(' + or + ')';
+  const partes = [];
+  /* o registro do ano */
+  CAMPOS_DATA.forEach(c=>{
+    partes.push('and(payload->>' + c + '.gte.' + ini + ',payload->>' + c + '.lt.' + fim + ')');
+  });
+  /* OS CADASTROS NÃO TÊM DATA: sem esta linha eles não casam com nenhum ano
+     e ficam de fora da carga (era a 2ª leitura que existia só para isso) */
+  if(o.comSemData){
+    partes.push('tabela.in.(' + TABELAS_SEM_DATA.join(',') + ')');
+  }
+  /* DATA IMPOSSÍVEL (ano fora de 1990–2100): também não casa com ano nenhum.
+     A lista tem de ser PLANA — parêntese de grupo dentro de outro or faz o
+     PostgREST devolver HTTP 400 PGRST100. */
+  if(o.comInvalidas){
+    CAMPOS_DATA.forEach(c=>{
+      partes.push('payload->>' + c + '.lt.1990-01-01');
+      partes.push('payload->>' + c + '.gt.2100-12-31');
+    });
+  }
+  return '&or=(' + partes.join(',') + ')';
 }
 
 /* lê uma coleção inteira, de 1000 em 1000 */
@@ -1999,8 +2019,6 @@ async function lerTudo(base){
    quase todos de cadastros).
    A lista é a mesma que baixarTudo() trata como "vêm sempre inteiros".
    ============================================================ */
-const TABELAS_SEM_DATA = ['tipos','tiposPagar','pagadores','clientes','vendedores',
-                          'fornecedores','usuarios','juros','dveArquivos','dves','condicoesCompra','formasReceb','bancos','modelos'];
 
 /* lê por ano: com filtro no servidor para o que tem data, e INTEIRO para
    o que não tem (sem isso os cadastros ficavam de fora) */
@@ -2012,37 +2030,26 @@ async function lerPorPeriodo(ano){
   if(!ano){
     return {rows: await lerTudo(base), truncado:false};
   }
-  let rows = [];
-  /* 1) os que têm data: filtro no servidor pelo ano */
+  /* UMA LEITURA SÓ (Dr. Frank, 27/12/2026)
+     ------------------------------------------------------------
+     "continua demorando a atualização das informações"
+     Antes esta função fazia TRÊS leituras em sequência, cada uma paginada
+     de 1000 em 1000 (ano, cadastros sem data, datas impossíveis): 46
+     requisições medidas, uma atrás da outra. Agora as três viraram UMA
+     consulta, porque o filtro por ano virou um OR que JÁ inclui:
+       · o registro do ano,
+       · o cadastro sem data nenhuma (senão ele nunca apareceria),
+       · a data impossível (ano fora de 1990–2100, que não casa com ano
+         nenhum — é o caso que já fez "sumir" venda).
+     Um só laço de paginação. O que entra na memória é o mesmo de antes. */
   try{
-    const comFiltro = await lerTudo(base + filtroAno(ano) +
-      '&tabela=not.in.(' + TABELAS_SEM_DATA.join(',') + ')');
-    rows = rows.concat(comFiltro || []);
+    return {rows: await lerTudo(base + filtroAno(ano, {comSemData:true, comInvalidas:true})), truncado:false};
   }catch(e){
-    /* se o servidor recusar o filtro, cai na leitura completa */
+    /* o servidor recusou o filtro (versão antiga do PostgREST): cai na
+       leitura completa, que sempre funciona */
+    console.log('filtro por ano falhou, lendo tudo:', e.message);
     return {rows: await lerTudo(base), truncado:false};
   }
-  /* 2) os cadastros: vêm SEMPRE, não têm data para filtrar */
-  try{
-    const semData = await lerTudo(base + '&tabela=in.(' + TABELAS_SEM_DATA.join(',') + ')');
-    rows = rows.concat(semData || []);
-  }catch(e){ /* se falhar, o resto ainda foi carregado */ }
-
-  /* 3) DATAS IMPOSSÍVEIS (ano fora de 1990–2100, ex.: 0026-02-25).
-     Uma data assim não casa com NENHUM filtro de ano — a venda fica na
-     nuvem e nunca chega. Sem carregar, não há como consertar. Aqui ela
-     vem, e consertarDatasInvalidas() usa o faturamento do veículo. */
-  try{
-    /* a lista tem de ser PLANA: `or=(a,b,c)`; um parêntese de grupo dentro
-       de outro or faz o PostgREST devolver HTTP 400 PGRST100 ("unexpected (")
-       — e o catch engolia, então a leitura parecia funcionar e não trazia nada. */
-    const orInv = CAMPOS_DATA.map(c =>
-      'payload->>' + c + '.lt.1990-01-01,payload->>' + c + '.gt.2100-12-31').join(',');
-    const invalidas = await lerTudo(base + '&or=(' + orInv + ')');
-    rows = rows.concat(invalidas || []);
-  }catch(e){ console.log('leitura de datas inválidas falhou:', e.message); }
-
-  return {rows, truncado:false};
 }
 
 /* anos disponíveis: o ano corrente e os anteriores que tiverem dado */
@@ -2394,8 +2401,15 @@ async function enviarMudancas(){
        Agora vai em lotes pequenos (e por peso): cada lote que passa fica
        gravado, e o que faltar é reenviado na rodada seguinte — nada se perde.
        ------------------------------------------------------------ */
-    const LOTE_MAX = 8;                 /* registros por requisição */
-    const LOTE_BYTES = 350 * 1024;      /* ~350 KB por requisição */
+    /* TAMANHO DO LOTE (Dr. Frank, 27/12/2026)
+       Com 8 registros por requisição, reenviar 300 cadastros custava 38
+       viagens em fila — o grosso do tempo de abertura. O limite que importa
+       é o PESO (fotos em base64), não a quantidade: 25 registros leves cabem
+       e cortam as viagens em 3×; um veículo com foto sozinho já enche o
+       lote por peso. Se o banco reclamar do tamanho, a próxima rodada tenta
+       de novo — nada se perde. */
+    const LOTE_MAX = 25;                /* registros por requisição */
+    const LOTE_BYTES = 900 * 1024;      /* ~900 KB por requisição */
     const lotes = [];
     let atual = [], peso = 0;
     upserts.forEach(u=>{
@@ -2518,13 +2532,22 @@ function esconderFalhaSync(){
 let TIMER_SYNC = null;
 function iniciarSyncAutomatico(){
   if(TIMER_SYNC) clearInterval(TIMER_SYNC);
+  /* DE 12 EM 12 SEGUNDOS PARA 5 (Dr. Frank, 27/12/2026)
+     "continua demorando a atualização das informações" — quem lança em
+     outra máquina não via o número novo por até 12 s, e o clique em
+     Dashboard (que agora redesenha sempre) trazia o valor atualizado.
+     A consulta é só o que mudou desde a última rodada (atualizado_em=gt...)
+     e costuma voltar vazia: é barata. Também não empilha rodada em rodada. */
   TIMER_SYNC = setInterval(async ()=>{
     if(!CLOUD.pronto || !CLOUD.sessao) return;
+    if(CLOUD.sincronizando) return;
+    CLOUD.sincronizando = true;
     try{
       const n = await baixarMudancas();
       if(n){ renderAll(); }
     }catch(e){ /* silencioso: a próxima rodada tenta de novo */ }
-  }, 12000);
+    finally{ CLOUD.sincronizando = false; }
+  }, 5000);
 }
 
 /* para o envio automático: usado no Sair, senão o relógio continua
@@ -3267,10 +3290,20 @@ async function iniciarAppNuvem(){
     console.warn('carga falhou', e.message);
     throw e;
   }
-  /* os cadastros-semente (tipos, pagadores) criados pelo normalize() NÃO
-     existem na nuvem ainda: envia antes de tirar o snapshot, senão o
-     próximo login os perde de novo. */
-  await enviarMudancas();
+  /* ------------------------------------------------------------------
+     DESENHAR ANTES DE ENVIAR (Dr. Frank, 27/12/2026)
+     "continua demorando a atualização das informações"
+     Antes: baixarTudo → enviarMudancas → tiraSnapshot → … → renderAll().
+     Medido com a base dele: a leitura levava ~300 ms e o ENVIO 12,8 s
+     (46 requisições) — e a tela só era desenhada DEPOIS do envio terminar.
+     O envio existe para gravar o que mudou; ele não tem nada a ver com
+     mostrar o dado que acabou de chegar. Agora:
+       1. tiraSnapshot() logo depois da carga → o envio passa a considerar
+          só o que o normalize() criar de fato (antes ele comparava com um
+          SNAP da sessão ANTERIOR e reenviava tudo, 8 registros por vez);
+       2. renderAll() desenha com os dados novos;
+       3. o envio roda depois, sem segurar a tela.
+     ------------------------------------------------------------------ */
   tiraSnapshot();
   if(typeof aplicarConsertosDeData === 'function') aplicarConsertosDeData();
   /* NOMES EM MAIÚSCULAS — roda uma vez por empresa (Dr. Frank, 27/12/2026) */
@@ -3286,6 +3319,9 @@ async function iniciarAppNuvem(){
   aplicarPermissoes();
   periodoPadrao();
   renderAll();
+  /* aqui a tela JÁ está com os dados novos; o envio do que o normalize()
+     criou (cadastros-semente) acontece depois, em segundo plano */
+  enviarMudancas();
   if(typeof iniciarControleReservas==='function') iniciarControleReservas();
   iniciarSyncAutomatico();
   /* termina no Dashboard — não em "qualquer primeiro botão do menu" */
@@ -7055,9 +7091,13 @@ function abrirDashboardJa(){
     if(t) t.textContent = 'Dashboard';
     const c = document.getElementById('crumb-atual');
     if(c) c.textContent = 'Dashboard';
-    /* desenha o conteúdo agora, se ainda não houver */
-    const alvoKpi = document.getElementById('dashd-kpis');
-    if((!alvoKpi || !alvoKpi.innerHTML.trim()) && typeof renderDash === 'function'){
+    /* DESENHA SEMPRE (Dr. Frank, 27/12/2026)
+       "algumas vezes preciso clicar em cima da palavra Dashboard para
+        atualizar". Antes o Dashboard só era redesenhado se estivesse vazio;
+       se a carga tivesse acabado com a tela em espera, o número novo só
+       aparecia nesse clique. Clicar em Dashboard agora ATUALIZA: desenha
+       de novo, sempre — inclusive quando já há número na tela. */
+    if(typeof renderDash === 'function'){
       try{ renderDash(); }catch(e){ console.warn('renderDash', e.message); }
     }
     if(typeof renderDashDef === 'function'){
