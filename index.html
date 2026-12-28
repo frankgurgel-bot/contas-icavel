@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.26</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.27</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -483,8 +483,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.26</div>
-  <script>const VERSAO_SISTEMA = '0.5.26';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.27</div>
+  <script>const VERSAO_SISTEMA = '0.5.27';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -509,7 +509,6 @@
   <div class="nav-group">
     <div class="nav-lbl">Veículos</div>
     <button data-v="estoque">🏷 Estoque</button>
-    <button data-v="precotabela">💲 Preço de Tabela</button>
     <button data-v="usados">🚙 Carros usados</button>
     <button data-v="recebimento">🔍 Recebimento de veículos</button>
     <button data-v="dvecad">🧾 Cadastro de DVE</button>
@@ -547,11 +546,14 @@
        gerente de TI podem acessar a este Menu". O item de modelos saiu
        do grupo Sistema e passou a viver aqui, junto com a atualização
        dos carros digitados antes. -->
+  <!-- LINHA DE PRODUTOS (Dr. Frank, 28/12/2026): antes da apresentação o
+       grupo fica com UM item só — "Nova linha de produtos". "Atualizar
+       veículos digitados" e "Modelo / versão / série" saíram do menu; a
+       tela de modelos não faz falta porque cadastrar a linha já cria os
+       modelos dela (com a ficha e o preço do arquivo). -->
   <div class="nav-group">
     <div class="nav-lbl">Linha de Produtos</div>
     <button data-v="linhaprod">📄 Nova linha de produtos</button>
-    <button data-v="lpantigos">🔄 Atualizar veículos digitados</button>
-    <button data-v="modelos">🚙 Modelo / versão / série</button>
   </div>
 
   <div class="navfoot">
@@ -574,7 +576,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.26</span>
+      <span class="verchip" title="versão em uso">v0.5.27</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -23886,10 +23888,12 @@ function renderLinhaProd(){
       <button class="b" onclick="novaLinhaDeProduto()">➕ Cadastrar nova linha de produtos</button>
     </div>
     <div class="card" style="margin:0">
-      <h3 style="margin:0 0 4px;font-size:14px">🔄 Atualizar veículos digitados anteriormente</h3>
-      <p class="hint" style="margin:0 0 9px">Aplica a linha escolhida a cada carro <b>novo</b> já cadastrado
-        (no estoque ou já vendido). O usado não entra. Fica registrado o que era antes.</p>
-      <button class="b sec" onclick="atualizarVeiculosDigitados()">🔄 Atualizar veículos digitados</button>
+      <h3 style="margin:0 0 4px;font-size:14px">💲 Preços da linha</h3>
+      <p class="hint" style="margin:0 0 9px">Lê o <b>Preço Público</b> de cada modelo direto no PDF da
+        linha vigente (público, IPI/ICMS, Taxi). É esse número que faz o Preço de Tabela do carro
+        sair: <b>público + cor + opcionais</b>. Já acontece sozinho ao cadastrar a linha com o PDF;
+        use aqui para reler quando precisar.</p>
+      <button class="b sec" onclick="lerPrecosDaLinhaDeProdutos()">💲 Ler os preços do arquivo da fábrica</button>
     </div>
   </div>
 
@@ -24057,7 +24061,41 @@ function novaLinhaDeProduto(){
     };
     if(ehVigente) linhasDeProduto().forEach(x=>{ x.vigente = false; });
     linhasDeProduto().push(l);
-    save(); logAcao('Cadastrou linha de produtos', 'linhaprod', nome + ' · ' + vigencia);
+    /* ------------------------------------------------------------
+       A LINHA JÁ CRIA OS MODELOS DELA (Dr. Frank, 27/12/2026)
+       O menu "Modelo / versão / série" saiu do sistema antes da
+       apresentação. Se a linha não criasse os modelos, o campo Modelo do
+       cadastro de veículo ficaria vazio e não haveria tela para resolver.
+       Então, ao salvar a linha, os modelos da base da fábrica entram com a
+       ficha completa (técnicos, série, cores, opcionais e preços) e já
+       ficam apontando para ESTA linha. Os que já existem não são duplicados:
+       passam a apontar para a linha nova.
+       ------------------------------------------------------------ */
+    let criados = 0, reapontados = 0;
+    try{
+      const cfgLinha = (typeof baseDaFabricaDaEmpresa==='function') ? baseDaFabricaDaEmpresa() : null;
+      const base = (cfgLinha && cfgLinha.base) || [];
+      const existentes = {};
+      (DB.modelos||[]).forEach(m=>{ existentes[String(m.mvs||'').toUpperCase()] = m; });
+      base.forEach(mf=>{
+        const mvs = String(mf.mvs||'').toUpperCase();
+        if(!mvs) return;
+        if(existentes[mvs]){
+          /* já existe: passa a pertencer à linha vigente (o preço é
+             recarregado do arquivo em seguida) */
+          if(ehVigente){ existentes[mvs].linhaId = l.id; reapontados++; }
+          return;
+        }
+        if(typeof modeloAPartirDaFicha!=='function') return;
+        const novo = modeloAPartirDaFicha(mf, cfgLinha);
+        novo.linhaId = l.id;
+        modelosLista().push(novo);
+        existentes[mvs] = novo;
+        criados++;
+      });
+    }catch(e){ console.warn('modelos da linha', e.message); }
+    save(); logAcao('Cadastrou linha de produtos', 'linhaprod',
+      nome + ' · ' + vigencia + (criados? ' · '+criados+' modelo(s)' : ''));
     /* ------------------------------------------------------------
        PREÇOS LIDOS DO ARQUIVO (Dr. Frank, 27/12/2026)
        "de forma automática, lendo o arquivo Lista de Produtos"
@@ -24073,6 +24111,8 @@ function novaLinhaDeProduto(){
       return;
     }
     alert('Linha cadastrada: ' + nome + ' (' + dataBR(vigencia) + ').\n\n' +
+      (criados ? criados + ' modelo(s) cadastrado(s) a partir da base da fábrica.\n' : '') +
+      (reapontados ? reapontados + ' modelo(s) já existentes agora apontam para esta linha.\n' : '') +
       'Os carros novos que forem cadastrados agora apontam para ela.\n' +
       'Os carros que já estavam cadastrados continuam na linha antiga até você usar ' +
       '"Atualizar veículos digitados anteriormente".\n\n' +
