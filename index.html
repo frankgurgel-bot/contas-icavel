@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.33</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.34</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.33</div>
-  <script>const VERSAO_SISTEMA = '0.5.33';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.34</div>
+  <script>const VERSAO_SISTEMA = '0.5.34';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -597,7 +597,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.33</span>
+      <span class="verchip" title="versão em uso">v0.5.34</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -1287,7 +1287,6 @@
       <button data-c="vendedores">🧑‍💼 Vendedores</button>
       <button data-c="juros">％ Juros Floor Plan / FDIC</button>
       <button data-c="prazo">📅 Prazo da fábrica</button>
-      <button data-c="horarios">🕘 Horário de trabalho Funcionário</button>
     </div>
     <div class="ctab on" id="c-todos">
       <div class="bar">
@@ -1354,16 +1353,6 @@
       <div class="bar"><button class="b" data-perm="cadastros:edit" onclick="formPrazoFab()">✏️ Atualizar prazo</button></div>
       <div id="tbl-prazo"></div>
     </div>
-
-    <!-- HORÁRIO DE TRABALHO FUNCIONÁRIO (Dr. Frank, 28/12/2026): cada
-         funcionário tem os seus dias e horários de acesso ao sistema. -->
-    <div class="ctab" id="c-horarios">
-      <div class="bar">
-        <input id="f-busca-horario" placeholder="Buscar funcionário…" oninput="renderHorarios()" style="flex:1;min-width:190px">
-        <button class="b sec" onclick="renderHorarios()">🔄 Atualizar</button>
-      </div>
-      <div id="tbl-horarios"></div>
-    </div>
   </section>
 
   <section class="view" id="v-usuarios">
@@ -1375,6 +1364,20 @@
       <span class="hint" style="margin:0">Somente o master cria usuários. Cada pessoa entra com o login e a senha definidos aqui.</span>
     </div>
     <div id="tbl-usuarios"></div>
+
+    <!-- HORÁRIO DE TRABALHO FUNCIONÁRIO (Dr. Frank, 28/12/2026 — aqui desde 28/12)
+         Cada funcionário tem os seus dias e horários de acesso ao sistema.
+         Fica dentro de Usuários porque é do usuário que se trata. -->
+    <h1 style="font-size:16px;margin:26px 0 4px">🕘 Horário de trabalho Funcionário</h1>
+    <p class="sub">Os dias da semana e a hora de entrada e de saída de cada funcionário no sistema.
+      Fora desse horário ele não entra — e, se o sistema estiver aberto, fecha sozinho com o aviso
+      <b>“Sistema fora de horário de uso!!!”</b>.</p>
+    <div class="bar">
+      <input id="f-busca-horario" placeholder="Buscar funcionário…" oninput="renderHorarios()" style="flex:1;min-width:190px">
+      <button class="b sec" onclick="renderHorarios()">🔄 Atualizar</button>
+    </div>
+    <div id="tbl-horarios"></div>
+
     <h1 style="font-size:16px;margin:26px 0 4px">Trilha de auditoria</h1>
     <p class="sub">Quem entrou, quem lançou, quem alterou permissões.</p>
     <div id="tbl-log"></div>
@@ -3754,6 +3757,10 @@ async function renderUsuarios(){
      ver e administrar os usuários das três empresas para poder classificá-los
      (é o que a tela pede: "identificar a empresa em que ele trabalha"). */
   try{ lista = (await apiRest('usuarios?select=*&order=nome.asc') || []).map(normalizarPerfil); }catch(e){ el.innerHTML = '<div class="empty">Não foi possível carregar os usuários: '+esc(e.message)+'</div>'; return; }
+  /* A LISTA VALE PARA AS TRÊS EMPRESAS (Dr. Frank, 28/12/2026):
+     é do grupo, não da empresa em foco — a tela de horários usa esta mesma
+     lista, então o horário de quem é da Assisvel aparece com a empresa dele. */
+  try{ window.USUARIOS_DO_GRUPO = lista.slice(); }catch(e){}
   // contas que se cadastraram mas ficaram SEM perfil (não conseguem entrar)
   let pendentes = [];
   try{ pendentes = await apiRest('rpc/usuarios_pendentes', {method:'POST', body:{}}) || []; }catch(e){ pendentes = []; }
@@ -3785,6 +3792,8 @@ async function renderUsuarios(){
     <div class="hint">Quem cria a conta pelo login entra bloqueado; libere aqui marcando as permissões.
       A função escolhida já traz o pacote de permissões dela — veja a comparação no botão acima.</div>`;
   renderLogNuvem();
+  /* HORÁRIO DE TRABALHO (Dr. Frank, 28/12/2026): vive nesta tela, junto dos usuários */
+  if(typeof renderHorarios==='function'){ try{ renderHorarios(); }catch(e){} }
 }
 /* ============================================================
    REDEFINIR A SENHA DE UM USUÁRIO (master) — 24/12/2026
@@ -7021,28 +7030,52 @@ function renderHorarios(){
       : (!dias.length ? '<span class="tag t-quitado">Livre (todo o dia)</span>'
          : (s.dentro ? '<span class="tag t-quitado">✓ dentro do horário</span>'
                      : '<span class="tag t-vencido">fora do horário</span>'));
+    const emp = empresaRotuloDoUsuario(u);
     return `<tr>
       <td><b>${esc(u.nome||'—')}</b>${u.ativo?'':' <span class="tag t-vencido">bloqueado</span>'}</td>
+      <td><span class="tag${emp==='Grupo (todas)'?'':' t-div'}">${esc(emp)}</span></td>
       <td>${resumo}</td>
       <td>${agoraTxt}</td>
-      <td class="acts"><button class="b sm sec" onclick="formHorarioFuncionario('${u.id}')" title="Definir os dias e horários deste funcionário">✏️ Horário</button></td>
+      <td class="acts"><button class="b sm sec wide" onclick="formHorarioFuncionario('${u.id}')" title="Definir os dias e horários deste funcionário">✏️ Horário</button></td>
     </tr>`;
   }).join('');
   el.innerHTML = `<table class="tbl tbl-horario">
-    <thead><tr><th style="min-width:190px">Funcionário</th><th>Dias e horários</th>
+    <thead><tr><th style="min-width:170px">Funcionário</th><th style="min-width:110px">Empresa</th>
+      <th>Dias e horários</th>
       <th style="min-width:150px">Agora</th><th class="acts-th"></th></tr></thead>
     <tbody>${linhas}</tbody></table>
-    <div class="hint" style="margin-top:8px">Quem está fora do horário não consegue entrar — e, se o sistema já estiver aberto,
-      ele fecha sozinho com o aviso <b>“${MSG_FORA_HORARIO}”</b>.
+    <div class="hint" style="margin-top:8px">Vale para <b>todas as empresas</b> do grupo: o horário é do funcionário, então a trava
+      o acompanha em qualquer empresa em que ele entrar. Quem está fora do horário não consegue entrar — e, se o sistema já
+      estiver aberto, ele fecha sozinho com o aviso <b>“${MSG_FORA_HORARIO}”</b>.
       O <b>Master</b> não tem trava, para poder corrigir os horários.</div>`;
 }
 
-/* a lista de quem tem horário: os usuários do sistema, do mais alto ao mais baixo */
+/* A LISTA DE QUEM TEM HORÁRIO — AS TRÊS EMPRESAS (Dr. Frank, 28/12/2026)
+   O horário é do FUNCIONÁRIO, não da empresa em que ele está no momento: o
+   mesmo pessoa pode ter acesso à Icavel e à Assisvel, e a trava vale em
+   qualquer uma. Por isso a lista aqui é a do GRUPO (o que a tela de Usuários
+   carregou), com a empresa de cada um à vista. */
 function usuariosParaHorario(){
   let lista = [];
-  try{ if(typeof DB !== 'undefined' && Array.isArray(DB.usuarios)) lista = DB.usuarios.slice(); }catch(e){}
+  try{ if(Array.isArray(window.USUARIOS_DO_GRUPO) && window.USUARIOS_DO_GRUPO.length)
+         lista = window.USUARIOS_DO_GRUPO.slice(); }catch(e){}
+  if(!lista.length){
+    try{ if(typeof DB !== 'undefined' && Array.isArray(DB.usuarios)) lista = DB.usuarios.slice(); }catch(e){}
+  }
   return lista.filter(u=>u && u.id)
-    .sort((a,b)=> (a.nome||'').localeCompare(b.nome||''));
+    .sort((a,b)=>{
+      const ea = empresaRotuloDoUsuario(a), eb = empresaRotuloDoUsuario(b);
+      if(ea !== eb) return ea.localeCompare(eb);       /* por empresa… */
+      return (a.nome||'').localeCompare(b.nome||'');   /* …e por nome */
+    });
+}
+
+/* a empresa de cada funcionário, pelo nome que ele vê no sistema */
+function empresaRotuloDoUsuario(u){
+  const k = (typeof empresaDoPerfil==='function') ? empresaDoPerfil(u) : '';
+  if(!k) return 'Grupo (todas)';
+  const e = (typeof empresaPorK==='function') ? empresaPorK(k) : null;
+  return e ? e.l : k;
 }
 
 /* ---------- O FORMULÁRIO DE UM FUNCIONÁRIO ---------- */
@@ -7954,7 +7987,6 @@ document.querySelectorAll('.ctabs button').forEach(b=>{
         'vendedores':    'renderVendedores',
         'juros':         'renderJuros',
         'prazo':         'renderPrazoFab',
-        'horarios':      'renderHorarios',
         'todos':         'renderTodosItens'
       }[b.dataset.c];
       if(R && typeof window[R] === 'function'){ try{ window[R](); }catch(e){ console.warn(R, e.message); } }
