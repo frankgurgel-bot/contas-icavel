@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.28</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.29</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.28</div>
-  <script>const VERSAO_SISTEMA = '0.5.28';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.29</div>
+  <script>const VERSAO_SISTEMA = '0.5.29';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -589,7 +589,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.28</span>
+      <span class="verchip" title="versão em uso">v0.5.29</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -10068,13 +10068,27 @@ function vendidosQueCasamComABusca(){
   if(!q) return [];
   return (DB.veiculos||[]).filter(v=>{
     if(!(typeof veicVendido==='function' && veicVendido(v))) return false;
-    return chassiContem(v.chassi, q) || chassiContem(v.placa, q) ||
-      String(v.modelo||v.veiculo||'').toLowerCase().includes(q.toLowerCase());
+    /* SÓ CHASSI E PLACA. Casar pelo nome do modelo juntava todos os
+       vendidos daquele modelo numa busca por "ONIX" (Dr. Frank, 28/12). */
+    return chassiContem(v.chassi, q) || chassiContem(v.placa, q);
   });
 }
 function pintarAvisoEstoque(){
   const el = document.getElementById('est-aviso');
   if(!el) return;
+  /* ------------------------------------------------------------
+     FORA DO ESTOQUE (Dr. Frank, 28/12/2026)
+     "Em estoque de veículos não deve aparecer os carros vendidos nem
+      mesmo essa mensagem"
+     O aviso "Veículo já vendido" nasceu para a busca por chassi não dar
+     "não existe" — mas ele casava também por trecho do NOME do modelo, e
+     aí qualquer busca por "ONIX" trazia os três ONIX vendidos como
+     cartões. O estoque é do que está à venda: aqui não se mostra vendido,
+     nem em cartão, nem em aviso.
+     ------------------------------------------------------------ */
+  el.innerHTML = '';
+  return;
+  /* eslint-disable no-unreachable */
   const achados = vendidosQueCasamComABusca();
   if(!achados.length){ el.innerHTML = ''; return; }
   el.innerHTML = achados.map(v=>{
@@ -10135,13 +10149,17 @@ function renderEstoque(){
        Quem buscou um chassi tem a resposta certa; quem só filtrou, sabe o que
        fazer. */
     const q = String(val('f-busca-e')||'').trim();
-    const vendidos = vendidosQueCasamComABusca();
-    if(vendidos.length){
-      /* o aviso já está em cima: aqui só não repete a mensagem de estoque */
-      el.innerHTML = '';
-      return;
-    }
     if(q){
+      /* BUSCOU UM CARRO QUE JÁ SAIU? A linha diz onde encontrá-lo, sem
+         cartão de "já vendido" (Dr. Frank, 28/12/2026). Só aparece quando a
+         busca é o CHASSI/PLACA dele — nunca por nome do modelo. */
+      const saiu = (typeof vendidosQueCasamComABusca==='function') ? vendidosQueCasamComABusca() : [];
+      if(saiu.length){
+        el.innerHTML = `<div class="empty">Este veículo <b>não está mais no estoque</b> — já foi vendido.<br>
+          <span class="hint">${saiu.map(v=>esc(v.chassi||'')).join(' · ')} ·
+          abra <b>🚗 Carros vendidos</b> para ver a venda.</span></div>`;
+        return;
+      }
       el.innerHTML = `<div class="empty">Nenhum veículo no estoque com <b>“${esc(q)}”</b>.<br>
         <span class="hint">Confira se o chassi está completo (ou busque só o final dele).</span></div>`;
       return;
