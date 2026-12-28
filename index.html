@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.35</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.37</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.35</div>
-  <script>const VERSAO_SISTEMA = '0.5.35';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.37</div>
+  <script>const VERSAO_SISTEMA = '0.5.37';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -597,7 +597,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.35</span>
+      <span class="verchip" title="versão em uso">v0.5.37</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -2699,18 +2699,86 @@ async function lerAuditoriaDaNuvem(limite){
    ============================================================ */
 async function gravarHorarioNaNuvem(id, horario){
   if(typeof apiRest !== 'function') return false;
+  const vazio = !horario || !Object.keys(horario).length;
   try{
     const rows = await apiRest(`usuarios?id=eq.${id}&select=permissoes`);
     const atual = (rows && rows[0] && rows[0].permissoes) || {};
     const p = Object.assign({}, atual);
-    if(horario && Object.keys(horario).length) p.horario = horario;
-    else delete p.horario;
+    if(vazio) delete p.horario; else p.horario = horario;
     await apiRest(`usuarios?id=eq.${id}`, {method:'PATCH', body:{permissoes:p}});
+
+    /* CONFERIR NO BANCO, NÃO SÓ CONFIRMAR O ENVIO (Dr. Frank, 28/12/2026)
+       Um PATCH pode voltar sem erro e a alteração não persistir (permissão,
+       coluna, gatilho). Então o sistema RELÊ o perfil: se o horário não
+       voltou, isso é falha de gravação e tem de ser dito na cara — não pode
+       ficar a linha dizendo "sem horário definido" sem explicação. */
+    let voltou = null;
+    try{
+      const conf = await apiRest(`usuarios?id=eq.${id}&select=permissoes`);
+      voltou = (conf && conf[0] && conf[0].permissoes) || {};
+    }catch(e){ voltou = null; }
+
+    if(voltou){
+      /* COMPARA O VALOR, NÃO SÓ A EXISTÊNCIA (28/12/2026): se a pessoa já
+         tinha horário e só mudou a hora, uma reversão do gatilho deixa o
+         horário antigo lá — do mesmo jeito "existe". Tem de comparar. */
+      const norm = (h)=>{
+        if(!h) return '';
+        const o = {};
+        Object.keys(h).sort().forEach(k=>{ o[k] = {i:String((h[k]||{}).i||''), f:String((h[k]||{}).f||'')}; });
+        return JSON.stringify(o);
+      };
+      const esperado = vazio ? '' : norm(horario);
+      const obtido   = norm(voltou.horario && Object.keys(voltou.horario).length ? voltou.horario : null);
+      const temLa = !!norm(voltou.horario && Object.keys(voltou.horario).length ? voltou.horario : null);
+      if(esperado !== obtido && temLa){
+        alert('O horário NÃO foi gravado como pedido.\n\n' +
+          'O banco devolveu um horário DIFERENTE do que foi enviado — é o gatilho de proteção do ' +
+          'perfil (trg_protege_perfil) revertendo a alteração de permissoes.\n\n' +
+          'Mande o print desta mensagem para o ajuste.');
+        return false;
+      }
+      if(vazio && temLa){
+        alert('O sistema enviou a remoção do horário, mas o banco ainda devolve o horário antigo.');
+        return false;
+      }
+      if(!vazio && !temLa){
+        /* DIAGNÓSTICO PARA O MASTER (28/12/2026): dizer O QUE voltou, e não
+           só que falhou. Se `permissoes` voltou igual ao que já estava, o
+           gatilho protege_perfil reverteu a alteração (ele devolve
+           old.permissoes para quem não é master). */
+        const igual = JSON.stringify(voltou) === JSON.stringify(atual);
+        alert('O horário NÃO foi gravado no banco.\n\n' +
+          (igual
+            ? 'O pedido foi aceito, mas o perfil voltou EXATAMENTE como estava: o gatilho ' +
+              'de proteção do perfil (trg_protege_perfil) está revertendo a alteração de permissoes.'
+            : 'O perfil voltou diferente do que foi enviado.') +
+          '\n\nMande o print desta mensagem para o ajuste.');
+        return false;
+      }
+    }
     return true;
   }catch(e){
     alert('Não foi possível gravar o horário: ' + e.message);
     return false;
   }
+}
+
+/* ============================================================
+   RELER OS USUÁRIOS DO GRUPO (Dr. Frank, 28/12/2026)
+   ------------------------------------------------------------
+   Depois de gravar um horário, a tela de horários relê a lista de usuários
+   do banco e redesenha. Assim ela mostra o que o BANCO tem — nunca o que o
+   sistema achou que gravou. Se o gatilho de proteção reverter a alteração,
+   a linha continua como estava e o aviso da gravação já explicou o porquê.
+   ============================================================ */
+async function recarregarUsuariosDoGrupo(){
+  if(typeof apiRest !== 'function') return false;
+  try{
+    const lista = (await apiRest('usuarios?select=*&order=nome.asc') || []).map(normalizarPerfil);
+    window.USUARIOS_DO_GRUPO = lista.slice();
+    return true;
+  }catch(e){ return false; }
 }
 
 /* ============================================================
@@ -3024,6 +3092,11 @@ async function entrarNuvemUI(){
   try{
     await entrarNuvem(email, senha);
     const perfil = await carregarPerfil();
+    /* se a marca de senha padrão ficou incoerente (já trocou e continuou
+       marcada), conserta antes de decidir pedir a senha de novo */
+    if(perfil && typeof consertarMarcaDeSenha === 'function'){
+      try{ await consertarMarcaDeSenha(perfil); }catch(e){}
+    }
     if(!perfil){
       btn.disabled = false; btn.textContent = 'Entrar';
       erro.textContent = 'Login feito, mas o perfil não foi encontrado. Fale com o master.';
@@ -3240,7 +3313,8 @@ async function salvarNovaSenha(){
        da senha padrão deixa de fazer sentido e não pode barrar a entrada. */
     if(typeof precisaTrocarSenha==='function' && precisaTrocarSenha(perfil)){
       try{
-        const perm = Object.assign({}, perfil.permissoes||{});
+        const perm = Object.assign({},
+          (typeof permissoesEmObjeto==='function' ? permissoesEmObjeto(perfil) : (perfil.permissoes||{})));
         perm.deveTrocarSenha = false; perm.senhaPadraoTrocadaEm = new Date().toISOString();
         await atualizarPerfil(perfil.id, {permissoes: perm});
         PERFIL.permissoes = perm;
@@ -3584,6 +3658,10 @@ async function iniciarSessao(){
       if(!ok){ limparSessao(); telaLoginNuvem('sessão vencida'); return; }
     }
     const perfil = await carregarPerfil();
+    /* a marca de senha padrão incoerente é corrigida ao abrir o sistema */
+    if(perfil && typeof consertarMarcaDeSenha === 'function'){
+      try{ await consertarMarcaDeSenha(perfil); }catch(e){}
+    }
     if(perfil && perfil.ativo){
       PERFIL = perfil;
       marcarUso();
@@ -3783,6 +3861,9 @@ async function renderUsuarios(){
       <td>
         <button class="b sm sec" onclick="formUsuario('${u.id}')" title="Alterar nome, área e permissões">✏️ Alterar</button>
         <button class="b sm sec" onclick="redefinirSenhaUsuario('${u.id}','${esc(u.nome||'')}','${esc(u.email||'')}')" title="Definir uma senha nova para este usuário">🔑 Redefinir senha</button>
+        ${permissoesEmObjeto(u).deveTrocarSenha===true
+          ? `<button class="b sm wide" onclick="liberarTrocaDeSenha('${u.id}','${esc(u.nome||'')}')" title="Já trocou a senha e o sistema continua pedindo? Isto baixa a marca">🔓 Liberar</button>`
+          : ''}
         ${u.id!==PERFIL.id?`<button class="b sm ${u.ativo?'dang':'sec'}" onclick="bloquearUsuario('${u.id}',${!u.ativo})">${u.ativo?'🚫 Bloquear':'✅ Ativar'}</button>`:''}
         ${u.id!==PERFIL.id && !u.master?`<button class="b sm dang" onclick="apagarUsuarioDaLista('${u.id}')" title="Apagar o usuário e o e-mail">🗑</button>`:''}
       </td></tr>`).join('')}</tbody></table>
@@ -4199,6 +4280,24 @@ function formUsuario(id){
       /* empresa do usuário (guardada em permissoes.empresa, sem coluna nova) */
       const empSel = val('m-empresa') || '';
       if(empSel) perm.empresa = empSel; else delete perm.empresa;
+      /* ============================================================
+         O QUE NÃO É CAIXINHA NÃO PODE SER APAGADO (Dr. Frank, 29/12/2026)
+         ------------------------------------------------------------
+         Este formulário monta `permissoes` a partir das caixinhas. Tudo o
+         que vive em `permissoes` e não tem caixinha — o HORÁRIO DE TRABALHO,
+         a marca da senha padrão — era simplesmente perdido ao salvar as
+         permissões de alguém. Agora o que já existia é preservado.
+         ============================================================ */
+      let anterior = {};
+      try{
+        const l = await apiRest(`usuarios?id=eq.${id}&select=permissoes`);
+        anterior = (typeof permissoesEmObjeto==='function')
+          ? permissoesEmObjeto({permissoes:(l&&l[0]&&l[0].permissoes)||{}})
+          : ((l&&l[0]&&l[0].permissoes)||{});
+      }catch(e){ anterior = (PERFIL && PERFIL.id===id) ? permissoesEmObjeto(PERFIL) : {}; }
+      ['horario','deveTrocarSenha','senhaPadraoTrocadaEm'].forEach(k=>{
+        if(anterior[k] !== undefined) perm[k] = anterior[k];
+      });
       try{
         /* areaConc NÃO vai mais: a conciliação é exclusiva do master (24/12/2026) */
         await atualizarPerfil(id, {nome: val('m-nome').trim(), ativo: val('m-ativo')==='1', permissoes: perm});
@@ -4240,6 +4339,52 @@ function formUsuario(id){
       }catch(e){ alert(e.message); }
     }, true);
   }).catch(e=>alert(e.message));
+}
+
+
+/* ============================================================
+   LIBERAR A TROCA DE SENHA DE UM USUÁRIO (Dr. Frank, 29/12/2026)
+   ------------------------------------------------------------
+   Caso da Lidiane: ela trocou a senha e o sistema voltou a pedir. O botão
+   aparece no Usuários, na linha de quem está com a marca
+   "trocar senha no próximo acesso", e baixa a marca no banco.
+   É o conserto para quando a marca ficou presa (gravação revertida pelo
+   gatilho do perfil, cache, aba antiga aberta).
+   Não mexe na senha: a senha que a pessoa já criou continua valendo.
+   ============================================================ */
+async function liberarTrocaDeSenha(id, nome){
+  if(!usuarioEhMaster()) return alert('Só o Master libera a troca de senha.');
+  if(!confirm('Liberar o acesso de ' + (nome||'') + '?' +
+    '\n\nA marca "trocar senha no próximo acesso" será baixada.' +
+    '\nA senha que essa pessoa já criou continua valendo.')) return;
+  try{
+    const l = await apiRest(`usuarios?id=eq.${id}&select=permissoes`);
+    const perm = Object.assign({},
+      (typeof permissoesEmObjeto==='function'
+        ? permissoesEmObjeto({permissoes:(l&&l[0]&&l[0].permissoes)||{}})
+        : ((l&&l[0]&&l[0].permissoes)||{})));
+    perm.deveTrocarSenha = false;
+    perm.senhaPadraoTrocadaEm = new Date().toISOString();
+    await atualizarPerfil(id, {permissoes: perm});
+    /* conferir no banco: se a marca voltar, o gatilho está revertendo */
+    let ok = false;
+    try{
+      const c = await apiRest(`usuarios?id=eq.${id}&select=permissoes`);
+      const nb = (typeof permissoesEmObjeto==='function')
+        ? permissoesEmObjeto({permissoes:(c&&c[0]&&c[0].permissoes)||{}})
+        : ((c&&c[0]&&c[0].permissoes)||{});
+      ok = nb.deveTrocarSenha !== true;
+    }catch(e){ ok = false; }
+    try{ salvarLog('Liberou a troca de senha', 'usuarios', (nome||'') + (ok?'':' · banco recusou')); }catch(e){}
+    if(ok){
+      alert('Pronto. ' + (nome||'') + ' entra com a senha que já criou e o sistema não pede outra.');
+    } else {
+      alert('O banco NÃO aceitou a baixa da marca.\n\n' +
+        'É o gatilho de proteção do perfil (trg_protege_perfil) revertendo a alteração.\n' +
+        'Mande o print desta mensagem.');
+    }
+    renderUsuarios();
+  }catch(e){ alert('Não foi possível liberar: ' + e.message); }
 }
 
 /* ============================================================
@@ -7144,6 +7289,10 @@ function formHorarioFuncionario(id){
       catch(e){ falhas++; }
     }
     fechar();
+    /* MOSTRAR O QUE O BANCO TEM, NÃO O QUE EU ACHEI QUE GRAVEI */
+    if(typeof recarregarUsuariosDoGrupo === 'function'){
+      try{ await recarregarUsuariosDoGrupo(); }catch(e){}
+    }
     renderHorarios();
     /* O RECADO FICA NA TELA (o aviso() do sistema é o modal de "Acesso
        restrito" — não serve para confirmar): a própria lista mostra em
@@ -7160,6 +7309,34 @@ function alternarDiaHorario(s){
   if(i) i.disabled = !ligado;
   if(f) f.disabled = !ligado;
 }
+/* ============================================================
+   GUARDAR O HORÁRIO NA MEMÓRIA — TODOS OS LUGARES
+   ------------------------------------------------------------
+   Dr. Frank, 28/12/2026: "o sistema não está salvando o horário".
+   O BANCO estava recebendo a gravação, mas a TELA não: a lista de horários
+   desenha a partir de `window.USUARIOS_DO_GRUPO`, que é uma CÓPIA da lista
+   de usuários feita pela tela de Usuários. Eu atualizava só o `DB.usuarios`
+   (vazio na nuvem) e o PERFIL — a cópia ficava com o horário antigo e a
+   linha continuava dizendo "sem horário definido — acesso livre".
+   Agora o horário é aplicado em TODOS os lugares onde o usuário pode estar:
+   a cópia do grupo, o DB.usuarios, o PERFIL e o CLOUD.É por isso que a
+   mesma pessoa não pode existir em dois objetos diferentes.
+   ============================================================ */
+function aplicarHorarioNaMemoria(id, horario){
+  const vazio = !horario || !Object.keys(horario).length;
+  const por = (u)=>{
+    if(!u || u.id !== id) return;
+    u.permissoes = Object.assign({}, u.permissoes || {});
+    if(vazio) delete u.permissoes.horario;
+    else u.permissoes.horario = JSON.parse(JSON.stringify(horario));
+  };
+  try{ (window.USUARIOS_DO_GRUPO||[]).forEach(por); }catch(e){}
+  try{ (DB.usuarios||[]).forEach(por); }catch(e){}
+  try{
+    if(typeof PERFIL !== 'undefined' && PERFIL && PERFIL.id === id) por(PERFIL);
+  }catch(e){}
+}
+
 /* ============================================================
    REPLICAR O HORÁRIO PARA OUTRO FUNCIONÁRIO  (Dr. Frank, 28/12/2026)
    ------------------------------------------------------------
@@ -7238,14 +7415,7 @@ async function salvarHorarioDoUsuario(id, horario){
        arquivo local essa função não existe e a gravação é no DB.usuarios. */
     if(typeof gravarHorarioNaNuvem === 'function'){
       if(!(await gravarHorarioNaNuvem(id, horario))) return false;
-      /* a memória local acompanha, para a trava valer na hora */
-      try{
-        const u = (DB.usuarios||[]).find(x=>x.id===id);
-        if(u){ u.permissoes = Object.assign({}, u.permissoes||{}, {horario}); if(!Object.keys(horario).length) delete u.permissoes.horario; }
-        if(typeof PERFIL!=='undefined' && PERFIL && PERFIL.id===id){
-          PERFIL.permissoes = Object.assign({}, PERFIL.permissoes||{}, {horario});
-        }
-      }catch(e){}
+      aplicarHorarioNaMemoria(id, horario);
       registrarHistoricoHorario(id, horario);
       return true;
     }
@@ -7257,9 +7427,7 @@ async function salvarHorarioDoUsuario(id, horario){
   try{
     const u = (DB.usuarios||[]).find(x=>x.id===id);
     if(u){
-      u.permissoes = u.permissoes || {};
-      if(Object.keys(horario).length) u.permissoes.horario = horario;
-      else delete u.permissoes.horario;
+      aplicarHorarioNaMemoria(id, horario);
       if(typeof save === 'function') save();
       registrarHistoricoHorario(id, horario);
       return true;
@@ -17788,15 +17956,96 @@ function senhaProvisoriaDaEmpresa(empresa){
 
 /* marca no perfil novo (chamado pelo cadastro) */
 function perfilComSenhaPadrao(permissoes){
+  /* O OBJETO DE ENTRADA NÃO PODE SER ALTERADO (Dr. Frank, 29/12/2026).
+     O cadastro de usuário novo grava o perfil DUAS vezes: uma com a sessão
+     do próprio usuário (bloqueado) e outra com a sessão do master (para
+     liberar). As duas chamadas usam o MESMO objeto de permissões — se esta
+     função escrevesse nele, a segunda gravação levaria a marca junto.
+     Devolvendo uma cópia, cada chamada tem o seu objeto e ninguém pisa no
+     outro. */
   const p = Object.assign({}, permissoes || {});
+  /* entra sempre limpa, no formato certo */
   p.deveTrocarSenha = true;
   p.senhaPadraoTrocadaEm = null;
   return p;
 }
 
+/* ============================================================
+   A MARCA DA SENHA PADRÃO NÃO PODE MENTIR (Dr. Frank, 29/12/2026)
+   ------------------------------------------------------------
+   Caso da Lidiane: ela trocou a senha e continuou barrada.
+   Se o banco tem um `senhaPadraoTrocadaEm` (uma data, quer dizer: a troca
+   JÁ foi feita) e a marca `deveTrocarSenha` ficou true, a marca é resíduo
+   de uma gravação parcial — não pode prender a pessoa.
+   Aqui a incoerência é corrigida no lugar, sem pedir nada a ninguém.
+   ============================================================ */
+async function consertarMarcaDeSenha(perfil){
+  if(!perfil || !perfil.id) return perfil;
+  const p = permissoesEmObjeto(perfil);
+  const trocou = (p.deveTrocarSenha === true) && !!p.senhaPadraoTrocadaEm;
+  const limpoNesteNavegador = senhaJaTrocadaNesteNavegador(perfil);
+  if(p.deveTrocarSenha === true && (trocou || limpoNesteNavegador)){
+    const novo = Object.assign({}, p);
+    novo.deveTrocarSenha = false;
+    if(!novo.senhaPadraoTrocadaEm) novo.senhaPadraoTrocadaEm = new Date().toISOString();
+    try{ if(typeof atualizarPerfil === 'function') await atualizarPerfil(perfil.id, {permissoes: novo}); }catch(e){}
+    perfil.permissoes = novo;
+    try{
+      if(typeof salvarLog === 'function')
+        salvarLog('Corrigiu a marca de senha padrão (já havia trocado)', 'usuarios', perfil.nome||'');
+    }catch(e){}
+  }
+  return perfil;
+}
+
+/* ============================================================
+   "O SISTEMA PEDIU OUTRA VEZ A SENHA DEPOIS DE TROCAR" (Dr. Frank, 29/12/2026)
+   ------------------------------------------------------------
+   O QUE DEU ERRADO: a marca `deveTrocarSenha` é gravada em
+   `permissoes.deveTrocarSenha` e é LIDA de `PERFIL.permissoes`. Se a
+   gravação da troca não chega ao banco — porque o gatilho protege_perfil
+   reverte `permissoes` (ele só aceita mexer em deveTrocarSenha/
+   senhaPadraoTrocadaEm para o MASTER) ou porque a leitura do perfil vem de
+   um cache — a marca continua lá e o login pede a senha de novo, para
+   sempre.
+
+   TRÊS CONSERTOS:
+   1. a marca é lida dos DOIS jeitos (objeto ou texto JSON);
+   2. depois de gravar, o sistema RELÊ o perfil do banco e confere se a
+      marca sumiu — se não sumiu, isso é dito na cara (é o gatilho);
+   3. a troca fica registrada no próprio navegador (`senhaTrocadaEm`), para
+      o caso do banco recusar a gravação não virar uma senha de uso único
+      eterna numa máquina que já fez o certo.
+   ============================================================ */
+const CHAVE_SENHA_TROCADA = 'icavel_cr_senha_trocada';
+
+function permissoesEmObjeto(perfil){
+  let p = (perfil && perfil.permissoes) || {};
+  if(typeof p === 'string'){ try{ p = JSON.parse(p); }catch(e){ p = {}; } }
+  return (p && typeof p === 'object') ? p : {};
+}
+
+function senhaJaTrocadaNesteNavegador(perfil){
+  try{
+    const m = JSON.parse(localStorage.getItem(CHAVE_SENHA_TROCADA) || '{}');
+    return !!(perfil && perfil.id && m[perfil.id]);
+  }catch(e){ return false; }
+}
+function marcarSenhaTrocadaNesteNavegador(perfil){
+  try{
+    const m = JSON.parse(localStorage.getItem(CHAVE_SENHA_TROCADA) || '{}');
+    if(perfil && perfil.id) m[perfil.id] = new Date().toISOString();
+    localStorage.setItem(CHAVE_SENHA_TROCADA, JSON.stringify(m));
+  }catch(e){}
+}
+
 function precisaTrocarSenha(perfil){
-  const p = (perfil && perfil.permissoes) || {};
-  return p.deveTrocarSenha === true;
+  const p = permissoesEmObjeto(perfil);
+  if(p.deveTrocarSenha !== true) return false;
+  /* já trocou nesta máquina: não pede de novo (o banco é que ficou atrasado) */
+  if(p.senhaPadraoTrocadaEm) return false;
+  if(senhaJaTrocadaNesteNavegador(perfil)) return false;
+  return true;
 }
 
 /* ---------- tela obrigatória do primeiro acesso ---------- */
@@ -17849,12 +18098,35 @@ async function trocarSenhaPrimeiroAcesso(){
     await apiAuthUser('PUT', {password: s1}, token);
 
     /* 2) derruba a marca no perfil: a senha padrão deixa de valer */
+    let gravouNoBanco = false;
     if(PERFIL && PERFIL.id){
-      const perm = Object.assign({}, PERFIL.permissoes || {});
+      const perm = Object.assign({}, permissoesEmObjeto(PERFIL));
       perm.deveTrocarSenha = false;
       perm.senhaPadraoTrocadaEm = new Date().toISOString();
-      await atualizarPerfil(PERFIL.id, {permissoes: perm});
+      try{ await atualizarPerfil(PERFIL.id, {permissoes: perm}); }catch(e){}
       PERFIL.permissoes = perm;
+      /* a marca local vale na hora, mesmo que o banco atrase ou recuse */
+      marcarSenhaTrocadaNesteNavegador(PERFIL);
+      /* CONFERIR NO BANCO: se a marca voltar true, o gatilho protege_perfil
+         reverteu — e nesse caso o sistema avisa em vez de pedir a senha
+         outra vez no próximo acesso, sem explicação. */
+      try{
+        const conf = await apiRest(`usuarios?id=eq.${PERFIL.id}&select=permissoes`);
+        const noBanco = permissoesEmObjeto({permissoes:(conf&&conf[0]&&conf[0].permissoes)||{}});
+        gravouNoBanco = noBanco.deveTrocarSenha !== true;
+      }catch(e){ gravouNoBanco = false; }
+      if(!gravouNoBanco){
+        try{
+          salvarLog('Senha trocada — o banco NÃO aceitou a baixa da marca','usuarios',
+            'deveTrocarSenha continua true (gatilho protege_perfil?)');
+        }catch(e){}
+        setTimeout(()=>{
+          alert('Sua senha nova JÁ está valendo e você está entrando normalmente.\n\n' +
+            'ATENÇÃO (para o Master): o banco não aceitou a baixa de "trocar senha no próximo acesso" — ' +
+            'ela continua marcada no perfil. Enquanto isso não for corrigido, o sistema volta a pedir a senha ' +
+            'em outro computador. É o gatilho de proteção do perfil (trg_protege_perfil).');
+        }, 1200);
+      }
     }
 
     try{ salvarLog('Trocou a senha no primeiro acesso','usuarios', (PERFIL&&PERFIL.nome)||''); }catch(e){}
