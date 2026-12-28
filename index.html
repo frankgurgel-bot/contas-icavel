@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.39</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.40</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.39</div>
-  <script>const VERSAO_SISTEMA = '0.5.39';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.40</div>
+  <script>const VERSAO_SISTEMA = '0.5.40';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -597,7 +597,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.39</span>
+      <span class="verchip" title="versão em uso">v0.5.40</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -3140,8 +3140,27 @@ async function entrarNuvemUI(){
        anterior, é primeiro acesso — obriga a criar a senha, aconteça o que
        acontecer com a marca no banco.
        ============================================================ */
+    /* ============================================================
+       A MARCA DA SENHA SÓ PODE EXIGIR TROCA SE A SENHA AINDA FOR A PADRÃO
+       (Dr. Frank, 29/12/2026 — "aconteceu novamente")
+       ------------------------------------------------------------
+       A marca `deveTrocarSenha` diz "esta conta ainda usa a senha
+       provisória". Se a pessoa já criou a senha dela, a marca é MENTIRA — e
+       pedir a troca de novo é um beco sem saída: ela não consegue voltar a
+       Icavel2027/Assisvel2027 (o Supabase recusa senha igual à anterior) e a
+       marca nunca se desfaz.
+       Aqui o sistema TESTA a senha provisória no login:
+         · se a provisória AINDA entra, é primeiro acesso de verdade;
+         · se ela NÃO entra mais (e a senha usada não é a provisória), a
+           pessoa já criou a senha dela: a marca é baixada no banco e ela
+           entra normalmente.
+       Isso resolve o caso para sempre, de qualquer origem da marca presa.
+       ============================================================ */
     const permAgora = (typeof permissoesEmObjeto==='function')
       ? permissoesEmObjeto(perfil) : (perfil.permissoes||{});
+    if(permAgora.deveTrocarSenha === true && !perfil.master){
+      try{ await decidirSeAindaPrecisaTrocarSenha(perfil, senha); }catch(e){}
+    }
     const provisorias = [];
     try{ if(typeof SENHA_PADRAO_ICAVEL==='string') provisorias.push(SENHA_PADRAO_ICAVEL); }catch(e){}
     try{ if(typeof SENHA_PADRAO_ASSISVEL==='string') provisorias.push(SENHA_PADRAO_ASSISVEL); }catch(e){}
@@ -18060,16 +18079,35 @@ function permissoesEmObjeto(perfil){
   return (p && typeof p === 'object') ? p : {};
 }
 
+/* A CHAVE É O E-MAIL, NÃO O id (Dr. Frank, 29/12/2026)
+   O id do perfil muda se o cadastro for refeito (apagar e criar de novo), e
+   a senha já trocada pela pessoa continuaria valendo. O e-mail não muda. */
+function chaveDoPerfil(perfil){
+  if(!perfil) return '';
+  return String(perfil.email || perfil.id || '').toLowerCase();
+}
 function senhaJaTrocadaNesteNavegador(perfil){
   try{
     const m = JSON.parse(localStorage.getItem(CHAVE_SENHA_TROCADA) || '{}');
-    return !!(perfil && perfil.id && m[perfil.id]);
+    const k = chaveDoPerfil(perfil);
+    if(!k) return false;
+    return !!m[k] || (!!perfil.id && !!m[perfil.id]);
   }catch(e){ return false; }
 }
 function marcarSenhaTrocadaNesteNavegador(perfil){
   try{
     const m = JSON.parse(localStorage.getItem(CHAVE_SENHA_TROCADA) || '{}');
-    if(perfil && perfil.id) m[perfil.id] = new Date().toISOString();
+    const k = chaveDoPerfil(perfil);
+    if(k) m[k] = new Date().toISOString();
+    localStorage.setItem(CHAVE_SENHA_TROCADA, JSON.stringify(m));
+  }catch(e){}
+}
+function esquecerSenhaTrocadaNesteNavegador(perfil){
+  try{
+    const m = JSON.parse(localStorage.getItem(CHAVE_SENHA_TROCADA) || '{}');
+    const k = chaveDoPerfil(perfil);
+    if(k) delete m[k];
+    if(perfil && perfil.id) delete m[perfil.id];
     localStorage.setItem(CHAVE_SENHA_TROCADA, JSON.stringify(m));
   }catch(e){}
 }
@@ -18341,6 +18379,78 @@ async function reporSenhaProvisoria(id, nome, email){
         'Depois disso: e-mail ' + email + ' + senha ' + senha);
     }catch(e){ alert('Não foi possível: ' + e.message); }
   }, true);
+}
+
+/* ============================================================
+   A SENHA PROVISÓRIA AINDA ENTRA? (Dr. Frank, 29/12/2026)
+   ------------------------------------------------------------
+   Testa a senha provisória contra o login, sem derrubar a sessão de quem
+   está entrando: usa `entrarNuvem`, que grava a sessão — então a sessão de
+   quem acabou de entrar é devolvida no fim, de qualquer jeito.
+   Devolve:
+     true  = a provisória ainda serve  → é primeiro acesso de verdade
+     false = a pessoa já criou a senha → a marca é resíduo, baixa no banco
+   ============================================================ */
+async function provisoriaAindaEntra(perfil){
+  const email = (perfil && perfil.email) || '';
+  if(!email || typeof permissoesEmObjeto==='undefined') return null;
+  let provisoria = '';
+  try{
+    const p = permissoesEmObjeto(perfil);
+    provisoria = (p && p.senhaProvisoria && p.senhaProvisoria.senha) ? p.senhaProvisoria.senha : '';
+  }catch(e){}
+  if(!provisoria){
+    try{ provisoria = senhaProvisoriaDaEmpresa(perfil); }catch(e){ provisoria = ''; }
+  }
+  if(!provisoria) return null;
+  /* TESTE DIRETO NO AUTH, SEM passar por entrarNuvem: a sessão de quem está
+     entrando não é tocada em momento nenhum. (Usar entrarNuvem aqui gravava
+     outra sessão e as chamadas seguintes iam com o token errado.) */
+  try{
+    await apiAuth('token?grant_type=password', {email, password: provisoria});
+    return true;                      /* a provisória ainda vale */
+  }catch(e){
+    return false;                     /* a provisória não vale mais */
+  }
+}
+
+/* decide o que fazer com a marca, testando a senha provisória */
+async function decidirSeAindaPrecisaTrocarSenha(perfil, senhaDigitada){
+  const perm = permissoesEmObjeto(perfil);
+  /* quem entrou COM a provisória: é primeiro acesso, não há o que duvidar */
+  const provisorias = [];
+  try{ provisorias.push(SENHA_PADRAO_ICAVEL, SENHA_PADRAO_ASSISVEL, SENHA_PADRAO); }catch(e){}
+  const digitouProvisoria = provisorias.some(x=>x && String(x).toLowerCase()===String(senhaDigitada||'').toLowerCase());
+  if(digitouProvisoria) return true;
+  /* já há registro de troca: a marca é resíduo, nem precisa testar */
+  if(perm.senhaPadraoTrocadaEm || senhaJaTrocadaNesteNavegador(perfil)){
+    await baixarMarcaDeTroca(perfil, 'já havia registro da troca');
+    return false;
+  }
+  /* a dúvida real: a provisória ainda entra? */
+  const aindaEntra = await provisoriaAindaEntra(perfil);
+  if(aindaEntra === false){
+    await baixarMarcaDeTroca(perfil, 'a senha provisória não entra mais');
+    return false;
+  }
+  return true;   /* aindaEntra === true ou null (não deu para testar) */
+}
+
+/* baixa a marca no perfil e no banco, dizendo o motivo no histórico */
+async function baixarMarcaDeTroca(perfil, motivo){
+  if(!perfil || !perfil.id) return;
+  const perm = Object.assign({}, permissoesEmObjeto(perfil));
+  perm.deveTrocarSenha = false;
+  if(!perm.senhaPadraoTrocadaEm) perm.senhaPadraoTrocadaEm = new Date().toISOString();
+  delete perm.senhaProvisoria;
+  try{ if(typeof atualizarPerfil==='function') await atualizarPerfil(perfil.id, {permissoes: perm}); }catch(e){}
+  perfil.permissoes = perm;
+  marcarSenhaTrocadaNesteNavegador(perfil);
+  try{
+    if(typeof salvarLog==='function')
+      salvarLog('Baixou a marca de senha padrão no login', 'usuarios',
+        (perfil.nome||'') + ' · ' + (motivo||''));
+  }catch(e){}
 }
 
 /* ============================================================
