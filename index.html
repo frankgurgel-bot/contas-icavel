@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.5.43</title>
+<title>VE · Contas a Receber de Veículos · v0.5.44</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.43</div>
-  <script>const VERSAO_SISTEMA = '0.5.43';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.44</div>
+  <script>const VERSAO_SISTEMA = '0.5.44';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -597,7 +597,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.43</span>
+      <span class="verchip" title="versão em uso">v0.5.44</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -1537,6 +1537,38 @@ const FUNCOES = [
    perm:{pagamentos:{ver:true,edit:true,del:true}, diversos:{ver:true,edit:true,del:true},
          cpr:{ver:true}, relatorios:{ver:true},
          cadastros:{ver:true,edit:true}, dash:{ver:true}}},
+  /* ============================================================
+     FINANCEIRO (Dr. Frank, 30/12/2026)
+     ------------------------------------------------------------
+     "Função de usuário FINANCEIRO: acesso a todos os títulos a pagar e a
+      receber, sendo bloqueado apenas as conciliações e a auditoria."
+
+     Então: VER, CRIAR/EDITAR e EXCLUIR em tudo que é título —
+       · a receber (títulos + recebimentos)
+       · a pagar (fábrica, despesas diversas, boletos, juros)
+       · o CPR (tela única das duas pontas)
+     e MAIS NADA que seja exclusivo:
+       · conciliação — vem desligada (é só do Master)
+       · auditoria — o Histórico de movimentação e a trilha de auditoria
+         são do Master; o financeiro não recebe `dados` nem entra na tela
+         de Usuários
+       · estoque, venda direta, recebimento de veículo e linha de produtos
+         não entram: não são títulos.
+     ============================================================ */
+  {k:'financeiro', l:'Financeiro',
+   d:'Acesso a TODOS os títulos a pagar e a receber: cria, edita, baixa e exclui títulos, recebimentos, pagamentos à fábrica, despesas por centro de custo e boletos. Entra no CPR e nos relatórios de carteira. Ficam bloqueados a CONCILIAÇÃO e a AUDITORIA (Histórico de movimentação e Usuários), que são do Master.',
+   perm:{titulos:{ver:true,edit:true,del:true},
+         pagamentos:{ver:true,edit:true,del:true},
+         diversos:{ver:true,edit:true,del:true},
+         cpr:{ver:true,edit:true,del:true},
+         relatorios:{ver:true},
+         cadastros:{ver:true,edit:true},
+         dash:{ver:true},
+         /* explicitamente bloqueados, para o cadastro não deixar dúvida */
+         conciliacao:{ver:false,edit:false,del:false},
+         dados:{ver:false,edit:false,del:false},
+         estoque:{ver:false,edit:false,del:false}}},
+
   /* os dois pacotes antigos continuam existindo para quem já usa */
   {k:'financeiro_receber', l:'Financeiro · contas a receber (antigo)',
    d:'Mesmo pacote do Gerente de contas a receber.',
