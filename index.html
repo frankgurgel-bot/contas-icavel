@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.34</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.35</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.34</div>
-  <script>const VERSAO_SISTEMA = '0.5.34';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.35</div>
+  <script>const VERSAO_SISTEMA = '0.5.35';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -597,7 +597,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.34</span>
+      <span class="verchip" title="versão em uso">v0.5.35</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -7080,6 +7080,7 @@ function empresaRotuloDoUsuario(u){
 
 /* ---------- O FORMULÁRIO DE UM FUNCIONÁRIO ---------- */
 function formHorarioFuncionario(id){
+  HF_REPLICAR_DE = id || '';
   if(typeof usuarioEhMaster === 'function' && !usuarioEhMaster())
     return alert('Os horários de trabalho são definidos apenas pelo Master.');
   const u = usuariosParaHorario().find(x=>x.id===id);
@@ -7108,8 +7109,16 @@ function formHorarioFuncionario(id){
     <table class="tbl"><thead><tr><th>Dia da semana</th><th>Horário de acesso</th><th></th></tr></thead>
       <tbody>${linhas}</tbody></table>
     <div class="bar" style="margin-top:10px">
-      <button class="b sec" onclick="horarioPadraoComercial()">Seg a Sex · 08:00 às 18:00</button>
-      <button class="b sec" onclick="horarioLimparDias()">Desmarcar todos</button>
+      <button type="button" class="b" onclick="abrirReplicarHorario()">📋 Replicar para outro funcionário</button>
+      <button type="button" class="b sec" onclick="horarioLimparDias()">Desmarcar todos</button>
+    </div>
+    <!-- REPLICAR O HORÁRIO (Dr. Frank, 28/12/2026) -->
+    <div id="hf-replicar" style="display:none;margin-top:12px;border:1px solid #2a3646;border-radius:8px;padding:10px 12px">
+      <div class="sect" style="margin:0 0 4px">Replicar este horário para</div>
+      <div class="hint" style="margin:0 0 8px">Marque quem deve ter <b>exatamente o mesmo horário</b> deste formulário.
+        Ao salvar, os dias e as horas abaixo são gravados para todos os marcados.</div>
+      <div id="hf-rep-lista" style="max-height:190px;overflow:auto"></div>
+      <div class="hint" id="hf-rep-cont" style="margin:8px 0 0">Nenhum funcionário marcado.</div>
     </div>
     <div class="hint" style="margin-top:8px">${u.master?'<b>Este usuário é Master: o horário não trava o acesso dele.</b>':''}</div>
   `, async ()=>{
@@ -7125,9 +7134,21 @@ function formHorarioFuncionario(id){
       novo[d.s] = {i, f};
     });
     if(erro){ alert(erro); return false; }
-    await salvarHorarioDoUsuario(u.id, novo);
+    const ids = funcionariosMarcadosParaReplicar();
+    const ok = await salvarHorarioDoUsuario(u.id, novo);
+    if(!ok) return false;
+    /* REPLICAÇÃO: o mesmo horário vai para os marcados */
+    let feitos = 0, falhas = 0;
+    for(const outro of ids){
+      try{ if(await salvarHorarioDoUsuario(outro, novo)) feitos++; else falhas++; }
+      catch(e){ falhas++; }
+    }
     fechar();
     renderHorarios();
+    /* O RECADO FICA NA TELA (o aviso() do sistema é o modal de "Acesso
+       restrito" — não serve para confirmar): a própria lista mostra em
+       destaque quem recebeu o horário. */
+    if(feitos || falhas) mostrarRecadoReplica(ids, feitos, falhas);
   }, true);
 }
 
@@ -7139,18 +7160,67 @@ function alternarDiaHorario(s){
   if(i) i.disabled = !ligado;
   if(f) f.disabled = !ligado;
 }
-function horarioPadraoComercial(){
-  DIAS_SEMANA.forEach(d=>{
-    const comercial = ['seg','ter','qua','qui','sex'].indexOf(d.s)>=0;
-    const on = document.getElementById('hf-on-'+d.s);
-    if(on) on.checked = comercial;
-    alternarDiaHorario(d.s);
-    if(comercial){
-      const i=document.getElementById('hf-i-'+d.s), f=document.getElementById('hf-f-'+d.s);
-      if(i) i.value='08:00';
-      if(f) f.value='18:00';
-    }
+/* ============================================================
+   REPLICAR O HORÁRIO PARA OUTRO FUNCIONÁRIO  (Dr. Frank, 28/12/2026)
+   ------------------------------------------------------------
+   "crie uma replicar para outro funcionário assim ao clicar nessa opção o
+    usuário pode marcar outros usuários para ter o mesmo horário"
+
+   O horário deste formulário é copiado para todos os marcados ao salvar.
+   A lista é a dos usuários do grupo (as três empresas), sem repetir o
+   próprio funcionário que está sendo editado.
+   ============================================================ */
+let HF_REPLICAR_DE = '';      /* id do dono do formulário aberto */
+
+function abrirReplicarHorario(){
+  const box = document.getElementById('hf-replicar');
+  if(!box) return;
+  const abrindo = box.style.display === 'none';
+  box.style.display = abrindo ? 'block' : 'none';
+  if(!abrindo) return;
+  /* o Master fica fora: o horário não trava o acesso dele, então replicar
+     para ele só criaria confusão */
+  const lista = usuariosParaHorario().filter(u=>u.id !== HF_REPLICAR_DE && !u.master);
+  const el = document.getElementById('hf-rep-lista');
+  if(!el) return;
+  if(!lista.length){
+    el.innerHTML = '<div class="hint">Não há outro funcionário cadastrado para receber este horário.</div>';
+    contarReplicar();
+    return;
+  }
+  el.innerHTML = lista.map(u=>{
+    const h = horarioDoPerfil(u);
+    const tem = DIAS_SEMANA.some(d=>h && h[d.s] && h[d.s].i && h[d.s].f);
+    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 2px;cursor:pointer;border-bottom:1px solid #1d2531">
+      <input type="checkbox" id="hf-rep-${u.id}" onchange="contarReplicar()" style="width:17px;height:17px">
+      <span style="flex:1"><b>${esc(u.nome||'—')}</b>
+        <span class="tag" style="margin-left:5px">${esc(empresaRotuloDoUsuario(u))}</span></span>
+      <span class="hint" style="margin:0">${tem ? 'já tem horário definido' : 'sem horário definido'}</span>
+    </label>`;
+  }).join('');
+  contarReplicar();
+}
+
+function funcionariosMarcadosParaReplicar(){
+  const box = document.getElementById('hf-replicar');
+  if(!box || box.style.display === 'none') return [];
+  const ids = [];
+  box.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    if(cb.checked && cb.id && cb.id.indexOf('hf-rep-') === 0) ids.push(cb.id.slice(7));
   });
+  return ids;
+}
+
+function contarReplicar(){
+  const el = document.getElementById('hf-rep-cont'); if(!el) return;
+  const ids = funcionariosMarcadosParaReplicar();
+  const nomes = ids.map(id=>{
+    const u = usuariosParaHorario().find(x=>x.id===id);
+    return u ? u.nome : '';
+  }).filter(Boolean);
+  el.innerHTML = ids.length
+    ? `<b>${ids.length}</b> funcionário(s) vão receber este mesmo horário: ${esc(nomes.join(', '))}.`
+    : 'Nenhum funcionário marcado.';
 }
 function horarioLimparDias(){
   DIAS_SEMANA.forEach(d=>{
@@ -7304,6 +7374,26 @@ function limparTelaForaDeHorario(){
   __horarioTravado = false;
   const t = document.getElementById('tela-fora-horario');
   if(t) t.remove();
+}
+
+
+/* o recado da replicação, em destaque na própria tela de horários */
+function mostrarRecadoReplica(ids, feitos, falhas){
+  const el = document.getElementById('tbl-horarios'); if(!el) return;
+  const nomes = ids.map(id=>{
+    const u = usuariosParaHorario().find(x=>x.id===id);
+    return u ? u.nome : '';
+  }).filter(Boolean);
+  const d = document.createElement('div');
+  d.id = 'hf-recado';
+  d.style.cssText = 'margin-bottom:10px;border:1px solid #2f6f43;background:#132b1c;color:#bfe9c9;'+
+    'border-radius:8px;padding:9px 12px;font-size:12.5px;font-weight:600';
+  d.innerHTML = '✅ Horário salvo' +
+    (feitos ? ' e replicado para <b>' + esc(nomes.join(', ')) + '</b>.' : '.') +
+    (falhas ? ' <span style="color:#ffb4a2">Não foi possível replicar para ' + falhas + ' funcionário(s).</span>' : '');
+  const anterior = document.getElementById('hf-recado'); if(anterior) anterior.remove();
+  el.parentNode.insertBefore(d, el);
+  setTimeout(()=>{ try{ d.remove(); }catch(e){} }, 9000);
 }
 
 /* ============================================================
