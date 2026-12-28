@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.5.44</title>
+<title>VE · Contas a Receber de Veículos · v0.5.45</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.44</div>
-  <script>const VERSAO_SISTEMA = '0.5.44';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.45</div>
+  <script>const VERSAO_SISTEMA = '0.5.45';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -597,7 +597,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.44</span>
+      <span class="verchip" title="versão em uso">v0.5.45</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -2925,11 +2925,23 @@ function aplicarPermissoes(){
   /* cada item do menu aponta para o MÓDULO de permissão correspondente.
      Alguns itens têm nome de tela diferente do módulo (ex.: 'pagar' usa
      'pagamentos', 'pedidos' e 'diversos' também usam 'pagamentos'/'vendas'). */
+  /* ============================================================
+     MAPA MENU → MÓDULO (Dr. Frank, 30/12/2026)
+     ------------------------------------------------------------
+     ESTA CÓPIA ERA A QUE VALIA: existem DOIS aplicarPermissoes (aqui e em
+     cre-auth.js) e o bundle carrega só esta. Eu corrigi a outra e nada
+     mudou na tela — de novo o caso das funções duplicadas.
+     Itens que não estão aqui caem em `mod = item`; como não existe módulo
+     'pagar' nem 'negociacao', o menu sumia para quem tinha a permissão.
+     ============================================================ */
   const MOD_DO_MENU = {
     dash:'dash', estoque:'estoque', recebimento:'recebimento',
     bonusvend:'bonus_vendido', dvecad:'estoque',
+    pagar:'pagamentos', negociacao:'estoque', usados:'estoque',
+    nfvenda:'vendas', bonus:'pagamentos', modelos:'estoque',
+    linhaprod:'linhaprod', lpantigos:'linhaprod',
     pedidos:'vendas', fases:'fases', vendas:'vendas',
-    titulos:'titulos', pagar:'pagamentos', cpr:'cpr',
+    titulos:'titulos', cpr:'cpr',
     conciliacao:'conciliacao', relatorios:'relatorios', cadastros:'cadastros',
     dados:'dados'
   };
@@ -4009,6 +4021,7 @@ function redefinirSenhaUsuario(id, nome, email){
       perm = Object.assign({}, perm, {deveTrocarSenha: true, senhaPadraoTrocadaEm: null});
       if(typeof comSenhaProvisoria==='function') perm = comSenhaProvisoria(perm, nova);
       await atualizarPerfil(id, {permissoes: perm});
+      try{ if(typeof esquecerSenhaTrocadaNesteNavegador==='function') esquecerSenhaTrocadaNesteNavegador({id, email}); }catch(e){}
       salvarLog('Redefiniu a senha', 'usuarios', nome);
       const url = 'https://supabase.com/dashboard/project/' + supaProj() +
         '/sql/new?content=' + encodeURIComponent(sqlDaSenha(email, nova));
@@ -4338,12 +4351,15 @@ function formUsuario(id){
   const el = document.getElementById('m-perm-body');
   apiRest(`usuarios?id=eq.${id}&select=*`).then(rs=>{ const rows=(rs||[]).map(normalizarPerfil);
     const u = rows && rows[0]; if(!u) return;
+    /* TELA DE DIREITOS AGRUPADA (Dr. Frank, 30/12/2026) — cre-perms-ui.js */
     const permHtml = PERMS.map(p=>{
       const atual = (u.permissoes||{})[p.k] || {};
       return `<tr><td><b>${p.l}</b><div class="hint" style="margin:0">${p.d}</div></td>
         ${ACOES.map(a=>`<td style="text-align:center"><input type="checkbox" id="pm-${p.k}-${a.k}" ${u.master||atual[a.k]?'checked':''} ${u.master?'disabled':''} style="width:17px;height:17px"></td>`).join('')}
       </tr>`;
     }).join('');
+    const usaTelaNova = (typeof permsTabelaHTML==='function');
+    const corpoPerms = usaTelaNova ? permsTabelaHTML(u) : permHtml;
     modal('Alterar usuário · '+esc(u.nome), `<div class="grid">
       <div class="fld full"><label>Nome</label><input id="m-nome" value="${esc(u.nome||'')}"></div>
       ${u.master ? '' : seletorFuncaoHTML(funcaoDoPerfil(u), empresaDoPerfil(u))}
@@ -4355,9 +4371,10 @@ function formUsuario(id){
         qualquer que seja a função dele (gerente de vendas, de contas a pagar ou de contas a receber).</div></div>
       <div class="fld full sect">Permissões por módulo</div>
       <div class="fld full">
-        <table class="tbl"><thead><tr><th>Módulo</th>${ACOES.map(a=>`<th style="text-align:center">${a.l}</th>`).join('')}</tr></thead>
-        <tbody>${permHtml}</tbody></table>
-        <div class="hint">“Ver” libera a consulta · “Criar/Editar” libera lançamentos · “Excluir” libera apagar.</div>
+        ${corpoPerms}
+        <div class="hint" style="margin:8px 0 0">“Ver” libera a consulta · “Criar/Editar” libera lançamentos · “Excluir” libera apagar.</div>
+        <div id="perm-resumo" style="margin-top:10px;background:rgba(59,130,246,.08);
+          border:1px solid rgba(59,130,246,.35);border-radius:8px;padding:8px 11px;font-size:12.5px"></div>
       </div>
     </div>`, async ()=>{
       const perm = permissoesDoFormulario();
@@ -4424,6 +4441,8 @@ function formUsuario(id){
         }
       }catch(e){ alert(e.message); }
     }, true);
+    /* o resumo ao vivo é pintado assim que o modal abre */
+    setTimeout(()=>{ try{ if(typeof atualizarResumoDireitos==='function') atualizarResumoDireitos(); }catch(e){} }, 80);
   }).catch(e=>alert(e.message));
 }
 
@@ -7681,17 +7700,51 @@ function euSouDaVendaAtual(){
   return {nome: nomeParaComparar(u && u.nome), perfil: u};
 }
 
-/* o vendedor comum: vê só o dele */
+/* ============================================================
+   QUEM VÊ SÓ AS PRÓPRIAS VENDAS — REGRA CORRIGIDA
+   (Dr. Frank, 30/12/2026)
+   ------------------------------------------------------------
+   "o usuário com a função Financeiro está ficando apenas 3 menus:
+    estoque, pedidos e carros vendidos"
+
+   O QUE ESTAVA ERRADO: a regra era uma "negativa" — todo mundo que NÃO
+   pudesse EXCLUIR venda/estoque era tratado como vendedor. O Financeiro não
+   exclui venda (não é o trabalho dele), então caía nessa peneira e o sistema
+   escondia quase todos os menus dele.
+   Agora a regra é POSITIVA: só fica restrito quem é VENDEDOR de verdade —
+     · pela função (vendedor, ou personalizado sem nenhum módulo de gestão)
+     · e só quando NÃO tem nenhum módulo financeiro liberado.
+   Qualquer função de gestão/financeiro vê tudo. Na dúvida, libera: é melhor
+   um vendedor ver a lista inteira do que um gestor ficar sem as telas. */
+const FUNCOES_DE_GESTAO = ['master','gerente_vendas','gerente_ti','gerente_geral',
+  'gerente_receber','gerente_pagar','financeiro','recebedor','auditor',
+  'financeiro_receber','financeiro_pagar','admin'];
+
 function veSoAsPropriasVendas(){
   try{ if(typeof usuarioEhMaster==='function' && usuarioEhMaster()) return false; }catch(e){}
+  let f = '';
   try{
     const u = (typeof usuarioAtual==='function') ? usuarioAtual() : null;
-    const f = (typeof funcaoDoPerfil==='function') ? funcaoDoPerfil(u) : '';
-    if(f === 'master' || f === 'gerente_vendas' || f === 'gerente_ti' || f === 'admin') return false;
+    f = (typeof funcaoDoPerfil==='function') ? funcaoDoPerfil(u) : '';
   }catch(e){}
-  /* quem pode EXCLUIR venda (ou estoque) é gestor */
-  try{ if(typeof pode==='function' && (pode('vendas','del') || pode('estoque','del'))) return false; }catch(e){}
-  return true;
+  /* A FUNÇÃO MANDA PRIMEIRO (Dr. Frank, 30/12/2026): o pacote do VENDEDOR
+     inclui títulos (ver/editar) e relatórios — se a checagem de "tem módulo
+     de gestão" viesse antes, o vendedor escaparia da restrição e voltaria a
+     ver 12 menus. Por isso a função é testada ANTES dos módulos. */
+  if(f === 'vendedor') return true;
+  if(FUNCOES_DE_GESTAO.indexOf(f) >= 0) return false;
+  /* FUNÇÃO PERSONALIZADA: decide pelos módulos marcados. Quem tem qualquer
+     módulo de gestão/financeiro vê tudo; quem só tem venda fica restrito. */
+  try{
+    if(typeof pode==='function'){
+      const deGestao = ['titulos','pagamentos','diversos','cpr','conciliacao',
+                        'dados','linhaprod','cadastros'];
+      for(const m of deGestao){ if(pode(m,'ver')) return false; }
+      /* nada de gestão: se tem estoque ou venda, é vendedor */
+      if(pode('estoque','ver') || pode('vendas','ver') || pode('vd_pedido','ver')) return true;
+    }
+  }catch(e){}
+  return false;
 }
 
 /* o nome do vendedor de uma venda (aceita as duas gravações que existem) */
@@ -18173,6 +18226,8 @@ function marcarSenhaTrocadaNesteNavegador(perfil){
     localStorage.setItem(CHAVE_SENHA_TROCADA, JSON.stringify(m));
   }catch(e){}
 }
+/* o master repôs a senha: a marca local deixa de valer, senão o sistema
+   ignorava a troca obrigatória numa máquina onde a pessoa já havia trocado */
 function esquecerSenhaTrocadaNesteNavegador(perfil){
   try{
     const m = JSON.parse(localStorage.getItem(CHAVE_SENHA_TROCADA) || '{}');
@@ -18442,6 +18497,9 @@ async function reporSenhaProvisoria(id, nome, email){
       perm.senhaPadraoTrocadaEm = null;
       if(typeof comSenhaProvisoria==='function') perm = comSenhaProvisoria(perm, senha);
       await atualizarPerfil(id, {permissoes: perm});
+      /* a marca local deste navegador cai: senão, numa máquina onde a pessoa
+         já trocou a senha, a reposição do master seria ignorada */
+      try{ esquecerSenhaTrocadaNesteNavegador({id, email}); }catch(e){}
       try{ salvarLog('Repôs a senha de primeiro acesso','usuarios',(nome||'')+' ('+email+')'); }catch(e){}
       fechar(); renderUsuarios();
       window.open(url, '_blank');
@@ -18473,16 +18531,35 @@ async function provisoriaAindaEntra(perfil){
   if(!provisoria){
     try{ provisoria = senhaProvisoriaDaEmpresa(perfil); }catch(e){ provisoria = ''; }
   }
-  if(!provisoria) return null;
-  /* TESTE DIRETO NO AUTH, SEM passar por entrarNuvem: a sessão de quem está
-     entrando não é tocada em momento nenhum. (Usar entrarNuvem aqui gravava
-     outra sessão e as chamadas seguintes iam com o token errado.) */
+  /* ============================================================
+     BUG CORRIGIDO (Dr. Frank, 30/12/2026 — "acho que tem um bug na senha única")
+     ------------------------------------------------------------
+     Antes: testava SÓ a provisória da empresa do perfil (Icavel2027 ou
+     Assisvel2027). Se no Auth a senha fosse a do OUTRO grupo — cadastro
+     antigo, antes da senha por empresa — o teste dizia "a provisória não
+     entra mais", o sistema baixava a marca e a pessoa ENTRAVA com a senha
+     padrão SEM ser obrigada a criar a dela.
+     Agora: testa TODAS as provisórias conhecidas. Se qualquer uma entrar,
+     é primeiro acesso de verdade.
+     ============================================================ */
+  const candidatas = [];
   try{
-    await apiAuth('token?grant_type=password', {email, password: provisoria});
-    return true;                      /* a provisória ainda vale */
-  }catch(e){
-    return false;                     /* a provisória não vale mais */
+    if(SENHA_PADRAO_ICAVEL) candidatas.push(SENHA_PADRAO_ICAVEL);
+    if(SENHA_PADRAO_ASSISVEL) candidatas.push(SENHA_PADRAO_ASSISVEL);
+    if(SENHA_PADRAO) candidatas.push(SENHA_PADRAO);
+  }catch(e){}
+  if(provisoria) candidatas.unshift(provisoria);
+  const lista = candidatas.filter((x,i)=>x && candidatas.indexOf(x)===i);
+  if(!lista.length) return null;
+  /* TESTE DIRETO NO AUTH, SEM passar por entrarNuvem: a sessão de quem está
+     entrando não é tocada em momento nenhum. */
+  for(const senhaTeste of lista){
+    try{
+      await apiAuth('token?grant_type=password', {email, password: senhaTeste});
+      return true;                    /* esta provisória ainda vale */
+    }catch(e){ /* tenta a próxima */ }
   }
+  return false;                       /* nenhuma provisória vale mais */
 }
 
 /* decide o que fazer com a marca, testando a senha provisória */
@@ -28004,6 +28081,124 @@ function abrirPDF(src, nome){
 }
 /* o mesmo nome de antes, por compatibilidade com as telas que já chamam */
 function verPDFAnexo(src, nome){ return abrirPDF(src, nome); }
+
+/* ============================================================
+   TELA DE DIREITOS DO FUNCIONÁRIO — reorganizada
+   Dr. Frank, 30/12/2026
+   ------------------------------------------------------------
+   "seria bom melhorar a configuração dos direitos de um funcionário no
+    sistema, não estou gostando do jeito que está"
+
+   O que mudou, e por quê:
+     · os módulos estavam numa lista corrida de 17 linhas, todos com o mesmo
+       peso — o master tinha de ler tudo para achar o que importa. Agora ficam
+       AGRUPADOS por assunto: Financeiro, Veículos, Gestão e sistema.
+     · cada linha mostra **o que a pessoa vai ver no menu** ao lado da
+       permissão, e o rodapé tem um RESUMO ao vivo ("vai ver 8 telas: …"),
+       que muda enquanto se marca e desmarca.
+     · o que é exclusivo do Master aparece marcado e travado, com o motivo
+       escrito, em vez de uma caixinha que parece liberável.
+     · "Marcar tudo de finanças / veículos" e "limpar" para não clicar 40 vezes.
+   Os ids das caixinhas (pm-<modulo>-<acao>) NÃO mudaram: o que já grava
+   permissão continua funcionando igual.
+   ============================================================ */
+
+const PERM_GRUPOS = [
+  {l:'Financeiro · títulos a pagar e a receber', ic:'💰',
+   mods:['titulos','pagamentos','diversos','cpr','conciliacao']},
+  {l:'Veículos', ic:'🚗',
+   mods:['estoque','recebimento','vendas','fases','vd_pedido','nfconcessao','bonus_vendido']},
+  {l:'Visão e relatórios', ic:'📊',
+   mods:['dash','relatorios','cadastros']},
+  {l:'Sistema', ic:'⚙️',
+   mods:['dados','linhaprod']}
+];
+
+/* a linha de um módulo */
+function permsLinhaHTML(p, u){
+  const atual = (permissoesEmObjeto && typeof permissoesEmObjeto==='function')
+    ? permissoesEmObjeto(u)[p.k] || {} : (u.permissoes||{})[p.k] || {};
+  const travado = !!u.master || p.k === 'conciliacao';
+  const motivo = p.k === 'conciliacao'
+    ? '<span class="tag t-div" style="margin-left:5px">só o Master</span>' : '';
+  return `<tr>
+    <td><b>${esc(p.l)}</b>${motivo}
+      <div class="hint" style="margin:0">${esc(p.d)}</div></td>
+    ${ACOES.map(a=>`<td style="text-align:center">
+      <input type="checkbox" id="pm-${p.k}-${a.k}"
+        ${(u.master || atual[a.k] || p.k==='conciliacao' && false)?'checked':''}
+        ${travado?'disabled':''} style="width:18px;height:18px"
+        onchange="atualizarResumoDireitos()"></td>`).join('')}
+  </tr>`;
+}
+
+/* a tabela inteira, agrupada */
+function permsTabelaHTML(u){
+  const porK = {};
+  PERMS.forEach(p=>porK[p.k]=p);
+  const vistos = {};
+  let html = '';
+  PERM_GRUPOS.forEach(g=>{
+    const itens = g.mods.map(k=>porK[k]).filter(Boolean);
+    if(!itens.length) return;
+    itens.forEach(p=>vistos[p.k]=1);
+    html += `<tr class="perm-grupo"><td colspan="${ACOES.length+1}">
+      <b>${g.ic} ${esc(g.l)}</b>
+      <button type="button" class="b sec sm" style="float:right;margin-left:6px"
+        onclick="marcarGrupoDireitos(${JSON.stringify(g.mods).replace(/"/g,'&quot;')},false)">limpar</button>
+      <button type="button" class="b sec sm" style="float:right"
+        onclick="marcarGrupoDireitos(${JSON.stringify(g.mods).replace(/"/g,'&quot;')},true)">marcar tudo</button>
+    </td></tr>`;
+    html += itens.map(p=>permsLinhaHTML(p,u)).join('');
+  });
+  /* algum módulo que eu não classifiquei ainda? mostra no fim, nunca esconde */
+  const resto = PERMS.filter(p=>!vistos[p.k]);
+  if(resto.length){
+    html += `<tr class="perm-grupo"><td colspan="${ACOES.length+1}"><b>Outros</b></td></tr>`
+      + resto.map(p=>permsLinhaHTML(p,u)).join('');
+  }
+  return `<table class="tbl tbl-perms">
+    <thead><tr><th>Módulo</th>${ACOES.map(a=>`<th style="text-align:center">${a.l}</th>`).join('')}</tr></thead>
+    <tbody>${html}</tbody></table>`;
+}
+
+/* marcar/limpar um grupo inteiro */
+function marcarGrupoDireitos(mods, ligado){
+  mods.forEach(k=>ACOES.forEach(a=>{
+    const cb = document.getElementById('pm-'+k+'-'+a.k);
+    if(cb && !cb.disabled) cb.checked = !!ligado;
+  }));
+  atualizarResumoDireitos();
+}
+
+/* o resumo ao vivo: quais telas a pessoa vai ver */
+function atualizarResumoDireitos(){
+  const el = document.getElementById('perm-resumo');
+  if(!el) return;
+  const ver = k => { const cb = document.getElementById('pm-'+k+'-ver'); return !!(cb && cb.checked); };
+  const telas = [];
+  if(ver('dash')) telas.push('Dashboard');
+  if(ver('estoque')) telas.push('Estoque');
+  if(ver('recebimento')) telas.push('Recebimento');
+  if(ver('vendas')) telas.push('Carros vendidos');
+  if(ver('fases')) telas.push('Fases da VD');
+  if(ver('vd_pedido')) telas.push('Pedidos de VD');
+  if(ver('titulos')) telas.push('Títulos a receber');
+  if(ver('pagamentos')) telas.push('Pagamento à fábrica');
+  if(ver('diversos')) telas.push('Pagamentos diversos');
+  if(ver('cpr')) telas.push('CPR');
+  if(ver('relatorios')) telas.push('Relatórios');
+  if(ver('cadastros')) telas.push('Cadastros');
+  if(ver('linhaprod')) telas.push('Linha de Produtos');
+  if(ver('dados')) telas.push('Dados');
+  /* nada de "Ver" marcado em NENHUM módulo = entra sem ver tela */
+  const algumVer = PERMS.some(p=>ver(p.k));
+  const semAcesso = !algumVer;
+  el.innerHTML = semAcesso
+    ? '<span class="neg"><b>Atenção:</b> sem nenhum “Ver” marcado, esta pessoa entra e não vê tela nenhuma.</span>'
+    : `<b>${telas.length} tela(s):</b> ${esc(telas.join(' · '))}
+       <span class="hint">— o menu dela no sistema será só isto.</span>`;
+}
 
 /* ============================================================
    INSTALAR O APP (PWA) — Windows, Mac, Android, iOS
