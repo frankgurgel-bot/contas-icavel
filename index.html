@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Icavel · Contas a Receber de Veículos · v0.5.23</title>
+<title>Icavel · Contas a Receber de Veículos · v0.5.25</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -483,8 +483,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.5.23</div>
-  <script>const VERSAO_SISTEMA = '0.5.23';</script>
+  <div class="logo-sub">Contas a Receber · v0.5.25</div>
+  <script>const VERSAO_SISTEMA = '0.5.25';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -574,7 +574,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.5.23</span>
+      <span class="verchip" title="versão em uso">v0.5.25</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -810,6 +810,8 @@
         <option value="todos">Todos</option>
       </select>
       <button class="b ok" onclick="recalcularTodosOsPrecosDeTabela()">🔄 Recalcular os preços</button>
+      <button class="b inf" onclick="lerPrecosDaLinhaDeProdutos()"
+        title="Lê o Preço Público de cada modelo no PDF da linha de produtos e grava nos modelos">💲 Ler os preços do arquivo da fábrica</button>
     </div>
     <div class="cards" id="pt-kpis" style="margin-bottom:12px"></div>
     <div id="pt-lista"></div>
@@ -23764,6 +23766,7 @@ function renderLinhaProd(){
           <td data-label="PDF">${l.pdf?'<span class="tag t-quitado">arquivado</span>':'<span class="hint">—</span>'}</td>
           <td class="acts">
             ${l.pdf?`<button class="b sm sec" onclick="verPdfDeLinha('${l.id}')" title="Ver o PDF arquivado desta linha (tela cheia e zoom)">📄</button>`:''}
+            ${l.pdf?`<button class="b sm sec" onclick="lpRelerPrecosDaLinha('${l.id}')" title="Ler o Preço Público de cada modelo no arquivo da fábrica e gravar nos modelos">💲</button>`:''}
             <button class="b sm sec" onclick="abrirLinhaProduto('${l.id}')" title="Ver os modelos desta linha">🚙</button></td>
         </tr>`;
       }).join('')}
@@ -23911,11 +23914,26 @@ function novaLinhaDeProduto(){
     if(ehVigente) linhasDeProduto().forEach(x=>{ x.vigente = false; });
     linhasDeProduto().push(l);
     save(); logAcao('Cadastrou linha de produtos', 'linhaprod', nome + ' · ' + vigencia);
+    /* ------------------------------------------------------------
+       PREÇOS LIDOS DO ARQUIVO (Dr. Frank, 27/12/2026)
+       "de forma automática, lendo o arquivo Lista de Produtos"
+       Ao cadastrar a linha com o PDF anexado, o sistema lê o Preço Público
+       de CADA ficha do arquivo e grava no modelo. É o que faz o Preço de
+       Tabela sair do zero para os modelos que a base embutida não tem.
+       A conta do carro não muda: tabela = público (do arquivo) + cor + opcionais.
+       ------------------------------------------------------------ */
+    const pdfDaLinha = l.pdf;
     fechar(); renderAll();
+    if(pdfDaLinha && pdfDaLinha.dataUrl && typeof lpRelerPrecosDaLinha==='function'){
+      setTimeout(()=>{ lpRelerPrecosDaLinha(l.id); }, 120);
+      return;
+    }
     alert('Linha cadastrada: ' + nome + ' (' + dataBR(vigencia) + ').\n\n' +
       'Os carros novos que forem cadastrados agora apontam para ela.\n' +
       'Os carros que já estavam cadastrados continuam na linha antiga até você usar ' +
-      '"Atualizar veículos digitados anteriormente".');
+      '"Atualizar veículos digitados anteriormente".\n\n' +
+      'Sem o PDF anexado não há como ler os preços da fábrica — anexe o arquivo na linha ' +
+      'e use 💲 Ler os preços.');
   }, true);
   /* pinta o bloco do PDF quando o modal abrir */
   setTimeout(()=>{ try{ pintarPdfDaLinha(); }catch(e){} }, 40);
@@ -24463,8 +24481,14 @@ function valorEmReais(txt){
   return parseFloat(s.replace(/[.,]/g,'')) || 0;
 }
 /* o tipo de pintura que a cor pede: METÁLICA, SÓLIDA… */
-function tipoDaCor(nomeCor, modelo){
+function tipoDaCor(nomeCor, modelo, veiculo){
   const cor = String(nomeCor||'').toUpperCase();
+  /* o que veio escrito no carro manda: PM = pintura metálica */
+  if(veiculo){
+    const marcada = pinturaMarcadaNoVeiculo(veiculo)
+      .map(tipoDePinturaDoOpcional).filter(Boolean)[0];
+    if(marcada) return marcada;
+  }
   if(!cor) return '';
   const doModelo = ((modelo && modelo.cores) || []).find(c=>{
     const n = String(c.nome||'').toUpperCase();
@@ -24489,19 +24513,61 @@ function opcionalDePinturaDoTipo(modelo, tipo){
     return false;
   }) || null;
 }
-/* preço da cor do carro — 0 quando o modelo não cobra pintura */
+/* ============================================================
+   "PM" = PINTURA METÁLICA  (Dr. Frank, 27/12/2026)
+   ------------------------------------------------------------
+   "o Opcional PM significa Pintura Metálica"
+
+   Na NF da fábrica o opcional de pintura vem abreviado: PM (metálica),
+   às vezes PS (sólida), e na linha de produtos ele aparece por extenso
+   (210 PINTURA METALICA, 5CK PINTURA SOLIDA, Z64 PINTURA PEROLIZADA).
+   É TUDO O MESMO TIPO DE COISA: pintura que o carro tem e que soma no
+   preço de tabela — e entra UMA VEZ SÓ, na linha "cor", nunca também em
+   "opcionais" (senão o mesmo valor era somado duas vezes).
+   ============================================================ */
+function ehOpcionalDePintura(o){
+  if(!o) return false;
+  const codigo = String(o.codigo || o.cod || '').trim().toUpperCase();
+  const nome = String(o.nome || o.descricao || '').toUpperCase();
+  if(/PINTURA|PEROLIZAD|MET[ÁA]LIC|S[ÓO]LID/.test(nome)) return true;
+  /* a sigla da fábrica, sozinha: PM / PS / Z64 */
+  return /^(PM|PS|PMET|Z64)$/.test(codigo);
+}
+/* para que tipo de pintura aponta o opcional (metálica/sólida/perolizada) */
+function tipoDePinturaDoOpcional(o){
+  if(!o) return '';
+  const codigo = String(o.codigo || o.cod || '').trim().toUpperCase();
+  const nome = String(o.nome || o.descricao || '').toUpperCase();
+  const texto = codigo + ' ' + nome;
+  if(/PEROLIZAD/.test(texto) || codigo === 'Z64') return 'PEROLIZADA';
+  if(/MET[ÁA]LIC/.test(texto) || /^(PM|PMET)$/.test(codigo)) return 'METÁLICA';
+  if(/S[ÓO]LID/.test(texto) || codigo === 'PS') return 'SÓLIDA';
+  return '';
+}
+/* o opcional de pintura que ESTE carro trouxe (marcado no cadastro dele) */
+function pinturaMarcadaNoVeiculo(v){
+  return ((v && v.opcionaisVeiculo) || []).filter(ehOpcionalDePintura);
+}
+
+/* preço da cor do carro — 0 quando o carro não paga pintura.
+   1º) o opcional de pintura que veio NO CARRO (é o preço registrado na compra)
+   2º) o opcional de pintura do MODELO, pelo tipo da cor */
 function precoDaCorDoVeiculo(v){
   if(!v) return 0;
+  const noCarro = pinturaMarcadaNoVeiculo(v);
+  if(noCarro.length) return noCarro.reduce((s,o)=>s + valorEmReais(o.preco), 0);
   const modelo = (typeof modeloDoVeiculo === 'function') ? modeloDoVeiculo(v) : null;
   if(!modelo) return 0;
-  const tipo = v.tipoCor || tipoDaCor(v.cor, modelo);
+  const tipo = v.tipoCor || tipoDaCor(v.cor, modelo, v);
   const opc = opcionalDePinturaDoTipo(modelo, tipo);
   return opc ? valorEmReais(opc.preco) : 0;
 }
-/* preço dos opcionais marcados no carro */
+/* preço dos DEMAIS opcionais marcados no carro (pintura fora daqui) */
 function precoDosOpcionaisDoVeiculo(v){
   if(!v) return 0;
-  return ((v.opcionaisVeiculo)||[]).reduce((s,o)=>s + valorEmReais(o.preco), 0);
+  return ((v.opcionaisVeiculo)||[])
+    .filter(o=>!ehOpcionalDePintura(o))
+    .reduce((s,o)=>s + valorEmReais(o.preco), 0);
 }
 /* quanto o carro tem ALÉM do pé da NF (cor + opcionais) */
 function acrescimosDoVeiculo(v){
@@ -24575,7 +24641,12 @@ function contaDoPrecoDeTabela(v){
   const cor = (typeof precoDaCorDoVeiculo==='function') ? precoDaCorDoVeiculo(v) : 0;
   const opcionais = (typeof precoDosOpcionaisDoVeiculo==='function') ? precoDosOpcionaisDoVeiculo(v) : 0;
   const usado = (typeof veiculoEhUsado==='function') ? veiculoEhUsado(v) : (v && v.natureza==='usado');
-  const total = publico + cor + opcionais;
+  /* SEM PREÇO PÚBLICO NÃO EXISTE PREÇO DE TABELA (Dr. Frank, 27/12/2026)
+     Antes o total somava só cor + opcionais quando o modelo não tinha o
+     Preço Público — e a tela mostrava, por exemplo, "R$ 2.780,00" como se
+     fosse o preço de tabela de um carro. Tabela é um preço DA FÁBRICA: sem
+     o público, o que há é a soma dos acréscimos, não a tabela. */
+  const total = (publico > 0.005) ? (publico + cor + opcionais) : 0;
   return {
     modelo, usado,
     publico, cor, opcionais,
@@ -24584,7 +24655,7 @@ function contaDoPrecoDeTabela(v){
     /* a cor cobrada vem de qual opcional de pintura */
     corDescricao: (()=>{
       if(!modelo || !(cor > 0.005)) return '';
-      const tipo = v.tipoCor || (typeof tipoDaCor==='function' ? tipoDaCor(v.cor, modelo) : '');
+      const tipo = v.tipoCor || (typeof tipoDaCor==='function' ? tipoDaCor(v.cor, modelo, v) : '');
       const opc = (typeof opcionalDePinturaDoTipo==='function') ? opcionalDePinturaDoTipo(modelo, tipo) : null;
       return opc ? String(opc.nome||'') : (tipo ? 'Pintura ' + tipo : '');
     })()
@@ -24650,6 +24721,7 @@ function renderPrecoTabela(){
     const somaTabela = naTela.reduce((s,v)=>s + precoDeTabelaDoVeiculo(v), 0);
     const somaCusto = naTela.reduce((s,v)=>s + (typeof custoFabrica==='function' ? custoFabrica(v) : 0), 0);
     const sem = naTela.filter(v=>!(precoDeTabelaDoVeiculo(v) > 0.005)).length;
+    const d = (typeof diagnosticoDoPrecoDeTabela==='function') ? diagnosticoDoPrecoDeTabela() : null;
     const desatual = naTela.filter(v=>{
       const gravado = +v.precoDeTabela || 0;
       return Math.abs(gravado - precoDeTabelaDoVeiculo(v)) > 0.005;
@@ -24666,7 +24738,11 @@ function renderPrecoTabela(){
         <div class="s">tabela − custo</div></div>
       <div class="kpi"><div class="l">Sem preço de tabela</div>
         <div class="v ${sem?'amb':'pos'}">${sem}</div>
-        <div class="s">${sem ? 'carro sem modelo na linha' : 'todos calculados'}</div></div>
+        <div class="s">${sem
+          ? (d && d.semPublico.length
+              ? d.semPublico.length + ' sem Preço Público no modelo · use 💲 Ler os preços'
+              : 'carro sem modelo na linha de produtos')
+          : 'todos calculados'}</div></div>
       <div class="kpi"><div class="l">Gravado diferente</div>
         <div class="v ${desatual?'amb':'pos'}">${desatual}</div>
         <div class="s">${desatual ? 'recalcule para atualizar' : 'tudo conferido'}</div></div>`;
@@ -24807,6 +24883,292 @@ function recalcularTodosOsPrecosDeTabela(){
   renderPrecoTabela();
   alert('Pronto.\n\n'+r.mexidos+' carro(s) com o valor atualizado' +
     (r.semModelo? ' · '+r.semModelo+' sem modelo na linha de produtos (não deu para calcular)':'') + '.');
+}
+
+/* ============================================================
+   "Ler os preços do arquivo da fábrica"  (Dr. Frank, 27/12/2026)
+   ------------------------------------------------------------
+   O Preço de Tabela sai de: Preço Público (do modelo) + cor + opcionais.
+   Quando o modelo não tem o público — ele não veio na base embutida — a
+   tabela fica sem número. Aqui o sistema relê o PDF já arquivado na linha
+   de produtos e grava o público no modelo.
+   A CONTA NÃO MUDA: cor e opcionais continuam somando por cima.
+   ============================================================ */
+function linhaComPdfParaLer(){
+  const ls = (DB.linhasProduto||[]).filter(l=>l.pdf && l.pdf.dataUrl);
+  if(!ls.length) return null;
+  const vigente = ls.find(l=>l.vigente);
+  if(vigente) return vigente;
+  return ls.slice().sort((a,b)=>String(b.vigencia||'').localeCompare(String(a.vigencia||'')))[0];
+}
+
+function lerPrecosDaLinhaDeProdutos(){
+  if(!podePrecoDeTabela())
+    return alert('Esta tela é do Master, do Gerente de Vendas e do Gerente de TI.');
+  const l = linhaComPdfParaLer();
+  if(!l)
+    return alert('Nenhuma linha de produtos tem o PDF arquivado.\n\n' +
+      'Abra Sistema → Nova linha de produtos, anexe o arquivo da fábrica e salve: ' +
+      'a leitura dos preços acontece na hora, sozinha.');
+  if(typeof lpRelerPrecosDaLinha !== 'function')
+    return alert('O leitor de PDF não está disponível nesta versão.');
+  lpRelerPrecosDaLinha(l.id);
+}
+
+/* quantos carros estão sem preço de tabela E por quê */
+function diagnosticoDoPrecoDeTabela(){
+  const semModelo = [], semPublico = [], ok = [];
+  (DB.veiculos||[]).forEach(v=>{
+    if(typeof veiculoEhUsado==='function' && veiculoEhUsado(v)) return;
+    const c = contaDoPrecoDeTabela(v);
+    if(!c.temModelo) semModelo.push(v.chassi);
+    else if(!(c.publico > 0.005)) semPublico.push((c.modelo && c.modelo.mvs) || v.chassi);
+    else ok.push(v.chassi);
+  });
+  return {semModelo, semPublico, ok, temPdf: !!linhaComPdfParaLer()};
+}
+
+/* ============================================================
+   PREÇOS DO ARQUIVO DA LINHA DE PRODUTOS  (Dr. Frank, 27/12/2026)
+   ------------------------------------------------------------
+   "como podemos resolver isso?" / "de forma automática, lendo o arquivo
+    Lista de Produtos"
+
+   PROBLEMA QUE ISTO RESOLVE
+   O Preço de Tabela do carro = Preço Público do MODELO + cor + opcionais.
+   O Preço Público vinha da base embutida (scripts/fichas-fiat.js), e essa
+   base só tem os modelos que foram extraídos DO PDF em tempo de
+   desenvolvimento. Se o carro é de um modelo que não está nela, o Preço
+   Público sai ZERO — e aí o Preço de Tabela não aparece em lugar nenhum.
+
+   AGORA o próprio sistema lê o PDF da linha de produtos, no navegador, e
+   tira o preço de cada MVS (Modelo+Versão+Série). As regras são as mesmas
+   do extrator que gerou a base (scripts/extrai-fichas-fiat.py), porque o
+   PDF é o mesmo e ele embaralha colunas se lido como texto corrido:
+     · área de preços: x >= 425, entre "Modelo:" e "Itens"
+     · valores saem letra por letra em algumas fichas ("8 7 . 6 4 9 , 0 0")
+       → junta letra/dígito isolado antes de casar
+     · rótulos espaçados ("T a x i ( I P I )", "D e f .") → normaliza
+     · cada rótulo é um campo: Público, Def. físico (IPI/ICMS),
+       Def. físico (IPI), Taxi (IPI/ICMS), Taxi (IPI) — nem toda ficha tem
+       os cinco
+     · o MVS vem de "Modelo: 341" + "Versão: ATW" + "Série: 0"
+   ============================================================ */
+
+const LP_PRECO_X = 425;          /* daqui para a direita é a coluna de preços */
+const LP_TOL = 2.5;              /* tolerância para agrupar palavras na linha */
+
+/* agrupa palavras em linhas visuais por `top` e devolve na ordem */
+function lpLinhas(palavras, tol){
+  const t = tol || LP_TOL;
+  const mapa = {};
+  palavras.forEach(w=>{
+    const k = Math.round((+w.top || 0) / t) * t;
+    (mapa[k] = mapa[k] || []).push(w);
+  });
+  return Object.keys(mapa).map(Number).sort((a,b)=>a-b).map(k=>{
+    return mapa[k].slice().sort((a,b)=>(+a.x||0)-(+b.x||0));
+  });
+}
+
+/* "8 7 . 6 4 9 , 0 0" → "87.649,00" (o PDF espaça o valor em algumas fichas) */
+function lpJuntarLetras(ws){
+  let out = '', buf = '';
+  ws.forEach(w=>{
+    const t = String(w.t == null ? w.text : w.t);
+    if(t.length === 1 && /[0-9A-Za-zÀ-Ý,.]/.test(t)){ buf += t; }
+    else { if(buf){ out += ' ' + buf; buf = ''; } out += ' ' + t; }
+  });
+  if(buf) out += ' ' + buf;
+  return out;
+}
+
+/* normaliza os rótulos que o PDF espaça e junta tudo num texto só */
+function lpTextoDePrecos(palavras){
+  const area = palavras.filter(w=>(+w.x || 0) >= LP_PRECO_X);
+  let texto = lpLinhas(area).map(ws=>lpJuntarLetras(ws)).join(' ');
+  /* rótulos com letras espaçadas */
+  texto = texto.replace(/\bT\s*a\s*x\s*i\b/g, 'Taxi');
+  texto = texto.replace(/\bD\s*e\s*f\b\./g, 'Def.');
+  texto = texto.replace(/\bI\s*P\s*I\b/g, 'IPI');
+  texto = texto.replace(/\bI\s*C\s*M\s*S\b/g, 'ICMS');
+  return texto.replace(/\s+/g, ' ').trim();
+}
+
+/* os preços de UMA ficha, a partir das palavras da página.
+   Recebe [{t, x, top}] — é puro, para poder ser testado sem PDF. */
+function lpPrecosDasPalavras(palavras){
+  const ws = (palavras||[]).map(w=>({t:String(w.t == null ? w.text : w.t), x:+w.x||0, top:+w.top||0}));
+  if(!ws.length) return {};
+  const topModelo = ws.filter(w=>w.t === 'Modelo:').map(w=>w.top);
+  const topItens  = ws.filter(w=>w.t === 'Itens').map(w=>w.top);
+  const t0 = topModelo.length ? Math.min.apply(null, topModelo) - 3 : 0;
+  const t1 = topItens.length ? Math.min.apply(null, topItens) : t0 + 130;
+  /* só o bloco de preços: entre "Modelo:" e "Itens" */
+  const noBloco = ws.filter(w=>w.top >= t0 && w.top < t1);
+  const texto = lpTextoDePrecos(noBloco.length ? noBloco : ws);
+  /* O ARQUIVO ESPAÇA O VALOR EM ALGUMAS FICHAS
+     ("8 7 . 6 4 9 , 0 0") e às vezes também o rótulo. Então o valor é
+     procurado aceitando espaço entre QUALQUER caractere: assim a mesma
+     regra pega "87.649,00" e "8 7 . 6 4 9 , 0 0". */
+  const V = '([0-9](?:\\s*[0-9])*(?:\\s*\\.\\s*[0-9](?:\\s*[0-9])*)*\\s*,\\s*[0-9](?:\\s*[0-9])*)';
+  const esp = (t) => t.split('').map(c=>c.replace(/([\\(\\)\\.\/])/g,'\\$1')).join('\\s*');
+  const regras = [
+    [new RegExp(esp('Público') + '\\s*:\\s*' + V, 'i'), 'Público'],
+    [new RegExp(esp('Def.') + '\\s*' + esp('físico') + '\\s*\\(\\s*' + esp('IPI') + '\\s*/\\s*' + esp('ICMS') + '\\s*\\)\\s*:\\s*' + V, 'i'), 'Def. físico (IPI/ICMS)'],
+    [new RegExp(esp('Def.') + '\\s*' + esp('físico') + '\\s*\\(\\s*' + esp('IPI') + '\\s*\\)\\s*:\\s*' + V, 'i'), 'Def. físico (IPI)'],
+    [new RegExp(esp('Taxi') + '\\s*\\(\\s*' + esp('IPI') + '\\s*/\\s*[I]?\\s*[C]?\\s*[M]?\\s*[S]?\\s*\\)\\s*:\\s*' + V, 'i'), 'Taxi (IPI/ICMS)'],
+    [new RegExp(esp('Taxi') + '\\s*\\(\\s*' + esp('IPI') + '\\s*\\)\\s*:\\s*' + V, 'i'), 'Taxi (IPI)']
+  ];
+  /* o valor achado volta ao formato normal "87.649,00" */
+  const limpar = (v) => String(v||'').replace(/\s+/g,'');
+  const out = {};
+  regras.forEach(([re, rot])=>{
+    if(out[rot]) return;                 /* o primeiro que casar vale */
+    const m = re.exec(texto);
+    if(m) out[rot] = limpar(m[1]);
+  });
+  return out;
+}
+
+/* o MVS da ficha (Modelo + Versão + Série), a partir do texto da página */
+function lpMvsDasPalavras(palavras){
+  const texto = (palavras||[]).map(w=>String(w.t == null ? w.text : w.t)).join(' ');
+  const m = /Modelo\s*:?\s*([0-9A-Z]{1,6})/i.exec(texto);
+  const v = /Vers[ãa]o\s*:?\s*([A-Z0-9]{1,6})/i.exec(texto);
+  const s = /S[ée]rie\s*:?\s*([A-Z0-9]{1,6})/i.exec(texto);
+  if(!m || !v || !s) return null;
+  return (m[1] + v[1] + s[1]).toUpperCase();
+}
+
+/* ============================================================
+   LER O PDF (pdf.js já vem na página)
+   ============================================================ */
+async function lpLerPdf(dataUrl){
+  if(typeof pdfjsLib === 'undefined' || !pdfjsLib.getDocument)
+    throw new Error('O leitor de PDF não carregou nesta página.');
+  const tarefa = pdfjsLib.getDocument({url: dataUrl, isEvalSupported:false});
+  const pdf = await tarefa.promise;
+  const resultado = {};        /* {mvs: {Público:'86.490,00', ...}} */
+  const nomes = [];            /* o que apareceu, para a tela informar */
+  for(let n = 1; n <= pdf.numPages; n++){
+    const pg = await pdf.getPage(n);
+    const conteudo = await pg.getTextContent();
+    const palavras = (conteudo.items || []).map(it=>{
+      const tr = it.transform || [1,0,0,1,0,0];
+      return {
+        t: it.str,
+        x: tr[4],
+        /* no pdf.js o y cresce para CIMA; uso o negativo para a ordem ficar
+           igual à de cima para baixo (que é como as regras comparam) */
+        top: -tr[5]
+      };
+    }).filter(w=>String(w.t||'').trim());
+    const mvs = lpMvsDasPalavras(palavras);
+    if(!mvs) continue;
+    const precos = lpPrecosDasPalavras(palavras);
+    if(!precos['Público']) continue;
+    if(!resultado[mvs]){
+      resultado[mvs] = precos;
+      nomes.push(mvs);
+    }
+  }
+  return {precos: resultado, fichas: nomes.length};
+}
+
+/* ============================================================
+   APLICAR NOS MODELOS
+   ------------------------------------------------------------
+   Grava o preço público (e os outros rótulos) no cadastro do modelo e
+   recalcula o Preço de Tabela de todo carro daquele MVS.
+   ============================================================ */
+function lpAplicarPrecosNoModelo(modelo, precos, origem){
+  if(!modelo || !precos) return false;
+  const antes = +modelo.preco || 0;
+  const publico = (typeof valorEmReais==='function')
+    ? valorEmReais(precos['Público'])
+    : (+String(precos['Público']||'').replace(/\./g,'').replace(',','.') || 0);
+  if(!(publico > 0.005)) return false;
+  modelo.precos = Object.assign({}, modelo.precos || {}, precos);
+  modelo.preco = publico;
+  modelo.precoDa = origem || 'lista de produtos';
+  modelo.precoEm = new Date().toISOString();
+  if(Math.abs(antes - publico) > 0.005){
+    modelo.historicoPreco = Array.isArray(modelo.historicoPreco) ? modelo.historicoPreco : [];
+    modelo.historicoPreco.push({de:antes, para:publico, em:modelo.precoEm, origem:modelo.precoDa});
+    if(modelo.historicoPreco.length > 10) modelo.historicoPreco = modelo.historicoPreco.slice(-10);
+  }
+  return Math.abs(antes - publico) > 0.005;
+}
+
+/* aplica o mapa inteiro e recalcula a tabela dos carros */
+function lpAplicarMapaDePrecos(mapa, origem){
+  const nomes = Object.keys(mapa || {});
+  let modelos = 0, criados = 0, tabela = 0, semCadastro = [];
+  nomes.forEach(mvs=>{
+    let m = (typeof modeloPorMvs === 'function') ? modeloPorMvs(mvs) : null;
+    if(!m){
+      /* o modelo não está cadastrado nesta empresa: entra pela base da
+         fábrica, com a ficha, e já com o preço do PDF */
+      const daBase = (typeof MODELOS_FIAT_BASE !== 'undefined')
+        ? MODELOS_FIAT_BASE.find(x=>String(x.mvs).toUpperCase() === mvs) : null;
+      if(daBase && typeof modeloAPartirDaFicha === 'function'){
+        const cfg = (typeof BASES_DA_FABRICA !== 'undefined' && BASES_DA_FABRICA[0]) || {id:'fiat', marca:'FIAT'};
+        m = modeloAPartirDaFicha(daBase, cfg);
+        modelosLista().push(m);
+        criados++;
+      } else {
+        semCadastro.push(mvs);
+        return;
+      }
+    }
+    if(lpAplicarPrecosNoModelo(m, mapa[mvs], origem || 'lista de produtos')) modelos++;
+    /* os carros daquele modelo passam a ter a tabela nova */
+    (DB.veiculos||[]).forEach(v=>{
+      const doModelo = ((typeof modeloDoVeiculo==='function') ? modeloDoVeiculo(v) : null);
+      if(!doModelo || String(doModelo.mvs||'').toUpperCase() !== mvs) return;
+      if(typeof gravarPrecoDeTabela === 'function'){
+        gravarPrecoDeTabela(v, 'preços da linha de produtos');
+        tabela++;
+      }
+    });
+  });
+  return {fichas:nomes.length, modelos, criados, tabela, semCadastro};
+}
+
+/* ---------- o botão: reler o PDF de uma linha já cadastrada ---------- */
+async function lpRelerPrecosDaLinha(id){
+  const l = (typeof linhaPorId === 'function') ? linhaPorId(id) : null;
+  if(!l) return alert('Linha não encontrada.');
+  if(!l.pdf || !l.pdf.dataUrl)
+    return alert('Esta linha não tem o PDF arquivado.\n\n' +
+      'Sem o arquivo da fábrica não há como ler os preços.');
+  const btn = document.getElementById('m-ok');
+  if(btn){ btn.disabled = true; btn.textContent = 'Lendo o arquivo…'; }
+  try{
+    const r = await lpLerPdf(l.pdf.dataUrl);
+    if(!r.fichas)
+      return alert('Não achei nenhuma ficha com preço neste arquivo.\n\n' +
+        'Confira se é mesmo a Linha de Produtos da fábrica.');
+    const apl = lpAplicarMapaDePrecos(r.precos, 'linha ' + (l.nome||''));
+    save();
+    try{
+      logAcao('Leu os preços do arquivo da linha', 'linhaprod',
+        (l.nome||'') + ' · ' + r.fichas + ' ficha(s) · ' + apl.modelos + ' modelo(s) atualizado(s) · ' +
+        apl.tabela + ' carro(s) recalculado(s)');
+    }catch(e){}
+    fechar(); renderAll();
+    alert('Preços lidos do arquivo.\n\n' +
+      '· ' + r.fichas + ' ficha(s) com preço no PDF\n' +
+      '· ' + apl.modelos + ' modelo(s) com o preço atualizado' +
+      (apl.criados ? '\n· ' + apl.criados + ' modelo(s) cadastrado(s) a partir da base da fábrica' : '') +
+      '\n· ' + apl.tabela + ' carro(s) com o Preço de Tabela recalculado' +
+      (apl.semCadastro.length ? '\n\nFora da base da fábrica (não cadastrei): ' + apl.semCadastro.join(', ') : ''));
+  }catch(e){
+    alert('Não consegui ler o PDF: ' + e.message);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = 'Salvar'; }
+  }
 }
 
 /* ============================================================
