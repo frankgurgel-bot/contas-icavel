@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.6.0</title>
+<title>VE · Contas a Receber de Veículos · v0.6.1</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.6.0</div>
-  <script>const VERSAO_SISTEMA = '0.6.0';</script>
+  <div class="logo-sub">Contas a Receber · v0.6.1</div>
+  <script>const VERSAO_SISTEMA = '0.6.1';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -598,7 +598,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.6.0</span>
+      <span class="verchip" title="versão em uso">v0.6.1</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -19716,7 +19716,7 @@ function renderBonusDVE(){
         <td class="acts">
           <div class="acts">
             <button class="b sm ok" onclick="bonAbrirConferencia('${d.id}')" title="Conferir chassi a chassi">✓</button>
-            <button class="b sm sec" onclick="bonVerArquivo('${d.id}')" title="Abrir o PDF guardado">📄</button>
+            <button class="b sm sec" onclick="bonVerComunicado('${d.id}')" title="Abrir o PDF guardado, com zoom">🔍</button>
             <button class="b sm dang" onclick="bonExcluirDve('${d.id}')" title="Excluir o comunicado">🗑</button>
           </div>
         </td>
@@ -19729,6 +19729,9 @@ function renderBonusDVE(){
 /* ---------- importar o PDF ---------- */
 function bonAbrirImport(){
   if(!bonPodeVer()){ aviso('Os comunicados de vendas são do Master, do Gerente de Vendas e do TI.'); return; }
+  /* UM SÓ "FECHAR" (Dr. Frank, 29/12/2026): o modal() já desenha o rodapé
+     com o botão Fechar — o meu botão no corpo era um segundo, e os dois
+     apareciam. Aqui o corpo NÃO tem rodapé próprio. */
   modal('Comunicado de vendas — importar', `
     <p class="hint" style="margin:0 0 12px">Anexe o PDF do comunicado que a fábrica envia.
     O sistema lê <b>número SAP, código, revisão, validade, modalidades e a tabela de modelos</b>, cruza com as suas
@@ -19739,7 +19742,38 @@ function bonAbrirImport(){
     </div>
     <div id="bon-prog" class="hint" style="min-height:20px"></div>
     <div id="bon-prev"></div>
-    <div class="mfoot"><button class="b sec" onclick="fechar()">Fechar</button></div>`, null, true);
+    ${bonListaImportadosHTML()}`, null, true);
+}
+
+/* a relação dos comunicados já importados, para abrir e reler */
+function bonListaImportadosHTML(){
+  const lista = (typeof DB!=='undefined' && Array.isArray(DB.dveArquivos)) ? DB.dveArquivos.slice() : [];
+  lista.sort((a,b)=>String((b.cab&&b.cab.inicio)||'').localeCompare(String((a.cab&&a.cab.inicio)||'')));
+  if(!lista.length){
+    return `<div class="sect" style="margin-top:16px">Comunicados guardados</div>
+      <div class="hint" style="margin:0">Nenhum comunicado importado ainda. O primeiro que você anexar fica guardado aqui,
+      com o PDF, para consulta futura.</div>`;
+  }
+  return `<div class="sect" style="margin-top:16px">Comunicados guardados (${lista.length})</div>
+    <div class="tblwrap"><table class="tbl" style="font-size:12.5px">
+      <thead><tr><th>Comunicado</th><th>SAP</th><th>Validade</th><th class="num">Carros</th><th class="acts-th"></th></tr></thead>
+      <tbody>${lista.map(d=>{
+        const lin = ((d.conferencia&&d.conferencia.linhas)||[]).length;
+        return `<tr>
+          <td><b>${esc((d.cab&&(d.cab.codigo||d.cab.familia))||'—')}</b>
+            ${d.cab&&d.cab.rev?`<span class="tag t-parcial" style="margin-left:5px">Rev${esc(d.cab.rev)}</span>`:''}
+            <div class="hint" style="margin:0">${esc(String((d.cab&&d.cab.titulo)||'').slice(0,40))}</div></td>
+          <td>${esc((d.cab&&d.cab.sap)||'—')}</td>
+          <td style="white-space:nowrap">${d.cab&&d.cab.inicio?bonDataBR(d.cab.inicio)+' a '+bonDataBR(d.cab.fim):'—'}</td>
+          <td class="num">${lin||'—'}</td>
+          <td class="acts"><div class="acts">
+            <button class="b sm sec" onclick="bonVerComunicado('${d.id}')" title="Abrir o PDF com zoom">🔍</button>
+            <button class="b sm ok" onclick="fechar();bonAbrirConferencia('${d.id}')" title="Conferir carro por carro">✓</button>
+          </div></td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table></div>
+    <div class="hint" style="margin-top:6px">🔍 abre o PDF guardado, com zoom e tela cheia · ✓ abre a conferência chassi a chassi.</div>`;
 }
 
 async function bonImportar(files){
@@ -20016,14 +20050,26 @@ function bonDesfazer(dveId, bonusId){
   renderAll(); renderConferenciaDVE(dveId);
 }
 
-/* ver o PDF guardado */
-async function bonVerArquivo(dveId){
+/* ver o PDF guardado — usa o VISOR do sistema, com zoom, páginas e tela cheia */
+async function bonVerArquivo(dveId){ return bonVerComunicado(dveId); }
+async function bonVerComunicado(dveId){
   const dve = bonDve(dveId); if(!dve) return;
-  try{
-    const fonte = await bonFonteDoArquivo(dve.arquivo);
-    const w = window.open('', '_blank');
-    if(w){ w.document.write('<iframe src="'+fonte+'" style="border:0;width:100%;height:100vh"></iframe>'); }
-  }catch(e){ alert('Não consegui abrir o arquivo guardado: '+e.message); }
+  let fonte = null;
+  try{ fonte = await bonFonteDoArquivo(dve.arquivo); }
+  catch(e){ alert('Não consegui abrir o arquivo guardado: '+e.message); return; }
+  if(!fonte){ alert('Este comunicado não tem o arquivo guardado.'); return; }
+  const nome = (dve.cab.codigo||dve.cab.familia||'Comunicado') + (dve.cab.sap?(' · SAP '+dve.cab.sap):'');
+  if(typeof abrirVisorArquivo === 'function'){
+    return abrirVisorArquivo(fonte, nome, true);
+  }
+  /* plano B: o visor inline, se o atalho de tela cheia não existir */
+  if(typeof visorZoomHTML === 'function'){
+    document.getElementById('mbox-in').className = 'modal visor';
+    document.getElementById('mbox-body').innerHTML = '<h2>'+esc(nome)+'</h2>'+visorZoomHTML(fonte, true);
+    document.getElementById('mbox').classList.add('on');
+    return;
+  }
+  window.open(fonte, '_blank');
 }
 function bonExcluirDve(dveId){
   if(!bonPodeConfirmar()){ aviso('Excluir comunicado é do Gerente de Vendas ou do Master.'); return; }
