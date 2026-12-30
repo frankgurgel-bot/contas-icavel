@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.7.1</title>
+<title>VE · Contas a Receber de Veículos · v0.7.6</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.7.1</div>
-  <script>const VERSAO_SISTEMA = '0.7.1';</script>
+  <div class="logo-sub">Contas a Receber · v0.7.6</div>
+  <script>const VERSAO_SISTEMA = '0.7.6';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -603,7 +603,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.7.1</span>
+      <span class="verchip" title="versão em uso">v0.7.6</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -1372,11 +1372,13 @@
       <input id="adq-busca" placeholder="Buscar chassi, nome, MVS ou placa…" oninput="renderAdequacao()" style="flex:1;min-width:170px">
       <select id="adq-filtro" onchange="renderAdequacao()">
         <option value="pendente">Só o que precisa de decisão</option>
+        <option value="todos">Todos os veículos</option>
         <option value="diferente">Nomes diferentes</option>
         <option value="sem-lista">Fora da lista da fábrica</option>
+        <option value="vendidos">Só os vendidos</option>
+        <option value="estoque">Só os em estoque</option>
         <option value="igual">Já corretos</option>
-        <option value="todos">Todos os veículos</option>
-      </select>
+        </select>
       <span class="hint" style="margin:0">só o Master</span>
     </div>
     <div id="adq-lista"></div>
@@ -21169,20 +21171,21 @@ function bonVerBonusDoVeiculo(chassi){
    NOMES OFICIAIS DOS VEÍCULOS — GENERAL MOTORS
    ------------------------------------------------------------
    Gerada da 'Lista de Preços Públicos Sugeridos' de 16 de julho de
-   2026 (36 versões). Usada pela tela Cadastros → Adequação veículos.
+   2026. Usada pela tela Cadastros → Adequação veículos.
 
    COMO O NOME É ENCONTRADO
-   O veículo do sistema tem o MVS (Modelo+Versão+Série). A lista da
-   fábrica escreve o MVS com 6 caracteres e o sistema grava com 5 —
-   os 5 primeiros são os mesmos. Por isso a chave é MVS.slice(0,5).
-   Conferido: as 36 chaves do estoque batem com a lista, sem conflito.
+   1) pelo MVS: a lista da fábrica escreve o MVS com 6 caracteres e o
+      sistema grava com 5 — os 5 primeiros são iguais. Chave:
+      mvs.slice(0,5). São 51 combinações.
+   2) pelo NOME, quando o carro não tem MVS (ver cre-adequacao.js).
    ============================================================ */
 
 const NOMES_OFICIAIS_GM = {
   '1431K': "S10 Chassis Cab",
   '1441K': "S10 Cabine Simples WT",
   '1481K': "S10 Cabine Dupla Diesel 4x4 WT AT",
-  '148PK': "S10 Cabine Dupla Diesel 4x4",
+  '148MK': "S10 Cabine Dupla Diesel 4x4 LTZ",
+  '148PK': "S10 Cabine Dupla Diesel 4x4 High Country",
   '148SK': "S10 Cabine Dupla Diesel 4x4 TRAIL BOSS",
   '148ZK': "S10 Cabine Dupla Diesel 4x4 Z71",
   '156PK': "Trailblazer",
@@ -21191,39 +21194,67 @@ const NOMES_OFICIAIS_GM = {
   '1AAE3': "Spark EUV",
   '1AAE4': "Captiva EV",
   '3481K': "S10 Cabine Dupla Diesel 4x4 WT MT",
-  '3A48A': "Onix 1.0",
+  '3A48A': "Onix 1.0 MT",
   '3A48H': "Onix 1.0 Turbo MT",
   '3A69H': "Onix Plus 1.0 Turbo MT",
   '3A9ET': "Novo Equinox Turbo RS",
-  '5A43T': "Montana",
-  '5A48A': "Onix 1.0",
+  '3A9EZ': "Novo Equinox Turbo ACTIV",
+  '3B76D': "Novo Tracker LT",
+  '3D48H': "Onix 1.0 Turbo RS",
+  '3KCRJ': "Blazer EV RS",
+  '3N76D': "Novo Tracker LTZ",
+  '3Y76T': "Novo Tracker PREMIER",
+  '5A43T': "Montana 1.2 Turbo",
+  '5A48A': "Onix 1.0 MT",
   '5A48H': "Onix 1.0 Turbo AT",
+  '5A69A': "Onix Plus 1.0 MT",
   '5A69H': "Onix Plus 1.0 Turbo AT",
   '5AAE3': "Spark EUV",
   '5AAE4': "Captiva EV",
-  '5B43T': "Montana",
+  '5B43T': "Montana LT 1.2 Turbo",
   '5B48A': "Onix 1.0",
-  '5B752': "Spin",
-  '5C752': "Spin",
-  '5D43T': "Montana",
-  '5F752': "Spin",
-  '5N43T': "Montana",
+  '5B48H': "Onix 1.0 Turbo LT",
+  '5B69H': "Onix Plus 1.0 Turbo LT",
+  '5B752': "Spin LTZ",
+  '5C752': "Spin LT",
+  '5D43T': "Montana RS 1.2 Turbo",
+  '5D76T': "Novo Tracker RS",
+  '5F752': "Spin PREMIER",
+  '5K48H': "Onix 1.0 Turbo ACTIV",
+  '5N43T': "Montana LTZ 1.2 Turbo",
+  '5N48H': "Onix 1.0 Turbo LTZ",
+  '5N69H': "Onix Plus 1.0 Turbo LTZ",
   '5N76D': "Novo Tracker LTZ",
   '5P58D': "Sonic Premier",
-  '5P752': "Spin",
-  '5X752': "Spin",
-  '5Y43T': "Montana",
+  '5P752': "Spin PREMIER",
+  '5X752': "Spin LTZ",
+  '5X76D': "Novo Tracker AT",
+  '5Y43T': "Montana PREMIER 1.2 Turbo",
   '5Y48H': "Onix 1.0 Turbo Premier",
   '5Y69H': "Onix Plus 1.0 Turbo Premier",
+};
+
+/* APELIDOS DO ESTOQUE → nome oficial.
+   O estoque escreve de um jeito que não é o da fábrica. Isto resolve
+   só as diferenças de grafia (nunca troca uma versão por outra):
+   "ONIX ACTIVE" do estoque é "ACTIV" na lista. */
+const APELIDOS_ESTOQUE_GM = {
+  'ACTIVE': 'ACTIV',
+  'HIGH  COUNTRY': 'HIGH COUNTRY',
+  'TRAILBLAZER': 'Trailblazer',
+  'PREMIERE': 'PREMIER'
 };
 
 /* o nome oficial de um veículo do sistema, pelo MVS.
    Devolve '' quando não há MVS ou quando o MVS não está na lista. */
 function nomeOficialDoVeiculo(v){
   if(!v) return '';
-  let mvs = String(v.mvs||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-  if(!mvs) return '';
-  if(NOMES_OFICIAIS_GM[mvs.slice(0,5)]) return NOMES_OFICIAIS_GM[mvs.slice(0,5)];
+  const tentativas = [v.mvs, v.mvsSistema, v.codigoMvs,
+    v.modeloVersaoSerie && String(v.modeloVersaoSerie).replace(/\//g,'')];
+  for(let i=0;i<tentativas.length;i++){
+    const mvs = String(tentativas[i]||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(mvs && NOMES_OFICIAIS_GM[mvs.slice(0,5)]) return NOMES_OFICIAIS_GM[mvs.slice(0,5)];
+  }
   return '';
 }
 /* a lista inteira, para a tela escolher quando não houver sugestão */
@@ -21260,7 +21291,118 @@ function adqNorm(txt){
     .trim();
 }
 /* o nome está igual ao oficial? */
-function adqIgual(a, b){ return adqNorm(a) === adqNorm(b); }
+function adqIgual(a, b){ return adqNorm(a) === adqNorm(b) || adqComApelidos(a) === adqComApelidos(b); }
+
+/* ---------- CASAMENTO PELO NOME (quando o veículo não tem MVS na lista) ----------
+   Isto existe porque o estoque antigo foi cadastrado antes do MVS: sem isso
+   o carro nem aparecia na tela (Dr. Frank, 30/12/2026: "não está aparecendo
+   os carros armazenados no sistema").
+
+   A REGRA É CONSERVADORA DE PROPÓSITO. Nome de veículo é dado de negócio:
+   uma sugestão errada é pior do que nenhuma. Então:
+     · a família comercial tem de ser a mesma (Onix ≠ Onix Plus ≠ S10 Cabine Simples)
+     · se o nome atual tem uma versão (LTZ, Z71, Premier…), o nome oficial
+       PRECISA ter a mesma versão — se nenhum tiver, não inventa sugestão
+     · sem versão identificável, exige alta semelhança
+   Quando não dá para garantir, o veículo vai para "fora da lista" e o Master
+   escolhe na lista completa. */
+const ADQ_FAMILIAS = ['ONIX PLUS','ONIX','S10','TRACKER','MONTANA','SPIN','EQUINOX',
+  'TRAILBLAZER','SILVERADO','BLAZER','CAPTIVA','SPARK','SONIC'];
+
+/* versões que a lista e o estoque usam */
+const ADQ_VERSOES = ['TRAIL BOSS','HIGH COUNTRY','PREMIER','ACTIV','LTZ','LSX','Z71','RS','WT','LS','ECO'];
+
+/* troca as grafias do estoque pelas da fábrica (ACTIVE→ACTIV etc.) */
+function adqComApelidos(txt){
+  let t = ' ' + adqNorm(txt) + ' ';
+  try{
+    Object.keys(APELIDOS_ESTOQUE_GM).forEach(k=>{
+      t = t.split(' ' + adqNorm(k) + ' ').join(' ' + adqNorm(APELIDOS_ESTOQUE_GM[k]) + ' ');
+    });
+  }catch(e){}
+  return t.replace(/^ +| +$/g,'');
+}
+function adqTokens(txt){
+  return adqNorm(adqComApelidos(txt))
+    .replace(/([A-Z])([0-9])/g,'$1 $2')
+    .replace(/[^A-Z0-9 ]/g,' ')
+    .split(' ').filter(Boolean);
+}
+/* a família comercial: a mais longa que aparecer no começo do nome */
+function adqFamilia(txt){
+  let t = ' ' + adqNorm(txt) + ' ';
+  t = t.replace(/ NOVO /g,' ').replace(/ NOVA /g,' ').replace(/^ +| +$/g,' ');
+  for(const f of ADQ_FAMILIAS){ if(t.startsWith(f + ' ') || t === f) return f; }
+  for(const f of ADQ_FAMILIAS){ if(t.includes(' ' + f + ' ')) return f; }
+  return '';
+}
+/* as versões citadas num nome */
+function adqVersoesDe(txt){
+  const t = ' ' + adqNorm(txt) + ' ';
+  return ADQ_VERSOES.filter(v=>t.includes(' ' + v + ' '));
+}
+/* regras que NUNCA podem ser violadas entre o nome atual e o oficial */
+function adqConflito(a, b){
+  const ta = ' ' + adqNorm(a) + ' ', tb = ' ' + adqNorm(b) + ' ';
+  const tem = (t,w)=>t.includes(' ' + w + ' ');
+  /* cabine simples nunca vira dupla, e vice-versa */
+  if(tem(ta,'SIMPLES') && tem(tb,'DUPLA'))   return true;
+  if(tem(ta,'DUPLA')   && tem(tb,'SIMPLES')) return true;
+  /* chassis cab não é cabine simples/dupla */
+  if(tem(ta,'CHASSIS') && (tem(tb,'CABINE'))) return true;
+  if(tem(tb,'CHASSIS') && (tem(ta,'CABINE'))) return true;
+  /* plus é outra família de carro (Onix Plus ≠ Onix) */
+  if(tem(ta,'PLUS') !== tem(tb,'PLUS')) return true;
+  return false;
+}
+/* a melhor sugestão pelo NOME. Devolve {nome, sim} ou null */
+function adqSugerirPeloNome(nomeAtualBruto){
+  const nomeAtual = adqComApelidos(nomeAtualBruto);
+  const fam = adqFamilia(nomeAtual);
+  if(!fam) return null;
+  const versoesAtuais = adqVersoesDe(nomeAtual);
+  const todos = (typeof nomesOficiaisOrdenados==='function') ? nomesOficiaisOrdenados() : [];
+  const mesmaFamilia = todos.filter(o=>adqFamilia(o.nome) === fam);
+  if(!mesmaFamilia.length) return null;
+
+  /* se o carro cita uma versão, o oficial tem de citar a mesma versão */
+  let candidatos = mesmaFamilia;
+  if(versoesAtuais.length){
+    candidatos = mesmaFamilia.filter(o=>{
+      const vo = adqVersoesDe(o.nome);
+      return versoesAtuais.some(v=>vo.includes(v));
+    });
+    /* nenhum oficial tem essa versão: não arrisca palpite */
+    if(!candidatos.length) return null;
+  }
+
+  const ta = adqTokens(nomeAtual);
+  let melhor = null;
+  candidatos.forEach(o=>{
+    if(adqConflito(nomeAtual, o.nome)) return;
+    const tb = adqTokens(o.nome);
+    const inter = ta.filter(t=>tb.includes(t)).length;
+    const uniao = new Set([...ta, ...tb]).size;
+    const sim = uniao ? inter / uniao : 0;
+    if(!melhor || sim > melhor.sim) melhor = {nome:o.nome, sim};
+  });
+  /* sem versão no nome: só aceita semelhança alta, senão não sugere */
+  if(melhor && !versoesAtuais.length && melhor.sim < 0.6) return null;
+  return melhor;
+}
+
+/* a data da adequação em dd/mm/aaaa hh:mm */
+function adqQuando(iso){
+  try{
+    const d = new Date(iso);
+    if(isNaN(d.getTime())) return '';
+    return 'adequado em '+d.toLocaleDateString('pt-BR')+' às '+
+      d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  }catch(e){ return ''; }
+}
+/* os chassis conferidos nesta sessão: saem da relação de adequação
+   (Dr. Frank, 30/12/2026: "confirmando ele deve sair da relação") */
+const ADQ_FEITOS = new Set();
 
 /* só o Master mexe na adequação */
 function adqPodeVer(){
@@ -21270,19 +21412,39 @@ function adqPodeVer(){
 
 /* a situação de cada veículo do sistema */
 function adqSituacao(v){
-  const oficial = nomeOficialDoVeiculo(v);
   const atual = String((v&&(v.modelo||v.veiculo||v.carro))||'').trim();
-  const mvs = String((v&&v.mvs)||'').toUpperCase();
-  if(!oficial){
-    return {k:'sem-lista', atual, oficial:'', motivo: mvs
-      ? 'MVS '+mvs+' não está na lista da fábrica'
-      : 'veículo sem MVS — não dá para saber o nome oficial'};
+  /* VENDIDO OU EM ESTOQUE: os dois entram na adequação (Dr. Frank, 30/12/2026:
+     "todos os carros vendidos ou não precisam aparecer para correção do nome") */
+  let vendido = false;
+  try{ vendido = (typeof veicVendido==='function') && veicVendido(v); }catch(e){}
+  const mvs = String((v&&v.mvs)||'').toUpperCase().trim();
+
+  /* 1) o caminho seguro: o MVS do veículo está na lista da fábrica */
+  const porMvs = nomeOficialDoVeiculo(v);
+  if(porMvs){
+    if(!atual) return {k:'sem-nome', atual, oficial:porMvs, motivo:'veículo sem nome no sistema', via:'mvs', vendido};
+    if(adqIgual(atual, porMvs)) return {k:'igual', atual, oficial:porMvs, motivo:'', via:'mvs', vendido};
+    return {k:'diferente', atual, oficial:porMvs, motivo:'', via:'mvs', vendido};
   }
-  if(!atual){
-    return {k:'sem-nome', atual, oficial, motivo:'veículo sem nome no sistema'};
+
+  /* 2) sem MVS (ou MVS fora da lista): tenta pelo NOME do veículo.
+     Isto é o que faz o estoque antigo aparecer na tela — o carro foi
+     cadastrado antes do MVS existir. A sugestão vem marcada como
+     "pelo nome" e o Master confere. */
+  if(atual){
+    const porNome = adqSugerirPeloNome(atual);
+    if(porNome){
+      if(adqIgual(atual, porNome.nome))
+        return {k:'igual', atual, oficial:porNome.nome, motivo:'', via:'nome', vendido};
+      return {k:'diferente', atual, oficial:porNome.nome, motivo:'', via:'nome', vendido};
+    }
   }
-  if(adqIgual(atual, oficial)) return {k:'igual', atual, oficial, motivo:''};
-  return {k:'diferente', atual, oficial, motivo:''};
+
+  /* 3) não deu para saber: o Master escolhe na lista */
+  return {k:'sem-lista', atual, oficial:'', via:'', vendido,
+    motivo: mvs ? 'MVS '+mvs+' não está na lista da fábrica'
+                : (atual ? 'sem MVS e o nome não bate com a lista'
+                         : 'veículo sem nome e sem MVS')};
 }
 
 function renderAdequacao(){
@@ -21297,21 +21459,31 @@ function renderAdequacao(){
   const filtro = (typeof val==='function' ? val('adq-filtro') : '') || 'pendente';
 
   const todos = (DB.veiculos||[]).map(v=>({v, s:adqSituacao(v)}));
-  const conta = {diferente:0, igual:0, 'sem-lista':0, 'sem-nome':0};
-  todos.forEach(x=>{ conta[x.s.k] = (conta[x.s.k]||0)+1; });
+  const conta = {diferente:0, igual:0, 'sem-lista':0, 'sem-nome':0, adequado:0};
+  todos.forEach(x=>{
+    conta[x.s.k] = (conta[x.s.k]||0)+1;
+    if(x.s.k==='igual' && x.v.nomeAdequadoEm) conta.adequado++;
+  });
 
   let lista = todos.filter(x=>{
     if(busca){
       const alvo = [x.v.chassi, x.v.modelo, x.v.mvs, x.v.placa].join(' ').toLowerCase();
       if(!alvo.includes(busca)) return false;
     }
-    if(filtro === 'pendente') return x.s.k === 'diferente' || x.s.k === 'sem-nome';
+    if(filtro === 'pendente'){
+      /* o que falta decidir + o que foi conferido nesta sessão (marcado),
+         para o carro não sumir na hora em que ele confirma */
+      if(x.s.k === 'diferente' || x.s.k === 'sem-nome' || x.s.k === 'sem-lista') return true;
+      return ADQ_FEITOS.has(String(x.v.chassi));
+    }
     if(filtro === 'diferente') return x.s.k === 'diferente';
     if(filtro === 'sem-lista') return x.s.k === 'sem-lista';
     if(filtro === 'igual') return x.s.k === 'igual';
+    if(filtro === 'vendidos') return !!x.s.vendido;
+    if(filtro === 'estoque') return !x.s.vendido;
     return true;
   }).sort((a,b)=>{
-    const ord = {'diferente':0,'sem-nome':1,'sem-lista':2,'igual':3};
+    const ord = {'diferente':0,'sem-nome':1,'sem-lista':2,'igual':3};  /* conferido fica por último, na tela */
     return (ord[a.s.k]-ord[b.s.k]) || String(a.v.modelo||'').localeCompare(String(b.v.modelo||''),'pt-BR');
   });
 
@@ -21321,19 +21493,28 @@ function renderAdequacao(){
         <div class="s">com sugestão pronta</div></div>
       <div class="kpi"><div class="l">Fora da lista da fábrica</div><div class="v">${conta['sem-lista']}</div>
         <div class="s">MVS não encontrado</div></div>
-      <div class="kpi"><div class="l">Já corretos</div><div class="v pos">${conta.igual}</div>
-        <div class="s">nome igual ao oficial</div></div>
+      <div class="kpi"><div class="l">Conferidos</div><div class="v pos">${conta.adequado}</div>
+        <div class="s">adequados por você · ${conta.igual - conta.adequado} já vinham certos</div></div>
       <div class="kpi"><div class="l">Total no sistema</div><div class="v">${todos.length}</div>
         <div class="s">veículos cadastrados</div></div>
     </div>`;
 
   if(!lista.length){
+    /* NÃO MENTIR (Dr. Frank, 30/12/2026): antes dizia "todos já estão com o
+       nome oficial" mesmo com 32 carros fora da lista escondidos pelo filtro */
+    let msg;
+    if(busca) msg = 'Nenhum veículo casa com a busca.';
+    else if(filtro==='igual') msg = 'Nenhum veículo com o nome já igual ao oficial.';
+    else if(filtro==='diferente') msg = 'Nenhum nome diferente — veja "Fora da lista da fábrica", que tem '+
+      (conta['sem-lista']||0)+' veículo(s) esperando você escolher o nome.';
+    else if(filtro==='sem-lista') msg = 'Nenhum veículo fora da lista.';
+    else msg = 'Nenhum veículo nesta lista.';
+    const atalho = (conta['sem-lista']||0) && filtro!=='sem-lista' && filtro!=='todos'
+      ? `<div style="margin-top:12px"><button class="b" onclick="document.getElementById('adq-filtro').value='sem-lista';renderAdequacao()">Ver os ${conta['sem-lista']} fora da lista da fábrica</button></div>`
+      : '';
     el.innerHTML = kpi + `<div class="card" style="text-align:center;padding:24px">
-      <div style="font-size:15px;font-weight:600;margin-bottom:6px">Nada para adequar aqui</div>
-      <div class="hint" style="margin:0">${busca
-        ? 'Nenhum veículo casa com a busca.'
-        : (filtro==='igual' ? 'Nenhum veículo com o nome já igual ao oficial.'
-        : 'Todos os veículos já estão com o nome oficial da lista da fábrica.')}</div></div>`;
+      <div style="font-size:15px;font-weight:600;margin-bottom:6px">Nada nesta lista</div>
+      <div class="hint" style="margin:0">${msg}</div>${atalho}</div>`;
     return;
   }
 
@@ -21357,12 +21538,18 @@ function renderAdequacao(){
     <div class="tblwrap"><table class="tbl">
       <thead><tr>
         <th>Chassi</th><th>Nome no sistema</th><th>Sugestão da lista da fábrica</th>
-        <th>MVS</th><th>Situação</th><th class="acts-th"></th>
+        <th>MVS · Carro</th><th>Situação</th><th class="acts-th"></th>
       </tr></thead><tbody>
       ${lista.map(x=>{
         const v = x.v, s = x.s;
+        /* O CARRO CONFERIDO NÃO PODE SUMIR (Dr. Frank, 30/12/2026):
+           depois de adequado ele fica na tela com o selo "adequado",
+           até o Master mudar o filtro. Some só se ele pedir. */
+        const agora = (()=>{ try{ return adqIgual(v.modelo||v.veiculo, s.oficial); }catch(e){ return false; } })();
         const sit = s.k==='diferente' ? '<span class="tag t-parcial">diferente</span>'
-          : s.k==='igual' ? '<span class="tag t-pago">igual</span>'
+          : s.k==='igual' ? (v.nomeAdequadoEm
+              ? '<span class="tag t-pago">✓ adequado</span>'
+              : '<span class="tag t-pago">igual</span>')
           : s.k==='sem-nome' ? '<span class="tag t-no">sem nome</span>'
           : '<span class="tag">fora da lista</span>';
         return `<tr>
@@ -21374,8 +21561,10 @@ function renderAdequacao(){
           <td data-label="Sugestão">${s.oficial
               ? `<b class="pos">${esc(s.oficial)}</b>`
               : `<span class="hint">${esc(s.motivo)}</span>`}</td>
-          <td data-label="MVS">${esc(String(v.mvs||'—'))}</td>
-          <td data-label="Situação">${sit}
+          <td data-label="MVS · Carro">${esc(String(v.mvs||'—'))}
+            <div class="hint" style="margin:0">${s.vendido?'<b>vendido</b>':'em estoque'}</div></td>
+          <td data-label="Situação">${ADQ_FEITOS.has(String(v.chassi))?'<span class="tag t-pago">✓ conferido agora</span> ':''}${sit}
+            ${v.nomeAdequadoEm?`<div class="hint" style="margin:0">${esc(adqQuando(v.nomeAdequadoEm))}</div>`:''}
             ${s.k==='sem-lista'?`<div class="hint" style="margin:0">${esc(s.motivo)}</div>`:''}</td>
           <td class="acts"><div class="acts">
             ${s.k==='diferente' || s.k==='sem-nome'
@@ -21388,8 +21577,9 @@ function renderAdequacao(){
       }).join('')}
       </tbody></table></div>
     <div class="hint" style="margin-top:8px">
+      <b>${lista.length} de ${todos.length} veículo(s) nesta lista.</b>
       A sugestão vem da <b>Lista de Preços Públicos da GM</b>, casada pelo MVS do veículo.
-      Aprovar não apaga nada: o nome anterior fica no veículo e o botão ↩ devolve.</div>`;
+      Aprovar não apaga nada: o nome anterior fica guardado e o botão ↩ devolve.</div>`;
 }
 
 /* aprova a sugestão de um veículo */
@@ -21399,8 +21589,32 @@ function adqAprovar(chassi){
   if(!v) return;
   const s = adqSituacao(v);
   if(!s.oficial){ aviso('Este veículo não tem nome oficial na lista da fábrica.\n\n'+s.motivo); return; }
-  adqAplicar(v, s.oficial, 'sugestão da lista da fábrica');
+  if(!adqAplicar(v, s.oficial, 'sugestão da lista da fábrica')){
+    aviso('O nome já é o oficial: '+s.oficial);
+    return;
+  }
+  /* GRAVAR DE VERDADE (Dr. Frank, 30/12/2026: "o botão pra aceitar a
+     sugestão não tá conseguindo salvar"). Sem o save() a troca ficava só
+     na tela e voltava ao recarregar. */
+  ADQ_FEITOS.add(String(v.chassi));
+  adqGravar();
   renderAll();
+  /* o carro conferido sai da relação de adequação */
+  renderAdequacao();
+}
+
+/* grava no banco/local e espera a confirmação */
+function adqGravar(){
+  try{
+    const r = (typeof save==='function') ? save() : null;
+    if(r && typeof r.then==='function'){
+      r.then(()=>{ try{ console.log('[adequação] gravado'); }catch(e){} })
+       .catch(err=>{
+         try{ aviso('Não consegui gravar agora: '+(err&&err.message||err)+
+           '\n\nA alteração está na tela. Tente de novo em instantes.'); }catch(e){}
+       });
+    }
+  }catch(e){ try{ console.warn('adequação save', e.message); }catch(x){} }
 }
 /* aplica o nome, guardando o anterior */
 function adqAplicar(v, novoNome, motivo){
@@ -21413,6 +21627,13 @@ function adqAplicar(v, novoNome, motivo){
   v.nomeAdequadoEm = new Date().toISOString();
   v.nomeAdequadoPor = (typeof usuarioAtual==='function' ? (usuarioAtual()||{}).nome : '') || '';
   v.nomeAdequadoMotivo = motivo || '';
+  /* A VENDA GUARDA O NOME DO CARRO numa cópia ("veiculo"); se só renomear o
+     cadastro, a venda continua mostrando o nome antigo. Atualiza as duas. */
+  try{
+    (DB.vendas||[]).forEach(x=>{
+      if(String(x.chassi)===String(v.chassi)) x.veiculo = novoNome;
+    });
+  }catch(e){}
   try{
     if(typeof logAcao==='function')
       logAcao('Adequou o nome do veículo','estoque',
@@ -21434,9 +21655,10 @@ function adqAprovarTodos(){
     Object.keys(nomes).length+' nome(s) oficial(is) diferente(s).\n\n'+
     'O nome anterior de cada um fica guardado e pode ser devolvido.')) return;
   let n=0;
-  pend.forEach(v=>{ const s=adqSituacao(v); if(adqAplicar(v, s.oficial, 'aprovado em lote')) n++; });
-  save(); renderAll();
-  alert(n+' veículo(s) adequado(s).');
+  pend.forEach(v=>{ const s=adqSituacao(v);
+    if(adqAplicar(v, s.oficial, 'aprovado em lote')){ n++; ADQ_FEITOS.add(String(v.chassi)); } });
+  adqGravar(); renderAll(); renderAdequacao();
+  alert(n+' veículo(s) adequado(s) e gravado(s).');
 }
 
 /* escolher outro nome da lista da fábrica */
@@ -21471,7 +21693,8 @@ function adqEscolher(chassi){
     if(!novo) return alert('Informe o nome do veículo.');
     const motivo = String((typeof val==='function' ? val('adq-motivo') : '') || '').trim();
     if(adqAplicar(v, novo, motivo || 'escolhido à mão na lista da fábrica')){
-      save(); fechar(); renderAll();
+      ADQ_FEITOS.add(String(v.chassi));
+      adqGravar(); fechar(); renderAll(); renderAdequacao();
     } else {
       alert('O nome é igual ao que já está no sistema.');
     }
@@ -21491,7 +21714,7 @@ function adqDesfazer(chassi){
   v.nomeAdequadoEm = new Date().toISOString();
   try{ if(typeof logAcao==='function')
     logAcao('Devolveu o nome anterior do veículo','estoque', chassi+' · "'+atual+'" → "'+v.modelo+'"'); }catch(e){}
-  save(); renderAll();
+  adqGravar(); renderAll(); renderAdequacao();
 }
 
 /* ============================================================
