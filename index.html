@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.8.1</title>
+<title>VE · Contas a Receber de Veículos · v0.8.4</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.8.1</div>
-  <script>const VERSAO_SISTEMA = '0.8.1';</script>
+  <div class="logo-sub">Contas a Receber · v0.8.4</div>
+  <script>const VERSAO_SISTEMA = '0.8.4';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -603,7 +603,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.8.1</span>
+      <span class="verchip" title="versão em uso">v0.8.4</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -2432,6 +2432,10 @@ async function baixarTudo(ano){
   CLOUD.pronto = true;
   CLOUD.carregando = false;
   normalize();
+  /* TODOS OS VEÍCULOS DO ESTOQUE COMO "DISPONÍVEL" (Dr. Frank, 30/12/2026).
+     Roda uma única vez: quem estiver sem situação ou em "Faturado Fábrica"
+     passa para Disponível. Depois disso a marca fica gravada e não mexe mais. */
+  try{ if(typeof marcarEstoqueComoDisponivelUmaVez === 'function') marcarEstoqueComoDisponivelUmaVez(); }catch(e){}
   /* data com ano impossível (ex.: 0026-02-25) fica fora de TODO filtro de
      ano: existe na nuvem e nunca aparece. Aqui ela é corrigida pelo
      faturamento do veículo, e o registro volta a ser encontrado. */
@@ -5521,7 +5525,13 @@ function gerirPagamentosFab(chassi){
       </div>
     </div>` : ''}
     ${ps.length? `<table class="tbl"><thead><tr><th>Data</th><th class="num">Valor</th><th>Forma</th><th>Conta</th><th>Obs.</th><th></th></tr></thead><tbody>
-      ${ps.map(p=>`<tr><td>${fmt(p.data)}${seloConc(p)}${typeof seloComprovante==='function'?seloComprovante(p):''}</td><td class="num"><b>${brl(p.valor)}</b>${(p.jurosInformado!==undefined)?`<div class="hint ${(+p.jurosAjuste)?'amb':''}" style="margin:0">juros ${brl(p.jurosInformado)}${(+p.jurosAjuste)?' (ajuste '+(p.jurosAjuste>0?'+':'')+brl(p.jurosAjuste)+')':''}</div>`:''}</td><td>${esc(p.forma||'—')}</td>
+      ${ps.map(p=>`<tr><td>${fmt(p.data)}${seloConc(p)}${typeof seloComprovante==='function'?seloComprovante(p):''}</td><td class="num"><b>${brl(p.valor)}</b>${(typeof jurosDoBoletoTotal==='function' && jurosDoBoletoTotal(p)>0.005)
+          ? `<div class="hint" style="margin:0">juros ${brl(jurosDoBoletoTotal(p))}:
+               ${(+p.jurosFloorPlan||0)>0.005?`floor ${brl(p.jurosFloorPlan)} `:''}
+               ${(+p.jurosFdic||0)>0.005?`FDIC ${brl(p.jurosFdic)} `:''}
+               ${(+p.jurosOutros||0)>0.005?`outros ${brl(p.jurosOutros)}`:''}
+               ${(+p.desconto||0)>0.005?`· desconto ${brl(p.desconto)}`:''}</div>`
+          : ((p.jurosInformado!==undefined)?`<div class="hint ${(+p.jurosAjuste)?'amb':''}" style="margin:0">juros ${brl(p.jurosInformado)}${(+p.jurosAjuste)?' (ajuste '+(p.jurosAjuste>0?'+':'')+brl(p.jurosAjuste)+')':''}</div>`:'')}</td><td>${esc(p.forma||'—')}</td>
       <td>${esc(p.conta||'—')}</td><td>${esc(p.obs||'—')}</td>
       <td>${pode('pagamentos','edit')?`<button class="b sm sec" onclick="editarPagFab('${p.id}','${esc(chassi)}')">✏️</button>`:''}
       ${pode('pagamentos','del')?`<button class="b sm dang" onclick="excluirPagFab('${p.id}','${esc(chassi)}')">🗑</button>`:''}</td></tr>`).join('')}
@@ -10574,31 +10584,119 @@ function statusPagamento(v){
 }
 
 /* ---------- telas de boleto ---------- */
+/* ============================================================
+   BOLETO À FÁBRICA — com os juros separados
+   (Dr. Frank, 30/12/2026: "quando do pagamento de um veículo à fábrica,
+    na criação de um título a pagar preciso que tenha as informações de
+    juros floorplan, juros fdic, outros acréscimos ou descontos")
+   ------------------------------------------------------------
+   O boleto nasce sempre EM ABERTO ("todos os títulos a pagar deve ficar
+   com a situação em aberto") — quem dá baixa é a tela de pagamento.
+   O juro NÃO fica escondido num valor só: ele é aberto em três linhas
+   (Floor Plan, FDIC, outros acréscimos/descontos), porque cada um tem
+   a sua conta na fábrica.
+   ============================================================ */
+function jurosDoBoleto(r){
+  return { floorPlan: +((r && r.jurosFloorPlan)||0),
+           fdic:       +((r && r.jurosFdic)||0),
+           outros:     +((r && r.jurosOutros)||0) };
+}
+function jurosDoBoletoTotal(r){
+  const j = jurosDoBoleto(r);
+  return +(j.floorPlan + j.fdic + j.outros).toFixed(2);
+}
+
 function formBoleto(chassi){
   if(!precisaPermissao('pagamentos','edit')) return;
   const v = DB.veiculos.find(x=>x.chassi===chassi) || {};
+  const cond = (typeof modalidadeDoCarro==='function') ? String(modalidadeDoCarro(v)||'') : '';
+  const ehFdic = /fdic/i.test(cond), ehFloor = /floor/i.test(cond);
+  const calcF = (typeof juroApurado==='function') ? Math.max(0, +juroApurado(v)||0) : 0;
+
   modal('Boleto à fábrica · '+esc(chassi), `<div class="grid">
-    <div class="fld full"><label>Veículo</label><input value="${esc((v.modelo||'')+' · '+chassi)}" disabled></div>
+    <div class="fld full"><label>Veículo</label><input value="${esc((v.modelo||'')+' · '+chassi)}" disabled>
+      <div class="hint" style="margin:2px 0 0">Modalidade de compra: <b>${esc(cond||'não informada')}</b>${
+        calcF > 0.005 ? ' · juro calculado pelo sistema até hoje: <b>'+brl(calcF)+'</b>' : ''}</div></div>
     <div class="fld"><label>Número do boleto</label><input id="b-num" placeholder="opcional"></div>
-    <div class="fld"><label>Valor (R$)</label><input id="b-valor" type="number" step="0.01" value="${(+v.peNF||0).toFixed(2)}"></div>
     <div class="fld"><label>Vencimento</label><input id="b-venc" type="date" value="${somarDiasData(hoje(),30)}"></div>
-    <div class="fld"><label>Situação</label><select id="b-pago">
-      <option value="0">Em aberto</option><option value="1">Já pago</option></select></div>
-    <div class="fld"><label>Data do pagamento</label><input id="b-dt" type="date"></div>
+    <div class="fld"><label>Valor do carro (R$)</label><input id="b-valor" type="number" step="0.01" value="${(+v.peNF||0).toFixed(2)}" oninput="boletoConta()"></div>
+
+    <div class="fld full" style="border-top:1px solid var(--line);padding-top:12px">
+      <label>Juros cobrados pela fábrica neste boleto</label>
+      <div class="hint" style="margin:0 0 6px">Cada juro vai para a sua própria conta. Deixe zero no que não houver.</div>
+    </div>
+    <div class="fld"><label>Juros Floor Plan (R$)</label>
+      <input id="b-jfloor" type="number" step="0.01" value="0" oninput="boletoConta()"></div>
+    <div class="fld"><label>Juros FDIC (R$)</label>
+      <input id="b-jfdic" type="number" step="0.01" value="0" oninput="boletoConta()"></div>
+    <div class="fld"><label>Outros acréscimos (R$)</label>
+      <input id="b-joutros" type="number" step="0.01" value="0" oninput="boletoConta()"
+        placeholder="juros extras, tarifa, multa…"></div>
+    <div class="fld"><label>Descontos (R$)</label>
+      <input id="b-desconto" type="number" step="0.01" value="0" oninput="boletoConta()"
+        placeholder="valor abatido neste boleto"></div>
+    <div class="fld full"><label>Histórico / motivo do juro ou desconto</label>
+      <input id="b-jmotivo" placeholder="ex.: floor plan de 18 dias, FDIC do mês, acordo…"></div>
+
+    <div class="fld full"><div id="b-conta" class="card" style="padding:10px"></div></div>
     <div class="fld full"><label>Observação</label><input id="b-obs"></div>
   </div>`, ()=>{
-    const valor = +val('b-valor') || 0;
-    if(valor <= 0) return alert('Informe o valor do boleto.');
-    const pago = val('b-pago') === '1';
-    if(pago && !val('b-dt')) return alert('Informe a data do pagamento.');
-    const rec = {id:uid(), chassi, numero:val('b-num').trim(), valor,
-      vencimento:val('b-venc'), pago, dataPagamento: pago ? val('b-dt') : '',
-      obs:val('b-obs').trim()};
-    if(!ehMasterAgora()) rec.conc = 'pendente';
+    const valorCarro = +valorMoeda('b-valor') || 0;
+    const jf = +val('b-jfloor')||0, jd = +val('b-jfdic')||0, jo = +val('b-joutros')||0;
+    const desc = +val('b-desconto')||0;
+    const total = +(valorCarro + jf + jd + jo - desc).toFixed(2);
+    if(total <= 0) return alert('O valor do boleto ficou zerado. Confira o valor do carro e os juros.');
+    const rec = {
+      id:uid(), chassi, numero:val('b-num').trim(),
+      valorCarro: valorCarro,
+      jurosFloorPlan: jf, jurosFdic: jd, jurosOutros: jo,
+      desconto: desc,
+      jurosInformado: +(jf + jd + jo).toFixed(2),   /* compatível com o que já existia */
+      jurosMotivo: (val('b-jmotivo')||'').trim(),
+      valor: total,                                 /* o que o boleto cobra */
+      vencimento: val('b-venc'),
+      pago: false,                                  /* SEMPRE em aberto */
+      dataPagamento: '',
+      conc: !ehMasterAgora() ? 'pendente' : undefined,
+      obs: val('b-obs').trim(),
+      criadoEm: new Date().toISOString(),
+      criadoPor: (usuarioAtual()||{}).nome || ''
+    };
+    if(rec.conc === undefined) delete rec.conc;
     DB.pagamentosFabrica.push(rec);
     recalcPagFab(chassi);
+    try{ logAcao('Lançou boleto à fábrica','pagamentosFabrica',
+      chassi+' · carro '+brl(valorCarro)+' + floor '+brl(jf)+' + fdic '+brl(jd)+
+      ' + outros '+brl(jo)+' − desc '+brl(desc)+' = '+brl(total)); }catch(e){}
     save(); fechar(); renderAll();
   });
+  setTimeout(()=>{
+    /* a conta do boleto, sempre visível enquanto digita */
+    window.boletoConta = function(){
+      const el = document.getElementById('b-conta');
+      if(!el) return;
+      const carro = +valorMoeda('b-valor')||0;
+      const jf = +val('b-jfloor')||0, jd = +val('b-jfdic')||0, jo = +val('b-joutros')||0;
+      const desc = +val('b-desconto')||0;
+      const juros = jf + jd + jo;
+      const total = carro + juros - desc;
+      el.innerHTML = `<div class="hint" style="margin:0">conta do boleto</div>
+        <div style="font-size:14px;margin-top:4px">carro <b>${brl(carro)}</b>
+        ${jf>0.005?` + floor plan <b>${brl(jf)}</b>`:''}
+        ${jd>0.005?` + FDIC <b>${brl(jd)}</b>`:''}
+        ${jo>0.005?` + outros <b>${brl(jo)}</b>`:''}
+        ${desc>0.005?` − desconto <b>${brl(desc)}</b>`:''}
+        = <b class="pos">${brl(total)}</b></div>
+        ${juros>0.005?`<div class="hint" style="margin:4px 0 0">juros do boleto: <b>${brl(juros)}</b>
+          (floor ${brl(jf)} · FDIC ${brl(jd)} · outros ${brl(jo)})</div>`:''}`;
+    };
+    /* sugerir o juro calculado no campo da modalidade do carro */
+    if(calcF > 0.005 && (ehFdic || ehFloor)){
+      const alvo = document.getElementById(ehFdic ? 'b-jfdic' : 'b-jfloor');
+      if(alvo){ alvo.value = calcF.toFixed(2); }
+    }
+    boletoConta();
+  }, 60);
 }
 
 function pagarBoleto(id){
@@ -12873,6 +12971,62 @@ function marcarEmbarcado(chassi){
 }
 
 /* ============================================================
+   TODOS OS VEÍCULOS DO ESTOQUE COMO "DISPONÍVEL"
+   (Dr. Frank, 30/12/2026: "marca todos os veículos do estoque com a
+    Situação 'Disponível'")
+   ------------------------------------------------------------
+   Só pega quem ESTÁ no estoque — vendido, baixado do estoque e devolvido
+   à fábrica ficam como estão. Quem já está em outra etapa (embarcado,
+   avariado) NÃO é rebaixado: a marcação é só para quem está sem situação
+   ou ainda em "Faturado Fábrica". Roda uma vez e deixa a marca, para não
+   desfazer o que o recebedor fizer depois.
+   ============================================================ */
+function marcarEstoqueComoDisponivel(aviso){
+  const veics = (DB.veiculos||[]);
+  const quem = (typeof PERFIL!=='undefined'&&PERFIL)?(PERFIL.nome||''):'';
+  const agora = new Date().toISOString();
+  let n = 0;
+  veics.forEach(v=>{
+    let vendido = false;
+    try{ vendido = (typeof veicVendido==='function') && veicVendido(v); }catch(e){}
+    if(vendido || v.baixadoEstoque || v.devolvidoFabrica) return;   /* fora do estoque */
+    const r = (typeof recebimentoDoVeiculo==='function') ? recebimentoDoVeiculo(v) : null;
+    const sit = r && r.situacao;
+    /* só marca quem está sem situação ou em "Faturado Fábrica" */
+    if(sit && sit !== 'faturada') return;
+    v.recebimento = Object.assign({}, v.recebimento||{}, {
+      situacao:'liberado',
+      por: (v.recebimento && v.recebimento.por) || quem,
+      classificadoEm: (v.recebimento && v.recebimento.classificadoEm) || agora,
+      chegouEm: (v.recebimento && v.recebimento.chegouEm) || agora,
+      liberadoEm: agora, liberadoPor: quem,
+      marcadoEmMassa: true
+    });
+    v.aguardandoRecebimento = false;
+    v.recebimentoHistorico = (v.recebimentoHistorico||[]).concat([{
+      em:agora, por:quem, o_que:'Marcado como Disponível (estoque)'
+    }]);
+    n++;
+  });
+  if(n){
+    try{ if(typeof logAcao==='function')
+      logAcao('Marcou o estoque como Disponível','recebimento', n+' veículo(s)'); }catch(e){}
+    save();
+  }
+  if(aviso) alert(n ? n+' veículo(s) marcado(s) como Disponível.' : 'Todos os veículos do estoque já estão com situação definida.');
+  return n;
+}
+/* roda uma vez, na carga, para a base que já existia ficar certa */
+function marcarEstoqueComoDisponivelUmaVez(){
+  try{
+    if(localStorage.getItem('icavel_estoque_disponivel_em')) return 0;
+    const n = marcarEstoqueComoDisponivel(false);
+    localStorage.setItem('icavel_estoque_disponivel_em', new Date().toISOString());
+    return n;
+  }catch(e){ return 0; }
+}
+
+/* ============================================================
    ✅ LIBERADO / CHEGOU — 1 clique, sem formulário
    ============================================================ */
 function liberarVeiculoRapido(chassi){
@@ -15053,10 +15207,20 @@ function comprimirComprovante(file){
     rd.onerror = ()=>reject(new Error('Não consegui ler o arquivo.'));
 
     if(ehPDF){
-      /* PDF entra como está, se não for grande */
+      /* PDF entra como está, se não for grande.
+         Com o Storage ligado o teto é 10 MB (o mesmo do balde) e o arquivo
+         sai do banco; sem ele, o teto continua o antigo. */
+      const temStorage = (typeof storageDisponivel==='function') && storageDisponivel();
+      const tetoKB = temStorage ? 10240 : 700;
+      const kbArquivo = Math.round((file.size||0)/1024);
+      if(kbArquivo > tetoKB){
+        return reject(new Error('PDF de '+(kbArquivo<1024 ? kbArquivo+' KB' : Math.round(kbArquivo/1024*10)/10+' MB')+
+          ' passa do limite de '+(tetoKB<1024 ? tetoKB+' KB' :tetoKB/1024+' MB')+'.'+
+          (temStorage ? ' Comprima o PDF e tente de novo.' :
+           ' O armazenamento de arquivos não está disponível agora: entre de novo no sistema e repita.')));
+      }
       rd.onload = ()=>{
         const kb = Math.round(String(rd.result||'').length/1024*0.75);
-        if(kb > 700) return reject(new Error('PDF de '+kb+' KB passa do limite de 700 KB. Abra o PDF e salve uma versão menor, ou envie a foto do comprovante.'));
         resolve({id:uid(), nome:(file.name||'comprovante.pdf').slice(0,60),
           tipo:'pdf', dataUrl:rd.result, kb});
       };
@@ -23858,7 +24022,14 @@ const STORAGE_CACHE_H = 8;          /* horas que a URL assinada vale */
 const URLS_ASSINADAS = {};
 
 function storageDisponivel(){
-  return typeof SUPA_URL === 'string' && SUPA_URL && typeof CLOUD !== 'undefined' && CLOUD.sessao;
+  /* SUPA_URL é um getter hoje: `typeof SUPA_URL === 'string'` já é verdade,
+     mas confirmar o valor evita falso negativo quando a conexão ativa
+     ainda não foi escolhida. */
+  let url = '';
+  try{ url = String((typeof SUPA_URL !== 'undefined' && SUPA_URL) || ''); }catch(e){ url = ''; }
+  if(!url && typeof supaUrl === 'function'){ try{ url = String(supaUrl()||''); }catch(e){} }
+  const temSessao = (typeof CLOUD !== 'undefined' && CLOUD && CLOUD.sessao);
+  return !!url && !!temSessao;
 }
 
 /* ---------- grava um arquivo no bucket ---------- */
@@ -26685,6 +26856,15 @@ function anexarPdfDaLinha(){
       if(typeof comprimirComprovante !== 'function') throw new Error('Compressor indisponível.');
       const a = await comprimirComprovante(f);
       LP_PDF_TMP = {id:a.id, nome:a.nome, tipo:a.tipo, kb:a.kb, dataUrl:a.dataUrl};
+      /* O PDF da fábrica tem várias páginas e passa fácil de 1 MB: sobe para
+         o Storage e a linha guarda só o caminho. Sem Storage, mantém o
+         dataUrl (plano B) e continua funcionando. */
+      if(a.dataUrl && typeof anexoParaSalvar==='function'){
+        try{
+          const salvo = await anexoParaSalvar('linhaprod', 'rascunho_'+a.id, a);
+          if(salvo && salvo.path){ LP_PDF_TMP.path = salvo.path; delete LP_PDF_TMP.dataUrl; }
+        }catch(e){ console.warn('storage linha', e.message); }
+      }
       pintarPdfDaLinha();
     }catch(e){ alert('PDF da linha: ' + e.message); }
   };
@@ -26708,10 +26888,13 @@ function pintarPdfDaLinha(){
   </div>`;
 }
 function removerPdfDaLinha(){ LP_PDF_TMP = null; pintarPdfDaLinha(); }
-function verPdfDaLinha(){
+async function verPdfDaLinha(){
   if(!LP_PDF_TMP) return;
+  const src = LP_PDF_TMP.dataUrl ||
+    (typeof srcDoAnexo === 'function' ? await srcDoAnexo(LP_PDF_TMP) : null);
+  if(!src) return alert('Não foi possível abrir o PDF desta linha.');
   if(typeof abrirVisorArquivo === 'function'){
-    return abrirVisorArquivo(LP_PDF_TMP.dataUrl, LP_PDF_TMP.nome, LP_PDF_TMP.tipo==='pdf');
+    return abrirVisorArquivo(src, LP_PDF_TMP.nome, LP_PDF_TMP.tipo==='pdf');
   }
 }
 /* abre o PDF arquivado de uma linha já salva */
@@ -28305,9 +28488,16 @@ function lpAplicarMapaDePrecos(mapa, origem){
 async function lpRelerPrecosDaLinha(id){
   const l = (typeof linhaPorId === 'function') ? linhaPorId(id) : null;
   if(!l) return alert('Linha não encontrada.');
-  if(!l.pdf || !l.pdf.dataUrl)
+  if(!l.pdf || (!l.pdf.dataUrl && !l.pdf.path))
     return alert('Esta linha não tem o PDF arquivado.\n\n' +
       'Sem o arquivo da fábrica não há como ler os preços.');
+  /* o PDF pode estar no Storage (só o caminho guardado): pega o conteúdo */
+  if(!l.pdf.dataUrl && l.pdf.path && typeof srcDoAnexo === 'function'){
+    try{ const src = await srcDoAnexo(l.pdf); if(src) l.pdf.dataUrl = src; }catch(e){}
+    if(!l.pdf.dataUrl)
+      return alert('Não consegui abrir o PDF desta linha agora.\n\n' +
+        'Confira a conexão e tente de novo.');
+  }
   const btn = document.getElementById('m-ok');
   if(btn){ btn.disabled = true; btn.textContent = 'Lendo o arquivo…'; }
   try{
