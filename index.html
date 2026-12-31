@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.8.5</title>
+<title>VE · Contas a Receber de Veículos · v0.8.6</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -496,8 +496,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.8.5</div>
-  <script>const VERSAO_SISTEMA = '0.8.5';</script>
+  <div class="logo-sub">Contas a Receber · v0.8.6</div>
+  <script>const VERSAO_SISTEMA = '0.8.6';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -515,7 +515,6 @@
   <div class="nav-group">
     <div class="nav-lbl">Visão geral</div>
     <button data-v="dash" class="on">📊 Dashboard</button>
-    <button data-v="negociacao">💰 Negociação em estoque</button>
     <button data-v="relatorios">📈 Relatórios</button>
   </div>
 
@@ -534,13 +533,21 @@
        O módulo antigo (Bônus a receber + Bônus de veículos vendidos +
        Comunicado de Vendas) foi substituído por estes três, que são um
        fluxo só: comunicado → conferência chassi a chassi → título. -->
+  <!-- ============================================================
+       MENU "BÔNUS DE VEÍCULOS" (Dr. Frank, 30/12/2026)
+       "coloque todas as opções de Bônus de Veículos nesse Menu"
+       Tudo de bônus vive aqui, e no topo as DUAS telas principais:
+       o cadastro por chassi (gerente/master) e a negociação (vendedor).
+       ============================================================ -->
   <div class="nav-group">
-    <div class="nav-lbl">Bônus da fábrica</div>
-    <button data-v="boncom">🧾 Comunicados de vendas</button>
+    <div class="nav-lbl">Bônus de Veículos</div>
+    <button data-v="bonchassi">🎯 Cadastro de bônus por chassi</button>
+    <button data-v="negociacao">🤝 Negociação</button>
+    <button data-v="boncom">🧾 Comunicados de vendas (DVE)</button>
     <button data-v="bonlista">🎁 Bônus a receber</button>
     <button data-v="bontrade">🏷 Prazos do Trade In</button>
-    <button data-v="bonvend">🤝 Meus bônus (vendas)</button>
-    <button data-v="boncfg">⚙️ Configuração de negociação de vendas de veículos</button>
+    <button data-v="bonvend">👁 Meus bônus (vendas)</button>
+    <button data-v="boncfg">⚙️ Configuração de negociação</button>
   </div>
 
   <div class="nav-group">
@@ -603,7 +610,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.8.5</span>
+      <span class="verchip" title="versão em uso">v0.8.6</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -956,6 +963,29 @@
        para consulta futura; e todo bônus fica gravado apontando para o
        seu comunicado. Nada vira título sem a conferência chassi a chassi
        do gerente de vendas. -->
+  <!-- ============================================================
+       CADASTRO DE BÔNUS POR CHASSI (Dr. Frank, 30/12/2026)
+       "Aparece lista de veículos e o gerente/master decide o período de
+        validade, se o vendedor terá acesso a visualizar/consultar e se
+        poderá usar em uma negociação. Um veículo pode ter vários bônus."
+       ============================================================ -->
+  <section class="view" id="v-bonchassi">
+    <h1>Cadastro de bônus por chassi</h1>
+    <p class="sub">Escolha o carro e cadastre <b>um ou vários bônus</b> nele. Cada bônus tem o seu
+      <b>DVE de origem</b>, o <b>período da campanha</b>, a <b>descrição</b> e o <b>valor</b> —
+      e você decide se o vendedor <b>vê</b> e se pode <b>usar na negociação</b>.</p>
+    <div class="bar">
+      <input id="bpc-busca" placeholder="Buscar chassi, modelo, placa ou cor…" oninput="renderBonusPorChassi()" style="flex:1;min-width:200px">
+      <select id="bpc-filtro" onchange="renderBonusPorChassi()">
+        <option value="estoque">Só os do estoque</option>
+        <option value="vendidos">Só os vendidos</option>
+        <option value="todos">Todos os veículos</option>
+      </select>
+      <span class="hint" style="margin:0">gerente de vendas ou master</span>
+    </div>
+    <div id="bpc-lista"></div>
+  </section>
+
   <section class="view" id="v-boncom">
     <h1>Comunicados de vendas</h1>
     <p class="sub">Todo comunicado (DVE) que a fábrica envia fica <b>guardado no sistema</b>, com o PDF, para qualquer consulta futura.
@@ -2995,6 +3025,8 @@ function aplicarPermissoes(){
     else if(item === 'dvecad') ok = podeComunicadoDeVendas();
     /* CONFIGURAÇÃO DE NEGOCIAÇÃO: só gerente de vendas e master (30/12/2026) */
     else if(item === 'boncfg') ok = podeConfigNegociacaoDoMenu();
+    /* BÔNUS POR CHASSI: gerente de vendas ou master (30/12/2026) */
+    else if(item === 'bonchassi') ok = (typeof ehGerenteDeVendas==='function') ? ehGerenteDeVendas() : isMaster();
     /* ADEQUAÇÃO DE NOMES: só o Master (30/12/2026) */
     else if(item === 'adequacao') ok = isMaster();
     /* MEUS BÔNUS: o vendedor também vê (é a tela dele) */
@@ -8428,6 +8460,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   if(b.dataset.v === 'bontrade' && typeof renderPrazosTradeIn==='function'){ try{ renderPrazosTradeIn(); }catch(e){ console.warn('bontrade', e.message); } }
   if(b.dataset.v === 'bonvend' && typeof renderBonusDoVendedor==='function'){ try{ renderBonusDoVendedor(); }catch(e){ console.warn('bonvend', e.message); } }
   if(b.dataset.v === 'boncfg' && typeof renderConfigNegociacao==='function'){ try{ renderConfigNegociacao(); }catch(e){ console.warn('boncfg', e.message); } }
+  if(b.dataset.v === 'bonchassi' && typeof renderBonusPorChassi==='function'){ try{ renderBonusPorChassi(); }catch(e){ console.warn('bonchassi', e.message); } }
   if(b.dataset.v === 'adequacao' && typeof renderAdequacao==='function'){ try{ renderAdequacao(); }catch(e){ console.warn('adequacao', e.message); } }
   if(b.dataset.v === 'recebimento' && typeof renderRecebimento==='function'){ try{ renderRecebimento(); }catch(e){} }
   if(b.dataset.v === 'usados' && typeof renderUsados==='function'){ try{ renderUsados(); }catch(e){} }
@@ -21588,6 +21621,296 @@ function bonCabecalhoNovo(linhas){
   return { sap, codigo:'DVE', rev:'',
            titulo: tit ? tit[1].trim() : 'Carta Comercial',
            inicio, fim, formato:'novo', familia:'' };
+}
+
+/* ============================================================
+   MENU "BÔNUS DE VEÍCULOS" — CADASTRO POR CHASSI E NEGOCIAÇÃO
+   (Dr. Frank, 30/12/2026)
+   ------------------------------------------------------------
+   PEDIDO, nas palavras dele:
+   "Vamos alterar o Menu, coloque todas as opções de Bônus de Veículos
+    nesse Menu que deve conter:
+    (Cadastro de Bônus Por Chassi de Veículo (Aparece lista de veículos e o
+     gerente/master decide o período de validade, se o vendedor terá acesso
+     a visualizar/consultar e se poderá usar em uma negociação (obs.: um
+     veículo pode ter vários bônus ou não e o gerente/master pode criar a
+     relação de bônus daquele veículo (DVE, período da campanha, descrição
+     do bônus, chassi/veículo e valor).
+    Crie um botão chamado negociação: tela onde o vendedor fará todas as
+    negociações de veículos direto com o cliente"
+
+   O QUE JÁ EXISTIA E É REAPROVEITADO
+     · o bônus do comunicado (conferência chassi a chassi) continua e vive
+       no mesmo lugar: DB.bonusDve, apontando para o DVE.
+     · o cadastro por chassi é a MESMA tabela, com origem 'manual':
+       o gerente/master cria a relação de bônus de um carro à mão.
+   ============================================================ */
+
+function bonusDoCarro(){ if(!Array.isArray(DB.bonusDve)) DB.bonusDve = []; return DB.bonusDve; }
+function quemEstaLogado(){
+  try{ return (typeof PERFIL!=='undefined' && PERFIL && PERFIL.nome) || ''; }catch(e){ return ''; }
+}
+function ehGerenteDeVendas(){
+  try{
+    if(typeof usuarioEhMaster==='function' && usuarioEhMaster()) return true;
+    if(typeof pode==='function') return pode('fases','ver') || pode('vendas','del');
+  }catch(e){}
+  return false;
+}
+
+/* os bônus de um chassi — de qualquer origem (DVE ou cadastro manual) */
+function bonusDoChassi(chassi){
+  const k = String(chassi||'').toUpperCase().replace(/\s/g,'');
+  if(!k) return [];
+  return bonusDoCarro().filter(b=>{
+    if(b.situacao === 'cancelado') return false;
+    let c = String(b.chassi||'').toUpperCase().replace(/\s/g,'');
+    /* o chassi pode ser VIN completo num lado e curto no outro */
+    if(typeof mesmoChassiGlobal === 'function'){
+      try{ if(mesmoChassiGlobal(b.chassi, chassi)) return true; }catch(e){}
+    }
+    return c === k || (c.length >= 6 && k.length >= 6 && (c.endsWith(k) || k.endsWith(c)));
+  });
+}
+
+/* o bônus vale hoje? (período da campanha) */
+function bonusVigente(b){
+  const h = new Date().toISOString().slice(0,10);
+  if(b.validoDe && h < b.validoDe) return false;
+  if(b.validoAte && h > b.validoAte) return false;
+  return true;
+}
+/* o que o VENDEDOR pode ver/usar deste bônus */
+function bonusVisivelAoVendedor(b){ return b.vendedorVera !== false; }
+function bonusUsavelNaNegociacao(b){
+  if(!bonusVisivelAoVendedor(b)) return false;
+  if(b.usavelNaNegociacao === false) return false;
+  return bonusVigente(b);
+}
+/* o total que o vendedor pode usar num carro HOJE */
+function bonusUsavelDoChassi(chassi){
+  return bonusDoChassi(chassi).filter(bonusUsavelNaNegociacao)
+    .reduce((s,b)=>s+(+b.valor||0),0);
+}
+
+/* ============================================================
+   TELA 1 — CADASTRO DE BÔNUS POR CHASSI
+   ============================================================ */
+function renderBonusPorChassi(){
+  const el = document.getElementById('bpc-lista');
+  if(!el) return;
+  if(!ehGerenteDeVendas()){
+    el.innerHTML = '<div class="card" style="text-align:center;padding:24px">'+
+      '<div class="hint" style="margin:0">O cadastro de bônus é do <b>Gerente de Vendas</b> ou do <b>Master</b>.</div></div>';
+    return;
+  }
+  const busca = String((typeof val==='function' ? val('bpc-busca') : '') || '').toLowerCase().trim();
+  const filtro = String((typeof val==='function' ? val('bpc-filtro') : '') || 'estoque');
+
+  let veics = (DB.veiculos||[]).filter(v=>{
+    let vendido = false;
+    try{ vendido = (typeof veicVendido==='function') && veicVendido(v); }catch(e){}
+    if(filtro==='estoque' && vendido) return false;
+    if(filtro==='vendidos' && !vendido) return false;
+    if(busca){
+      const alvo = [v.chassi, v.modelo, v.veiculo, v.placa, v.cor].join(' ').toLowerCase();
+      if(!alvo.includes(busca)) return false;
+    }
+    return true;
+  }).sort((a,b)=>String(a.modelo||'').localeCompare(String(b.modelo||''),'pt-BR'));
+
+  const totalBonus = (DB.veiculos||[]).reduce((s,v)=>s+bonusDoChassi(v.chassi).length, 0);
+  const carrosComBonus = (DB.veiculos||[]).filter(v=>bonusDoChassi(v.chassi).length).length;
+
+  const kpi = `
+    <div class="kpis" style="margin-bottom:12px">
+      <div class="kpi"><div class="l">Carros com bônus</div>
+        <div class="v pos">${carrosComBonus}</div><div class="s">de ${(DB.veiculos||[]).length} no sistema</div></div>
+      <div class="kpi"><div class="l">Bônus cadastrados</div>
+        <div class="v">${totalBonus}</div><div class="s">somando todas as origens</div></div>
+      <div class="kpi"><div class="l">Nesta lista</div>
+        <div class="v">${veics.length}</div><div class="s">${filtro==='estoque'?'do estoque':'dos vendidos'}</div></div>
+    </div>`;
+
+  if(!veics.length){
+    el.innerHTML = kpi + `<div class="card" style="text-align:center;padding:24px">
+      <div style="font-weight:600;margin-bottom:6px">Nenhum veículo nesta lista</div>
+      <div class="hint" style="margin:0">${busca?'Nenhum carro casa com a busca.':'Mude o filtro para ver os outros carros.'}</div></div>`;
+    return;
+  }
+
+  el.innerHTML = kpi + `
+    <div class="bar" style="margin-bottom:8px">
+      <span class="hint" style="margin:0">Um carro pode ter <b>vários bônus</b> (DVE, campanha, etc.). Cada um com o seu período e as suas regras.</span>
+    </div>
+    <div class="tblwrap"><table class="tbl">
+      <thead><tr>
+        <th>Chassi</th><th>Veículo</th><th>Bônus do carro</th>
+        <th class="num">Total usável hoje</th><th class="acts-th"></th>
+      </tr></thead><tbody>
+      ${veics.map(v=>{
+        const bs = bonusDoChassi(v.chassi);
+        const usavel = bonusUsavelDoChassi(v.chassi);
+        return `<tr>
+          <td data-label="Chassi"><b>${esc(v.chassi)}</b>
+            ${v.placa?`<div class="hint" style="margin:0">${esc(v.placa)}</div>`:''}</td>
+          <td data-label="Veículo">${esc(String(v.modelo||v.veiculo||'(sem nome)'))}
+            <div class="hint" style="margin:0">${esc(v.cor||'')}</div></td>
+          <td data-label="Bônus do carro">
+            ${bs.length ? bs.map(b=>`<div style="margin:0 0 3px">
+              <b>${brl(b.valor)}</b>
+              <span class="tag ${bonusUsavelNaNegociacao(b)?'t-pago':''}" style="font-size:9.5px">${
+                b.origem==='manual'?'cadastro':'DVE'}${
+                bonusVigente(b)?'':' · fora do período'}${
+                bonusVisivelAoVendedor(b)?'':' · oculto'}${
+                b.usavelNaNegociacao===false?' · não usável':''}</span>
+              <div class="hint" style="margin:0">${esc(String(b.descricao||b.motivo||'').slice(0,60))}${
+                b.validoDe||b.validoAte?` · ${b.validoDe?fmt(b.validoDe):'—'} a ${b.validoAte?fmt(b.validoAte):'—'}`:''}</div>
+            </div>`).join('')
+            : '<span class="hint" style="margin:0">nenhum bônus</span>'}
+          </td>
+          <td data-label="Total usável" class="num">
+            ${usavel>0.005?`<b class="pos">${brl(usavel)}</b>`:'<span class="hint">—</span>'}</td>
+          <td class="acts"><div class="acts">
+            <button class="b sm ok" onclick="bonChassiNovo('${esc(v.chassi)}')" title="Criar bônus para este carro">＋</button>
+            ${bs.length?`<button class="b sm sec" onclick="bonChassiVer('${esc(v.chassi)}')" title="Ver e editar os bônus">📋</button>`:''}
+          </div></td>
+        </tr>`;
+      }).join('')}
+      </tbody></table></div>`;
+}
+
+/* criar/editar um bônus de um carro */
+function bonChassiNovo(chassi){
+  if(!ehGerenteDeVendas()){ aviso('O cadastro de bônus é do Gerente de Vendas.'); return; }
+  const v = (DB.veiculos||[]).find(x=>String(x.chassi)===String(chassi)) || {chassi};
+  const dves = (DB.dveArquivos||[]).map(d=>{
+    const c = d.cab || {};
+    return `<option value="${esc(d.id)}">${esc((c.sap||c.codigo||'DVE'))} · ${esc(String(c.titulo||'').slice(0,34))}</option>`;
+  }).join('');
+  modal('Novo bônus · '+esc(chassi), `<div class="grid">
+    <div class="fld full"><label>Veículo</label>
+      <input value="${esc((v.modelo||'')+' · '+chassi)}" disabled></div>
+    <div class="fld full"><label>DVE / comunicado de origem</label>
+      <select id="bc-dve" style="width:100%">
+        <option value="">— campanha interna (sem DVE) —</option>${dves}
+      </select>
+      <div class="hint" style="margin:2px 0 0">O bônus fica ligado ao comunicado que o criou, para consulta.</div></div>
+    <div class="fld full"><label>Descrição do bônus *</label>
+      <input id="bc-desc" placeholder="ex.: Bônus varejo Black Month"></div>
+    <div class="fld"><label>Valor (R$) *</label><input id="bc-valor" type="text" inputmode="decimal" data-mask="moeda"></div>
+    <div class="fld"><label>Período da campanha — de</label><input id="bc-de" type="date"></div>
+    <div class="fld"><label>Período da campanha — até</label><input id="bc-ate" type="date"></div>
+    <div class="fld full" style="border-top:1px solid var(--line);padding-top:12px">
+      <label>Permissões do vendedor</label></div>
+    <div class="fld"><label><input type="checkbox" id="bc-ver" checked> O vendedor pode visualizar</label>
+      <div class="hint" style="margin:2px 0 0">desmarcado, o bônus não aparece na consulta dele</div></div>
+    <div class="fld"><label><input type="checkbox" id="bc-usar" checked> Pode usar na negociação</label>
+      <div class="hint" style="margin:2px 0 0">desmarcado, existe mas não entra no desconto</div></div>
+    <div class="fld full"><label>Observação</label><input id="bc-obs"></div>
+  </div>`, ()=>{
+    const desc = String(val('bc-desc')||'').trim();
+    const valor = valorMoeda('bc-valor');
+    if(!desc) return alert('Descreva o bônus.');
+    if(!valor || valor <= 0) return alert('Informe o valor do bônus.');
+    const de = val('bc-de')||'', ate = val('bc-ate')||'';
+    if(de && ate && ate < de) return alert('O fim do período é antes do início.');
+    const dveId = val('bc-dve')||'';
+    const dve = (DB.dveArquivos||[]).find(x=>x.id===dveId);
+    const b = {
+      id:uid(), chassi:String(chassi), veiculo:String(v.modelo||v.veiculo||''),
+      valor:+valor,
+      descricao:desc,
+      motivo:desc,
+      origem:'manual',
+      dveId: dveId,
+      dveCodigo: dve ? ((dve.cab&&(dve.cab.sap||dve.cab.codigo))||'') : '',
+      validoDe:de, validoAte:ate,
+      vendedorVera: !!document.getElementById('bc-ver').checked,
+      usavelNaNegociacao: !!document.getElementById('bc-usar').checked,
+      situacao:'confirmado',
+      competencia:(de || hoje()).slice(0,7),
+      criadoEm:new Date().toISOString(),
+      criadoPor:quemEstaLogado(),
+      obs:String(val('bc-obs')||'').trim()
+    };
+    bonusDoCarro().push(b);
+    try{ if(typeof logAcao==='function') logAcao('Cadastrou bônus por chassi','bonus',
+      chassi+' · '+brl(valor)+' · '+desc+(de||ate?' · '+(de||'—')+' a '+(ate||'—'):'')); }catch(e){}
+    save(); fechar(); renderAll(); renderBonusPorChassi();
+  }, true);
+}
+
+/* ver/editar os bônus de um carro */
+function bonChassiVer(chassi){
+  const bs = bonusDoChassi(chassi);
+  if(!bs.length) return;
+  modal('Bônus do carro · '+esc(chassi), `
+    <p class="hint" style="margin:0 0 10px">Cada linha é um bônus. Pode haver vários no mesmo carro.</p>
+    <div class="tblwrap"><table class="tbl">
+      <thead><tr><th>Descrição</th><th>Origem</th><th class="num">Valor</th><th>Período</th><th>Vendedor</th><th></th></tr></thead>
+      <tbody>${bs.map(b=>`<tr>
+        <td>${esc(String(b.descricao||b.motivo||'—'))}
+          ${b.obs?`<div class="hint" style="margin:0">${esc(b.obs)}</div>`:''}</td>
+        <td>${b.origem==='manual'?'cadastro':'DVE'}${
+          b.dveCodigo?`<div class="hint" style="margin:0">${esc(b.dveCodigo)}</div>`:''}</td>
+        <td class="num"><b>${brl(b.valor)}</b></td>
+        <td>${b.validoDe?fmt(b.validoDe):'—'} a ${b.validoAte?fmt(b.validoAte):'—'}
+          ${bonusVigente(b)?'':'<div class="hint amb" style="margin:0">fora do período</div>'}</td>
+        <td>${bonusVisivelAoVendedor(b)?'👁 vê':'<span class="amb">não vê</span>'}
+          <div class="hint" style="margin:0">${b.usavelNaNegociacao===false?'não usável':'usável'}</div></td>
+        <td class="acts"><div class="acts">
+          ${b.origem==='manual'?`<button class="b sm dang" onclick="bonChassiExcluir('${b.id}','${esc(chassi)}')" title="Excluir este bônus">🗑</button>`:''}
+          <button class="b sm sec" onclick="bonChassiPermissoes('${b.id}')" title="Permissões do vendedor">🔧</button>
+        </div></td>
+      </tr>`).join('')}</tbody></table></div>`,
+    null, true);
+}
+
+function bonChassiExcluir(id, chassi){
+  if(!ehGerenteDeVendas()){ aviso('Só o Gerente de Vendas ou o Master.'); return; }
+  const b = bonusDoCarro().find(x=>x.id===id); if(!b) return;
+  if(!confirm('Excluir o bônus "'+(b.descricao||'')+'" de '+brl(b.valor)+'?')) return;
+  bonusDoCarro().splice(bonusDoCarro().indexOf(b),1);
+  try{ if(typeof logAcao==='function') logAcao('Excluiu bônus por chassi','bonus', chassi+' · '+brl(b.valor)); }catch(e){}
+  save(); fechar(); renderAll(); renderBonusPorChassi();
+}
+
+function bonChassiPermissoes(id){
+  const b = bonusDoCarro().find(x=>x.id===id); if(!b) return;
+  modal('Permissões do bônus', `
+    <p class="hint" style="margin:0 0 10px">${esc(String(b.descricao||''))} · ${brl(b.valor)}</p>
+    <div class="fld full"><label><input type="checkbox" id="bp-ver" ${bonusVisivelAoVendedor(b)?'checked':''}> O vendedor pode visualizar</label></div>
+    <div class="fld full"><label><input type="checkbox" id="bp-usar" ${b.usavelNaNegociacao!==false?'checked':''}> Pode usar na negociação</label></div>
+    <div class="fld"><label>Vale de</label><input id="bp-de" type="date" value="${b.validoDe||''}"></div>
+    <div class="fld"><label>Vale até</label><input id="bp-ate" type="date" value="${b.validoAte||''}"></div>
+    <div class="fld full"><label>Descrição</label><input id="bp-desc" value="${esc(String(b.descricao||b.motivo||''))}"></div>
+    <div class="fld full"><label>Valor (R$)</label><input id="bp-valor" type="text" inputmode="decimal" data-mask="moeda" value="${b.valor}"></div>`,
+    ()=>{
+      b.vendedorVera = !!document.getElementById('bp-ver').checked;
+      b.usavelNaNegociacao = !!document.getElementById('bp-usar').checked;
+      b.validoDe = val('bp-de')||'';
+      b.validoAte = val('bp-ate')||'';
+      const d = String(val('bp-desc')||'').trim(); if(d){ b.descricao=d; b.motivo=d; }
+      const vv = valorMoeda('bp-valor'); if(vv>0) b.valor=vv;
+      try{ if(typeof logAcao==='function') logAcao('Alterou bônus por chassi','bonus',
+        b.chassi+' · '+brl(b.valor)); }catch(e){}
+      save(); fechar(); renderAll(); renderBonusPorChassi();
+    }, true);
+}
+
+/* ============================================================
+   A NEGOCIAÇÃO JÁ EXISTE
+   ------------------------------------------------------------
+   A tela de negociação é a de cre-negociacao.js (v-negociacao), que já
+   mostra tabela, bônus, preço sugerido e melhor preço, e já lê o bônus
+   pelo bonusDoChassi(). Aqui só entram os bônus do CADASTRO POR CHASSI
+   na conta dela — nada de tela nova com o mesmo nome.
+   ============================================================ */
+/* o total que entra na negociação: os bônus do comunicado + os do cadastro */
+function bonusTotalNaNegociacao(chassi){
+  return bonusDoChassi(chassi).filter(bonusUsavelNaNegociacao)
+    .reduce((s,b)=>s+(+b.valor||0),0);
 }
 
 /* ============================================================
