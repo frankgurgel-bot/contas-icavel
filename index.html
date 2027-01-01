@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.9.11</title>
+<title>VE · Contas a Receber de Veículos · v0.9.12</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -537,8 +537,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.9.11</div>
-  <script>const VERSAO_SISTEMA = '0.9.11';</script>
+  <div class="logo-sub">Contas a Receber · v0.9.12</div>
+  <script>const VERSAO_SISTEMA = '0.9.12';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -658,7 +658,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="relatorioTrocarAno(this.value)" title="Ano dos relatórios" style="display:none"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.9.11</span>
+      <span class="verchip" title="versão em uso">v0.9.12</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -10839,14 +10839,48 @@ function todosOsVeiculos(){ return (DB.veiculos||[]).concat(colecaoVendidos()); 
 function acharVeiculo(chassi){
   const ch = String(chassi||'').toUpperCase().replace(/\s/g,'');
   if(!ch) return null;
-  const acha = arr => (arr||[]).find(x=>{
-    const c = String(x.chassi||'').toUpperCase().replace(/\s/g,'');
+  /* CASAMENTO DE CHASSI (Dr. Frank, 01/01/2027)
+     Além do igual, do "um é o final do outro" (o chassi curto da fábrica
+     contra o VIN) e do mesmoChassiGlobal, entra o caso que faltava: o
+     MESMO chassi com um caractere diferente no meio (9BGVG… × 9BVG…).
+     Sem isso, o formulário do carro abria vazio e os opcionais da NF não
+     apareciam. A comparação aqui é conservadora: exige o mesmo tamanho e
+     no máximo UMA diferença. */
+  const iguaisComUmaDiferenca = (a,b)=>{
+    if(a.length !== b.length || a.length < 10) return false;
+    let dif = 0;
+    for(let i=0;i<a.length;i++){ if(a[i] !== b[i]){ dif++; if(dif > 1) return false; } }
+    return dif <= 1;
+  };
+  /* O CASO REAL DO CHASSI DA FÁBRICA (01/01/2027): o mesmo carro aparece
+     como `9BGVG1995S810001` (16) num lugar e `9BVG1995S810001` (15) no
+     outro — é o VIN com um dígito a mais no meio. Comparar letra a letra
+     nunca casa; o que casa é reconhecer que UM está contido no outro
+     depois de tirar UM caractere qualquer do maior.
+     Exige 10+ caracteres e resto idêntico nas duas pontas, para não juntar
+     dois carros diferentes. */
+  const mesmoComUmCaractereAMais = (a,b)=>{
+    const maior = a.length >= b.length ? a : b;
+    const menor = a.length >= b.length ? b : a;
+    if(menor.length < 10 || maior.length !== menor.length + 1) return false;
+    for(let i=0;i<maior.length;i++){
+      if(maior.slice(0,i) + maior.slice(i+1) === menor) return true;
+    }
+    return false;
+  };
+  const casa = (c)=>{
     if(!c) return false;
     if(c === ch) return true;
     if(typeof mesmoChassiGlobal==='function'){ try{ if(mesmoChassiGlobal(c,ch)) return true; }catch(e){} }
-    return c.length>=6 && ch.length>=6 && (c.endsWith(ch) || ch.endsWith(c));
-  }) || null;
-  return acha(DB.veiculos) || acha(colecaoVendidos());
+    if(c.length>=6 && ch.length>=6 && (c.endsWith(ch) || ch.endsWith(c))) return true;
+    if(iguaisComUmaDiferenca(c, ch)) return true;
+    return mesmoComUmCaractereAMais(c, ch);
+  };
+  const acha = arr => (arr||[]).find(x=>casa(String(x.chassi||'').toUpperCase().replace(/\s/g,''))) || null;
+  /* o ID também serve: quem chega por uma venda ou por um registro antigo
+     pode trazer o id e não o chassi */
+  const porId = arr => (arr||[]).find(x=>String(x.id||'') === String(chassi||'')) || null;
+  return acha(DB.veiculos) || acha(colecaoVendidos()) || porId(DB.veiculos) || porId(colecaoVendidos());
 }
 
 /* ESTOQUE → VENDIDOS: o carro muda de arquivo, não é copiado */
@@ -11565,9 +11599,18 @@ function pintarAvisoChassi(){
 let formVeiculoChassiAtual = '';   /* chassi do carro aberto no formulário */
 function formVeiculo(chassi){
   if(!precisaPermissao('estoque','edit')) return;
-  const v = chassi ? (DB.veiculos.find(x=>x.chassi===chassi)||{}) : {};
+  /* acha o carro por chassi mesmo com espaço/minúscula (o mesmo casamento
+     do resto do sistema) — antes, `===` deixava o formulário abrir vazio
+     e os opcionais da NF não apareciam */
+  const v = chassi
+    ? ((typeof acharVeiculo==='function' ? acharVeiculo(chassi) : null)
+       || DB.veiculos.find(x=>x.chassi===chassi) || {})
+    : {};
   formVeiculoChassiAtual = v.chassi || '';
   FOTOS_TMP = (v.fotos||[]).slice();
+  /* os opcionais que vieram no carro (da NF): guardados à parte porque o
+     bloco do modelo zera OPC_VEIC_TMP ao redesenhar */
+  OPC_NF_TMP = (Array.isArray(v.opcionaisVeiculo) ? v.opcionaisVeiculo : []).map(o=>Object.assign({}, o));
   modal(chassi?'Editar veículo':'Novo veículo', `<div class="grid">
     ${(()=>{
       /* CHASSI PODE SER CORRIGIDO (Dr. Frank, 27/12/2026):
@@ -11594,6 +11637,16 @@ function formVeiculo(chassi){
       <div class="hint" style="margin:2px 0 0">A lista e os preços vêm da <b>linha de produtos vigente</b>.</div>
       <div id="v-precos-modelo"></div></div>
     ${typeof blocoOpcionaisDoVeiculoHTML==='function' ? blocoOpcionaisDoVeiculoHTML(v.opcionaisVeiculo||[]) : ''}
+    <!-- OPCIONAIS QUE VIERAM DA NF (Dr. Frank, 01/01/2027): cada um com o
+         seu preço, para o gerente conferir e corrigir no cadastro. Fica num
+         bloco próprio porque o carro pode ter opcional que não está na
+         linha de produtos do modelo (o pacote que veio só naquela nota). -->
+    <div class="fld full" id="v-opcnf-bloco" style="display:none">
+      <label>Opcionais que vieram na nota fiscal</label>
+      <div class="hint" style="margin:0 0 6px">Cada um com o preço. Corrija aqui se a NF trouxer
+        valor diferente do da linha de produtos.</div>
+      <div id="v-opcnf-lista"></div>
+    </div>
     <div class="fld"><label>Cor</label>
       ${campoCorHTML(v.cor)}</div>
     <div class="fld"><label>Ano/modelo</label>
@@ -11669,7 +11722,19 @@ function formVeiculo(chassi){
          um modelo da base (Dr. Frank, 27/12/2026) */
       mvs: (function(){ try{ const m=modeloDaDescricao(lerModeloDoForm()); return m ? m.mvs : (v.mvs||''); }catch(e){ return v.mvs||''; } })(),
       /* OPCIONAIS DESTE CARRO: nenhum, um ou vários (Dr. Frank, 27/12/2026) */
-      opcionaisVeiculo: (typeof lerOpcionaisDoVeiculo==='function' ? lerOpcionaisDoVeiculo() : (v.opcionaisVeiculo||[])),
+      opcionaisVeiculo: (function(){
+        /* junta o que foi marcado no formulário com os da NF (com o preço
+           que o gerente corrigiu) — nada se perde ao salvar */
+        const doForm = (typeof lerOpcionaisDoVeiculo==='function') ? lerOpcionaisDoVeiculo() : (v.opcionaisVeiculo||[]);
+        const daNf = (typeof OPC_NF_TMP!=='undefined' && Array.isArray(OPC_NF_TMP)) ? OPC_NF_TMP : [];
+        const juntos = (Array.isArray(doForm) ? doForm.slice() : []);
+        daNf.forEach(o=>{
+          const i = juntos.findIndex(x=>String(x.codigo||'').toUpperCase() === String(o.codigo||'').toUpperCase());
+          if(i >= 0) juntos[i] = Object.assign({}, juntos[i], {preco:o.preco});
+          else juntos.push(o);
+        });
+        return juntos;
+      })(),
       modeloVersaoSerie: (function(){ try{ const m=modeloDaDescricao(lerModeloDoForm()); return m ? ((m.modeloBase||'')+'/'+(m.versao||'')+'/'+(m.serie||'')) : (v.modeloVersaoSerie||''); }catch(e){ return v.modeloVersaoSerie||''; } })(),
       nf: val('v-nf').trim(), dataFaturamento: val('v-fat'),
       /* NF ARQUIVADA EM PDF (Dr. Frank, 27/12/2026): "todo veículo do
@@ -11742,7 +11807,14 @@ function formVeiculo(chassi){
   }, true);
   setTimeout(pintarFotos, 0);
   /* opcionais do carro: a lista vem do modelo escolhido */
-  setTimeout(()=>{ try{ if(typeof pintarOpcionaisDoVeiculo==='function') pintarOpcionaisDoVeiculo(); }catch(e){} }, 40);
+  /* OPÇÕES DO CARRO, na ordem certa:
+     1º o bloco do modelo (que recarrega OPC_VEIC_TMP a partir do carro),
+     2º o bloco da NF, que lê OPC_NF_TMP — uma cópia própria dos opcionais
+     que vieram no carro, imune a esse recarregamento. */
+  setTimeout(()=>{
+    try{ if(typeof pintarOpcionaisDoVeiculo==='function') pintarOpcionaisDoVeiculo(); }catch(e){}
+    try{ if(typeof pintarOpcionaisDaNfNoForm==='function') pintarOpcionaisDaNfNoForm(); }catch(e){}
+  }, 120);
   setTimeout(()=>{ try{ if(typeof pintarPrecoDaCor==='function') pintarPrecoDaCor(); }catch(e){} }, 60);
   /* o Preço Público do modelo escolhido aparece já ao abrir a tela */
   setTimeout(()=>{ try{ if(typeof pintarPrecoPublicoDoForm==='function') pintarPrecoPublicoDoForm(); }catch(e){} }, 80);
@@ -12718,6 +12790,13 @@ function confirmarImportFabricante(){
     };
     /* o modelo do arquivo é casado com a linha vigente antes de gravar */
     if(typeof ajustarModeloNaImportacao==='function') ajustarModeloNaImportacao(dados, v);
+    /* OS OPCIONAIS DO CARRO, CADA UM COM O SEU PREÇO (Dr. Frank, 01/01/2027) */
+    try{
+      const mdl = (typeof modeloDaDescricao==='function') ? modeloDaDescricao(dados.modelo)
+                : (typeof modeloDoVeiculo==='function' ? modeloDoVeiculo(dados) : null);
+      const novosOps = montarOpcionaisDoVeiculo(v, mdl);
+      dados.opcionaisVeiculo = juntarOpcionaisDoVeiculo(ex && ex.opcionaisVeiculo, novosOps);
+    }catch(e){ console.warn('opcionais da NF', e.message); }
     if(ex){ Object.assign(ex, dados); atualizados++; }
     else {
       /* CARRO NOVO que entrou pelo faturamento da fábrica: nasce AGUARDANDO
@@ -13372,6 +13451,145 @@ function ajustarModeloNaImportacao(dados, v){
     }
   }catch(e){}
   return dados;
+}
+
+/* ============================================================
+   OPCIONAIS DA NF: UM A UM, COM PREÇO
+   (Dr. Frank, 01/01/2027)
+   ------------------------------------------------------------
+   "cadastro compra de novos manual e automático (leitura direto da NF)
+    deve cadastrar os opcionais e preço dos opcionais"
+
+   A descrição da FIASA traz os opcionais como
+     "JAS-PACK ESSENCIAL (198,1L2,MWH,25CK-PASTELLO EXTRA SERIE"
+   — código, nome e, entre parênteses, o que o pacote inclui. Antes isso
+   ia inteiro para um campo de texto, sem separar e sem preço.
+   Aqui cada um vira um item de `opcionaisVeiculo` com codigo, nome,
+   descricao e preco. O preço vem da LINHA DE PRODUTOS do modelo; quando
+   a linha não tem, fica 0 e o gerente corrige no cadastro do carro.
+   ============================================================ */
+function opcionaisDoTextoDaNF(txt){
+  const bruto = String(txt||'').replace(/\s+/g,' ').trim();
+  if(!bruto) return [];
+  const out = [];
+  const re = /([A-Z0-9]{2,4})\s*-\s*([A-ZÀ-Ú0-9][A-ZÀ-Ú0-9 \/\.]*?)(?=\s+[A-Z0-9]{2,4}\s*-|$|\()/gi;
+  let m;
+  while((m = re.exec(bruto)) !== null){
+    const codigo = String(m[1]||'').toUpperCase();
+    const nome = String(m[2]||'').replace(/\s+/g,' ').trim();
+    if(/^(COR|REV|MOD|FAB)$/i.test(codigo)) continue;
+    /* CILINDROS NÃO É OPCIONAL: "0 KM FAB 2026 MOD-2027" fazia o "DROS"
+       casar como código e o ano entrava na lista. Só entra o que tem cara
+       de opcional de verdade: o NOME não começa com número nem com ano. */
+    if(/^\d/.test(nome)) continue;
+    if(!nome || nome.length < 3) continue;
+    /* o que está DENTRO do parêntese do opcional anterior não é opcional:
+       "JAS-PACK ESSENCIAL (198,1L2,…,25CK-PASTELLO EXTRA SÉRIE" tem "25CK-"
+       lá dentro. Aqui ele é descartado. */
+    const antes = bruto.slice(0, m.index);
+    const ultimoAbre = antes.lastIndexOf('(');
+    const ultimoFecha = antes.lastIndexOf(')');
+    if(ultimoAbre > ultimoFecha) continue;
+    let inclui = '';
+    const depois = bruto.slice(m.index + m[0].length);
+    const par = depois.match(/^\s*\(([^)]*)\)/);
+    if(par) inclui = par[1].replace(/\s+/g,' ').trim();
+    out.push({codigo, nome: nome||codigo, inclui});
+  }
+  const vistos = {};
+  return out.filter(o=>{ if(vistos[o.codigo]) return false; vistos[o.codigo]=1; return true; });
+}
+function precoDoOpcionalNaLinha(codigo, modelo){
+  try{
+    const ops = (modelo && Array.isArray(modelo.opcionais)) ? modelo.opcionais : [];
+    const o = ops.find(x=>String(x.codigo||'').toUpperCase() === String(codigo||'').toUpperCase());
+    if(o){
+      const p = (typeof valorEmReais==='function') ? valorEmReais(o.preco) : (parseFloat(String(o.preco||'0').replace(/\./g,'').replace(',','.'))||0);
+      return {preco:p, nome:o.nome||'', descricao:o.descricao||''};
+    }
+  }catch(e){}
+  return null;
+}
+function montarOpcionaisDoVeiculo(v, modelo){
+  return opcionaisDoTextoDaNF(v && v.opcionais).map(o=>{
+    const daLinha = precoDoOpcionalNaLinha(o.codigo, modelo);
+    return {
+      codigo:o.codigo,
+      nome:(daLinha && daLinha.nome) ? daLinha.nome : o.nome,
+      descricao:(daLinha && daLinha.descricao) ? daLinha.descricao : (o.inclui||''),
+      preco: daLinha ? daLinha.preco : 0,
+      daNF:true
+    };
+  });
+}
+/* funde com o que o carro já tinha: nada é desmarcado */
+function juntarOpcionaisDoVeiculo(antigos, novos){
+  const juntos = Array.isArray(antigos) ? antigos.slice() : [];
+  (novos||[]).forEach(o=>{
+    const i = juntos.findIndex(x=>String(x.codigo||'').toUpperCase() === String(o.codigo||'').toUpperCase());
+    if(i >= 0) juntos[i] = Object.assign({}, juntos[i], o);
+    else juntos.push(o);
+  });
+  return juntos;
+}
+
+/* ============================================================
+   OPCIONAIS DA NF NO CADASTRO DO CARRO
+   (Dr. Frank, 01/01/2027)
+   O carro guarda `opcionaisVeiculo` — é o que soma no Preço de Tabela.
+   Quando o opcional veio na nota mas NÃO está na linha de produtos do
+   modelo, ele não aparecia em lugar nenhum para ajustar. Este bloco mostra
+   todos os do carro, com o campo de preço de cada um, e alimenta o mesmo
+   `OPC_VEIC_TMP` que o resto do formulário usa.
+   ============================================================ */
+function pintarOpcionaisDaNfNoForm(){
+  const bloco = document.getElementById('v-opcnf-bloco');
+  const lista = document.getElementById('v-opcnf-lista');
+  if(!bloco || !lista) return;
+  /* a fonte é OPC_NF_TMP, que guarda os opcionais que VIERAM NO CARRO.
+     OPC_VEIC_TMP não serve: o bloco do modelo o recarrega toda vez que
+     redesenha, e ele fica vazio quando o modelo não tem a ficha. */
+  let doCarro = (typeof OPC_NF_TMP!=='undefined' && Array.isArray(OPC_NF_TMP)) ? OPC_NF_TMP.slice() : [];
+  /* só tira a repetição quando o bloco do MODELO mostrou os opcionais de
+     fato (ele tem itens na tela). Se o modelo não tem ficha, é aqui que
+     tudo aparece. */
+  try{
+    const listaModelo = document.getElementById('v-opc-lista');
+    const mostrouNoModelo = !!(listaModelo && listaModelo.querySelector('.opc-item'));
+    const noModelo = (typeof OPC_VEIC_TMP!=='undefined' && Array.isArray(OPC_VEIC_TMP)) ? OPC_VEIC_TMP : [];
+    if(mostrouNoModelo && noModelo.length){
+      doCarro = doCarro.filter(o=>!noModelo.some(m=>String(m.codigo||'').toUpperCase() === String(o.codigo||'').toUpperCase()));
+    }
+  }catch(e){}
+  if(!doCarro.length){ bloco.style.display='none'; lista.innerHTML=''; return; }
+  bloco.style.display = '';
+  lista.innerHTML = doCarro.map(o=>{
+    const cod = String(o.codigo||'');
+    return `<div class="opc-item on" data-cod-nf="${esc(cod)}"
+        style="display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:5px 6px;border-bottom:1px solid var(--line)">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:12.5px;font-weight:600">${esc(o.nome||cod)}
+          <span class="hint" style="margin:0;font-size:10px">· ${esc(cod)}</span>
+          ${o.ehCor?'<span class="tag" style="font-size:9px">pintura</span>':''}</div>
+        ${o.descricao?`<div class="hint" style="margin:0;font-size:10px">${esc(String(o.descricao).slice(0,110))}</div>`:''}
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;white-space:nowrap">
+        <span class="hint" style="margin:0;font-size:10px">R$</span>
+        <input type="text" inputmode="decimal" class="opcnf-preco" data-cod="${esc(cod)}"
+               value="${esc(String(o.preco==null?'':o.preco))}" placeholder="0,00"
+               style="width:92px;text-align:right;font-size:12px;padding:3px 6px"
+               onchange="opcnfTrocarPreco('${esc(cod)}',this.value)">
+      </div>
+    </div>`;
+  }).join('');
+}
+let OPC_NF_TMP = [];
+function opcnfTrocarPreco(cod, valor){
+  const i = OPC_NF_TMP.findIndex(x=>String(x.codigo)===String(cod));
+  if(i >= 0) OPC_NF_TMP[i].preco = valor;
+  if(i >= 0) OPC_VEIC_TMP[i].preco = valor;
+  try{ if(typeof opcVeicTotal==='function') opcVeicTotal(); }catch(e){}
+  try{ if(typeof pintarPrecoPublicoDoForm==='function') pintarPrecoPublicoDoForm(); }catch(e){}
 }
 
 /* ============================================================
@@ -29546,7 +29764,19 @@ function pintarOpcionaisDoVeiculo(){
   const desc = (document.getElementById('v-modelo')||{}).value || '';
   const m = (typeof modeloDaDescricao==='function') ? modeloDaDescricao(desc) : null;
   const opcs = (m && Array.isArray(m.opcionais)) ? m.opcionais : [];
+  /* SEM OPCIONAIS NO MODELO, MAS COM OPCIONAIS DA NF: mostra o que o carro
+     trouxe (com o preço), para o gerente conferir e corrigir o valor. */
+  const doCarro = Array.isArray(OPC_VEIC_TMP) ? OPC_VEIC_TMP.slice() : [];
   if(!opcs.length){
+    if(doCarro.length){
+      /* OS OPCIONAIS DO CARRO SÃO MOSTRADOS UMA VEZ SÓ (Dr. Frank, 01/01/2027).
+         Quando o modelo não tem ficha na linha vigente, quem mostra os
+         opcionais com o preço é o bloco "Opcionais que vieram na nota
+         fiscal" — antes os dois apareciam e o carro parecia ter o dobro. */
+      alvo.innerHTML = `<div class="hint" style="margin:0">Este modelo não tem ficha na linha vigente.
+        Os opcionais do carro estão logo abaixo, <b>com o preço de cada um</b>, no bloco da nota fiscal.</div>`;
+      return;
+    }
     alvo.innerHTML = `<div class="hint" style="margin:0">${m
       ? 'Este modelo não tem opcionais cadastrados (ou nenhum opcional disponível).'
       : 'Escolha o <b>Modelo</b> para aparecerem os opcionais dele.'}</div>`;
@@ -29560,16 +29790,30 @@ function pintarOpcionaisDoVeiculo(){
   alvo.innerHTML = `<div class="opc-lista">
     ${opcs.map((o,i)=>{
       const cod=String(o.codigo||('O'+i));
-      const on = OPC_VEIC_TMP.some(x=>String(x.codigo)===cod || String(x)===cod);
+      const marcado = OPC_VEIC_TMP.find(x=>String(x.codigo)===cod || String(x)===cod);
+      const on = !!marcado;
       const itens = (typeof itensDaDescricaoDoOpcional==='function') ? itensDaDescricaoDoOpcional(o) : [];
-      return `<label class="opc-item${on?' on':''}" data-cod="${esc(cod)}">
-        <input type="checkbox" ${on?'checked':''} onchange="opcVeicMarcar('${esc(cod)}',this.checked)"
-               style="width:15px;height:15px;min-width:15px">
-        <div class="opc-txt">
-          <div class="opc-nome">${esc(o.nome||cod)}${o.preco?` <b class="opc-preco">R$ ${esc(o.preco)}</b>`:''}</div>
-          ${itens.length?`<ul class="opc-desc">${itens.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>`:''}
+      /* PREÇO DO OPCIONAL (Dr. Frank, 01/01/2027): o valor vem da linha de
+         produtos e pode ser corrigido pelo valor que veio na NF. O que vale
+         para ESTE carro é o preço guardado nele. */
+      const precoAtual = on ? (marcado && marcado.preco) : (o.preco || '');
+      return `<div class="opc-item${on?' on':''}" data-cod="${esc(cod)}">
+        <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;flex:1">
+          <input type="checkbox" ${on?'checked':''} onchange="opcVeicMarcar('${esc(cod)}',this.checked)"
+                 style="width:15px;height:15px;min-width:15px">
+          <div class="opc-txt">
+            <div class="opc-nome">${esc(o.nome||cod)}</div>
+            ${itens.length?`<ul class="opc-desc">${itens.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>`:''}
+          </div>
+        </label>
+        <div style="display:flex;align-items:center;gap:4px;white-space:nowrap">
+          <span class="hint" style="margin:0;font-size:10px">R$</span>
+          <input class="opc-preco-campo" data-cod="${esc(cod)}" value="${esc(String(precoAtual||''))}"
+                 placeholder="0,00" inputmode="decimal"
+                 onchange="opcVeicTrocarPreco('${esc(cod)}',this.value)"
+                 style="width:82px;text-align:right;font-size:11.5px;padding:3px 5px">
         </div>
-      </label>`;
+      </div>`;
     }).join('')}
   </div>
   <div class="hint" style="margin:6px 0 0">Marque o que o carro trouxe. O preço de cada um <b>soma no Preço de Tabela</b>
@@ -29582,13 +29826,24 @@ function opcVeicMarcar(cod, on){
   const m=(typeof modeloDaDescricao==='function')?modeloDaDescricao(desc):null;
   const opcs=(m&&Array.isArray(m.opcionais))?m.opcionais:[];
   const o=opcs.find(x=>String(x.codigo)===String(cod));
+  /* o preço que está no campo daquele opcional manda (pode ter sido
+     corrigido pelo valor da NF) */
+  const campo = document.querySelector('.opc-preco-campo[data-cod="'+cod+'"]');
+  const precoDoCampo = campo ? campo.value : '';
   if(on){
-    if(!OPC_VEIC_TMP.some(x=>String(x.codigo)===String(cod)) && o) OPC_VEIC_TMP.push({codigo:o.codigo,nome:o.nome,preco:o.preco||''});
+    if(!OPC_VEIC_TMP.some(x=>String(x.codigo)===String(cod)) && o)
+      OPC_VEIC_TMP.push({codigo:o.codigo, nome:o.nome, preco:(precoDoCampo||o.preco||'')});
   } else {
     OPC_VEIC_TMP = OPC_VEIC_TMP.filter(x=>String(x.codigo)!==String(cod));
   }
   const chip=document.querySelector('.opc-item[data-cod="'+cod+'"], .opc-chip[data-cod="'+cod+'"]');
   if(chip) chip.classList.toggle('on', !!on);
+  opcVeicTotal();
+}
+/* o gerente corrige o preço de um opcional deste carro */
+function opcVeicTrocarPreco(cod, valor){
+  const i = OPC_VEIC_TMP.findIndex(x=>String(x.codigo)===String(cod));
+  if(i >= 0) OPC_VEIC_TMP[i].preco = valor;
   opcVeicTotal();
 }
 function opcVeicTotal(){
