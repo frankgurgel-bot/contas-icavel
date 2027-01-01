@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.9.12</title>
+<title>VE · Contas a Receber de Veículos · v0.9.13</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -537,8 +537,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.9.12</div>
-  <script>const VERSAO_SISTEMA = '0.9.12';</script>
+  <div class="logo-sub">Contas a Receber · v0.9.13</div>
+  <script>const VERSAO_SISTEMA = '0.9.13';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -658,7 +658,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="relatorioTrocarAno(this.value)" title="Ano dos relatórios" style="display:none"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.9.12</span>
+      <span class="verchip" title="versão em uso">v0.9.13</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -9071,6 +9071,7 @@ function renderVendas(){
           <span class="tag ${rq.clienteOk?'t-quitado':'t-vencido'}" title="${esc(rq.cliente)}">${rq.clienteOk?'✔':'○'} ${esc(situacaoCliente)}</span>
           <div class="hint" style="margin:0">${rq.bonusOk?'<span class="pos">✔</span>':'<span class="amb">○</span>'} fin. ${esc(rq.bonus)}</div></td>
         <td style="text-align:center">
+          ${(typeof consultarVeiculo==='function')?`<button class="b sm sec" onclick="consultarVeiculo('${esc(v.chassi||'')}')" title="Consultar o veículo (ficha, preços da fábrica, opcionais)">🔍</button>`:''}
           <button class="b sm sec" onclick="dossie('${v.id}')" title="Abrir o dossiê da venda">📄</button></td></tr>`;
     }).join('')}</tbody></table>
     ${(()=>{
@@ -12378,6 +12379,7 @@ function renderEstoque(){
               : '';
           })()}
           ${(v.reservaVencida && typeof liberarTravaReserva==='function' && typeof ehGestorDeVendas==='function' && ehGestorDeVendas())?`<button class="b sm sec" onclick="liberarTravaReserva('${v.chassi}')" title="Liberar a trava para qualquer vendedor">🔓</button>`:''}
+          ${(typeof consultarVeiculo==='function')?`<button class="b sm sec" onclick="consultarVeiculo('${v.chassi||v.id}')" title="Consultar este veículo (ficha, preços da fábrica, opcionais)">🔍</button>`:''}
           ${vend?`<button class="b sm sec" onclick="dossie(DB.vendas.find(x=>x.chassi==='${v.chassi}').id)" title="Ver a venda">📄</button>`:''}
           ${pode('estoque','edit')?`<button class="b sm sec" onclick="formVeiculo('${v.chassi}')" title="Editar">✏️</button>`:''}
           ${pode('pagamentos','edit')?`<button class="b sm sec" onclick="gerirBoletos('${v.chassi}')" title="Boletos à fábrica">🏭</button>`:''}
@@ -31568,6 +31570,7 @@ async function lpLerPdf(dataUrl){
   const pdf = await tarefa.promise;
   const resultado = {};        /* {mvs: {Público:'86.490,00', ...}} */
   const nomes = [];            /* o que apareceu, para a tela informar */
+  const fichas = {};           /* {mvs: {tec, serie, cores, opcs, precos}} */
   for(let n = 1; n <= pdf.numPages; n++){
     const pg = await pdf.getPage(n);
     const conteudo = await pg.getTextContent();
@@ -31584,13 +31587,20 @@ async function lpLerPdf(dataUrl){
     const mvs = lpMvsDasPalavras(palavras);
     if(!mvs) continue;
     const precos = lpPrecosDasPalavras(palavras);
+    /* A FICHA INTEIRA desta página (Dr. Frank, 01/01/2027): além dos
+       preços, técnicos, itens de série, cores e opcionais — é o que a
+       consulta do veículo mostra. */
+    try{
+      const completa = (typeof lpFichaDasPalavras==='function') ? lpFichaDasPalavras(palavras) : null;
+      if(completa && completa.ficha && !fichas[mvs]) fichas[mvs] = completa.ficha;
+    }catch(e){ console.warn('ficha da pagina '+n, e.message); }
     if(!precos['Público']) continue;
     if(!resultado[mvs]){
       resultado[mvs] = precos;
       nomes.push(mvs);
     }
   }
-  return {precos: resultado, fichas: nomes.length};
+  return {precos: resultado, fichas: nomes.length, completas: fichas};
 }
 
 /* ============================================================
@@ -31687,12 +31697,591 @@ async function lpRelerPrecosDaLinha(id){
       '· ' + apl.modelos + ' modelo(s) com o preço atualizado' +
       (apl.criados ? '\n· ' + apl.criados + ' modelo(s) cadastrado(s) a partir da base da fábrica' : '') +
       '\n· ' + apl.tabela + ' carro(s) com o Preço de Tabela recalculado' +
+      (ficha.modelos ? '\n· ' + ficha.modelos + ' ficha(s) completa(s) gravada(s) (técnicos, série, cores, opcionais)' : '') +
+      (ficha.criados ? '\n· ' + ficha.criados + ' modelo(s) criado(s) com a ficha do arquivo' : '') +
       (apl.semCadastro.length ? '\n\nFora da base da fábrica (não cadastrei): ' + apl.semCadastro.join(', ') : ''));
   }catch(e){
     alert('Não consegui ler o PDF: ' + e.message);
   }finally{
     if(btn){ btn.disabled = false; btn.textContent = 'Salvar'; }
   }
+}
+
+/* ============================================================
+   A FICHA INTEIRA, LIDA DO ARQUIVO DA FÁBRICA
+   (Dr. Frank, 01/01/2027)
+   ------------------------------------------------------------
+   "precisamos corrigir a captura das informações do anexo na lista de
+    preços da Fiat, todos os carros do estoque precisa mostra estas
+    informações durante a consulta a um veículo do estoque"
+
+   ANTES: o leitor do navegador (`lpLerPdf`) lia SÓ os preços. A ficha
+   (dados técnicos, itens de série, cores, opcionais) vinha exclusivamente
+   da base embutida `FICHA_FIAT_BASE`, gerada em tempo de desenvolvimento
+   pelo script Python. Consequência: edição nova da linha de produtos
+   entrava com preços mas SEM ficha — e o carro de um MVS que não estava
+   na base ficava sem nada.
+   AGORA o próprio navegador lê a ficha completa, com as MESMAS regras do
+   script Python (posição das palavras, colunas, marcadores):
+     tec    dados técnicos   {rótulo: valor}   2 colunas
+     serie  itens de série   [texto]           marcadores * e .
+     cores  [{codigo,nome,grupo,rev[]}]        coluna x>=390
+     opcs   [{codigo,nome,preco,descricao}]    bloco com "Preço(R$)"
+     precos {rótulo: valor}                    coluna x>=425
+   ============================================================ */
+
+const LP_IGNORAR_TEC = ['modelo','versão','serie','série','combustível','my','marca','estado'];
+
+/* agrupa em linhas visuais por `top` (de cima para baixo) */
+function lpAgrupar(ws, tol){
+  const t = tol || 2.5;
+  const g = {};
+  (ws||[]).forEach(w=>{
+    const k = Math.round((+w.top||0)/t)*t;
+    (g[k] = g[k] || []).push(w);
+  });
+  return Object.keys(g).map(Number).sort((a,b)=>a-b).map(k=>{
+    const linha = g[k].slice().sort((a,b)=>(+a.x||0)-(+b.x||0));
+    linha.top = k;
+    return linha;
+  });
+}
+function lpTexto(ws){ return (ws||[]).map(w=>String(w.t==null?w.text:w.t)).join(' '); }
+
+/* ---------- DADOS TÉCNICOS ---------- */
+function lpBlocoTecnico(ws){
+  /* O pdf.js pode entregar "Modelo: 281" como UMA palavra, e não
+     "Modelo:" + "281". Procurar só por "Modelo:" fazia o bloco de dados
+     técnicos sair VAZIO em toda ficha (foi o defeito de 01/01/2027). */
+  const ehRotulo = (t, rot) => new RegExp('^' + rot + '\\s*:', 'i').test(String(t||'').trim());
+  const tMod = ws.filter(w=>ehRotulo(w.t,'Modelo')).map(w=>w.top);
+  if(!tMod.length) return {};
+  const tItens = ws.filter(w=>/^Itens\b/i.test(String(w.t||'').trim())).map(w=>w.top);
+  const top0 = Math.min.apply(null,tMod) - 3;
+  const top1 = tItens.length ? Math.min.apply(null,tItens) : top0 + 200;
+  let area = ws.filter(w=>w.top >= top0 && w.top <= top1 && w.x >= 130 && w.x < 455);
+  /* a coluna de preços invade este bloco (Def. físico / Taxi são largos) */
+  area = area.filter(w=>!(w.x >= 425 && ['Def.','físico','Taxi','(IPI/ICMS):','(IPI):','Público:','Def. físico'].indexOf(w.t) >= 0));
+  const out = {};
+  [[130,292],[292,455]].forEach(([x0,x1])=>{
+    const col = area.filter(w=>w.x >= x0 && w.x < x1);
+    if(!col.length) return;
+    let linhas = lpAgrupar(col).map(l=>lpTexto(l));
+    /* o RÓTULO também quebra: junta as continuações antes de procurar */
+    const juntas = [];
+    linhas.forEach(txt=>{
+      if(juntas.length){
+        const ant = juntas[juntas.length-1];
+        const abre = (ant.split('(').length - 1) > (ant.split(')').length - 1);
+        const primeiro = String(txt).replace(/^\s+/,'').slice(0,1);
+        if(primeiro === ':' || primeiro === '(' || primeiro === ',' || abre){
+          juntas[juntas.length-1] = ant + (ant.replace(/\s+$/,'').endsWith('(') ? '' : ' ') + txt;
+          return;
+        }
+      }
+      juntas.push(txt);
+    });
+    /* uma linha pode trazer dois campos ("Largura … : 1.666 Tanque … : 45") */
+    const campos = [];
+    let atual = null;
+    juntas.forEach(txt=>{
+      const marcas = [];
+      const re = /[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 ºªçãéêíóúâô\(\)\-\.\/]{2,45}?\s*:/g;
+      let m;
+      while((m = re.exec(txt)) !== null) marcas.push({i:m.index, s:m[0]});
+      if(!marcas.length){ if(atual) atual.push(txt); return; }
+      marcas.forEach((mk, i)=>{
+        const fim = (i+1 < marcas.length) ? marcas[i+1].i : txt.length;
+        const pedaco = txt.slice(mk.i, fim).trim();
+        if(atual) campos.push(atual);
+        atual = [pedaco];
+      });
+    });
+    if(atual) campos.push(atual);
+    campos.forEach(c=>{
+      const j = c.join(' ').replace(/\s+/g,' ').trim();
+      const m = j.match(/^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 ºªçãéêíóúâô\(\)\-\.\/]{2,50}?)\s*:\s*(.*)$/);
+      if(!m) return;
+      const rot = m[1].replace(/\s+/g,' ').trim();
+      const val = (m[2]||'').replace(/\s+/g,' ').replace(/^[\s.,;:]+|[\s.,;:]+$/g,'');
+      if(LP_IGNORAR_TEC.indexOf(rot.toLowerCase()) >= 0) return;
+      if(/^[a-zà-ú]+\)/.test(rot)) return;
+      if(val && val.length <= 70) out[rot] = val;
+    });
+  });
+  return out;
+}
+
+/* ---------- LISTAS (itens de série) ---------- */
+function lpMarcadoresDeLista(ws, top0, top1, x0, x1){
+  const marcas = ws.filter(w=>w.top >= top0 && w.top < top1
+    && ('*.'.indexOf(String(w.t).slice(0,1)) >= 0) && w.x >= (x0||0) && w.x < (x1==null?392:x1));
+  const xs = [];
+  marcas.forEach(m=>{ const r = Math.round(m.x); if(xs.indexOf(r) < 0) xs.push(r); });
+  xs.sort((a,b)=>a-b);
+  if(xs.length >= 2) return [[xs[0]-4, xs[1]-10], [xs[1]-10, (x1==null?392:x1)]];
+  return [[x0||0, (x1==null?392:x1)]];
+}
+function lpListaPorMarcadores(ws, top0, top1, x0, x1){
+  const area = ws.filter(w=>w.top >= top0 && w.top < top1 && w.x >= (x0||0) && w.x < (x1==null?392:x1));
+  const itens = [];
+  lpMarcadoresDeLista(ws, top0, top1, x0, x1).forEach(([a,b])=>{
+    const col = area.filter(w=>w.x >= a && w.x < b);
+    let atual = null;
+    lpAgrupar(col).forEach(linha=>{
+      const txt = lpTexto(linha);
+      const c1 = txt.slice(0,1);
+      if(c1 === '*' || c1 === '.'){
+        if(atual) itens.push(atual);
+        atual = txt.slice(1).trim();
+      } else if(atual !== null){
+        atual += ' ' + txt;
+      }
+    });
+    if(atual) itens.push(atual);
+  });
+  return itens.map(x=>String(x).replace(/\s+/g,' ')
+    .replace(/^[\s.*]+|[\s.*]+$/g,'')
+    .replace(/ve ículo/g,'veículo').replace(/veí culo/g,'veículo'))
+    .filter(x=>x.length > 2);
+}
+function lpCabecalhosDeLista(ws){
+  const cand = ws.filter(w=>['Itens','Cores','Opcionais','Revestimentos'].indexOf(w.t) >= 0);
+  const achados = [];
+  cand.forEach(w=>{
+    const ws2 = ws.filter(o=>Math.abs(o.top - w.top) <= 4 && o.x < 392).sort((a,b)=>a.x-b.x);
+    const txt = ws2.map(o=>o.t).join(' ');
+    if(txt.indexOf('Itens') === 0 && txt.indexOf('Série') >= 0) achados.push([w.top,'serie',ws2.length?ws2[0].x:0]);
+    else if(txt.indexOf('Revestimentos') === 0 && txt.indexOf('Opcionais') >= 0) achados.push([w.top,'revest_opcionais',ws2.length?ws2[0].x:0]);
+    else if(txt.indexOf('Cores Opcionais') === 0) achados.push([w.top,'cores_opcionais',ws2.length?ws2[0].x:0]);
+    else if(txt.indexOf('Cores') === 0) achados.push([w.top,'cores',ws2.length?ws2[0].x:0]);
+  });
+  achados.sort((a,b)=>a[0]-b[0]);
+  const unicos = [];
+  achados.forEach(([t,tipo,x])=>{
+    if(unicos.length && unicos[unicos.length-1][1] === tipo && Math.abs(t - unicos[unicos.length-1][0]) < 8) return;
+    unicos.push([t,tipo,x]);
+  });
+  return unicos;
+}
+function lpTopoDoBlocoOpcionais(ws){
+  const tops = [];
+  ws.forEach(w=>{
+    if(w.t !== 'Opcionais') return;
+    const irmaos = ws.filter(o=>Math.abs(o.top - w.top) <= 4 && o !== w);
+    if(irmaos.some(o=>String(o.t).indexOf('Pre') === 0)) tops.push(w.top);
+  });
+  return tops.length ? Math.min.apply(null,tops) : null;
+}
+function lpBlocoSerie(ws){
+  const cabs = lpCabecalhosDeLista(ws);
+  if(!cabs.length) return [];
+  const ini = cabs.filter(c=>c[1] === 'serie')[0];
+  if(!ini) return [];
+  const top0 = ini[0] + 6;
+  const x0 = ini[2];
+  const limites = cabs.filter(c=>c[0] > ini[0]).map(c=>c[0]);
+  const tOp = lpTopoDoBlocoOpcionais(ws);
+  if(tOp && tOp > top0) limites.push(tOp);
+  const top1 = limites.length ? Math.min.apply(null,limites) : Math.max.apply(null, ws.map(w=>w.top)) - 20;
+  return lpListaPorMarcadores(ws, top0, top1, x0 - 5, 392)
+    .map(x=>String(x).replace(/\s*(Preço\(R\$\)|Incompat[íi]veis|Vínculos|Cores Incompat\.?|Revest\. Incompat\.?).*$/,'').trim());
+}
+
+/* ---------- CORES ---------- */
+function lpBlocoCores(ws){
+  const tCores = ws.filter(w=>w.t === 'Cores' && w.x >= 390).map(w=>w.top);
+  if(!tCores.length) return [];
+  const c0 = Math.min.apply(null,tCores);
+  const limites = ws.filter(w=>w.top > c0 && w.x >= 390 &&
+    (String(w.t).indexOf('Revestimento') === 0 ||
+     (w.t === 'Cores' && ws.some(o=>o.t === 'Opcionais' && Math.abs(o.top - w.top) <= 4)))).map(w=>w.top);
+  const c1 = limites.length ? Math.min.apply(null,limites) : Math.max.apply(null, ws.map(w=>w.top)) - 20;
+  const area = ws.filter(w=>w.top >= c0 && w.top < c1 && w.x >= 390);
+  const cores = [];
+  let grupo = '', pend = null;
+  lpAgrupar(area).forEach(linha=>{
+    const t = lpTexto(linha).replace(/\s+/g,' ').trim();
+    if(!t) return;
+    if(/^Cores/.test(t)) return;
+    if(/^CORES/.test(t)){ grupo = t.replace(/^CORES/,'').trim(); return; }
+    if(/^Revestimento/.test(t)) return;
+    const m = t.match(/^(\d{3})\s*-\s*(.*)$/);
+    if(m){
+      const resto = m[2];
+      const revs = (resto.match(/\b\d{3}\b/g) || []);
+      const nome = resto.replace(/[\s,]+\b\d{3}\b/g,' ');
+      pend = {codigo:m[1], nome:nome.replace(/\s+/g,' ').replace(/^[\s,]+|[\s,]+$/g,''), grupo:grupo, rev:revs};
+      cores.push(pend);
+    } else if(pend && /^[A-ZÀ-Ý][A-ZÀ-Ý ]{2,30}$/.test(t) && !/^\d{3}$/.test(t)){
+      if(pend.nome.indexOf(t) < 0 && t.split(' ').length <= 5) pend.nome = (pend.nome + ' ' + t).trim();
+    }
+  });
+  cores.forEach(c=>{
+    c.nome = c.nome.replace(/[\s,]+\b\d{3}\b/g,' ').replace(/\s+/g,' ').replace(/^[\s,]+|[\s,]+$/g,'');
+  });
+  return cores;
+}
+
+/* ---------- OPCIONAIS ---------- */
+function lpBlocoOpcionais(ws){
+  const top0 = lpTopoDoBlocoOpcionais(ws);
+  if(top0 == null) return [];
+  const depois = ws.filter(w=>w.top > top0 && (w.t === 'Opcionais' || w.t === 'Page')).map(w=>w.top);
+  const top1 = depois.length ? Math.min.apply(null,depois) : Math.max.apply(null, ws.map(w=>w.top));
+  const area = ws.filter(w=>w.top > top0 && w.top < top1);
+  const opcs = [];
+  let atual = null;
+  lpAgrupar(area).forEach(linha=>{
+    const txt = lpTexto(linha).replace(/\s+/g,' ').trim();
+    if(!txt) return;
+    if(/^(Incompat|Vínculos|Cores|Revest\.)/.test(txt)) return;
+    let m = txt.match(/^([A-Z0-9]{3})\s{1,}(.+?)\s{2,}([0-9][0-9\.]*,[0-9]{2})$/);
+    if(!m) m = txt.match(/^([A-Z0-9]{3})\s{1,}(.+?)\s+([0-9][0-9\.]*,[0-9]{2})$/);
+    if(m){
+      atual = {codigo:m[1], nome:m[2].trim(), preco:m[3], descricao:''};
+      opcs.push(atual);
+      return;
+    }
+    const m2 = txt.match(/^([A-Z0-9]{3})\s+(.+)$/);
+    if(m2 && !/^\d/.test(txt)){
+      atual = {codigo:m2[1], nome:m2[2].trim(), preco:'', descricao:''};
+      opcs.push(atual);
+      return;
+    }
+    if(atual !== null && txt.indexOf('Page') !== 0){
+      const c1 = txt.slice(0,1);
+      if(c1 === '*' || c1 === '.') return;
+      if(/^(CORES|Itens|Revest|Page)/.test(txt)) return;
+      if(txt.length > 400) return;
+      atual.descricao = (atual.descricao + ' ' + txt).trim();
+    }
+  });
+  opcs.forEach(o=>{
+    const mm = o.descricao.match(/\s([0-9][0-9\.]*,[0-9]{2})\s*$/);
+    if(mm && !o.preco) o.preco = mm[1];
+    if(o.descricao){
+      o.descricao = o.descricao.replace(/\s+/g,' ').replace(/^[\s;,\.]+|[\s;,\.]+$/g,'');
+      if(o.descricao.length < 3) o.descricao = '';
+    }
+  });
+  return opcs;
+}
+
+/* ---------- IDENTIDADE ---------- */
+function lpIdentidade(ws){
+  const txt = ws.map(w=>w.t).join(' ');
+  const m = txt.match(/Modelo\s*:?\s*([0-9A-Z]+)/i);
+  const v = txt.match(/Vers[ãa]o\s*:?\s*([A-Z0-9]+)/i);
+  const s = txt.match(/S[ée]rie\s*:?\s*([A-Z0-9]+)/i);
+  if(!(m && v && s)) return null;
+  const mc = txt.match(/Combust[íi]vel\s*:?\s*([A-ZÀ-Ý\/]+)/i);
+  const mm = txt.match(/MY\s*:?\s*(\d{4})/i);
+  /* o título vem nas primeiras linhas da ficha, antes do "MVS" */
+  let titulo = '';
+  const linhas = lpAgrupar(ws, 3).map(l=>l.map(w=>w.t).join(' ').trim()).filter(Boolean);
+  for(const l of linhas){
+    if(/^[A-Z0-9À-Ý][A-Z0-9À-Ý \.\-\/]{4,60}?\s+20\d\d$/.test(l) && !/^(MVS|Modelo|Vers)/.test(l)){
+      titulo = l.replace(/\s+/g,' ').trim(); break;
+    }
+  }
+  return {mvs:(m[1]+v[1]+s[1]).toUpperCase(), mod:m[1], ver:v[1], ser:s[1],
+    combustivel: mc ? mc[1].replace('/',' / ').trim() : '',
+    my: mm ? mm[1] : '', titulo: titulo};
+}
+
+/* a ficha completa de UMA página já convertida em palavras */
+function lpFichaDasPalavras(palavras){
+  const ws = (palavras||[]).map(w=>({t:String(w.t == null ? w.text : w.t), x:+w.x||0, top:+w.top||0}));
+  const ident = lpIdentidade(ws);
+  if(!ident) return null;
+  return {
+    mvs: ident.mvs, mod: ident.mod, ver: ident.ver, ser: ident.ser,
+    combustivel: ident.combustivel, my: ident.my, titulo: ident.titulo,
+    ficha: {
+      tec: lpBlocoTecnico(ws),
+      serie: lpBlocoSerie(ws),
+      cores: lpBlocoCores(ws),
+      opcs: lpBlocoOpcionais(ws),
+      precos: lpPrecosDasPalavras(ws),
+      combustivel: ident.combustivel,
+      my: ident.my,
+      titulo: ident.titulo
+    }
+  };
+}
+
+/* ============================================================
+   GRAVAR A FICHA COMPLETA LIDA DO ARQUIVO NO MODELO
+   (Dr. Frank, 01/01/2027)
+   A ficha do arquivo SUBSTITUI a da base: é a edição vigente, é o que a
+   fábrica publicou agora. O que NÃO se toca: o que o usuário marcou no
+   carro (`opcionaisVeiculo` do veículo) e o melhor preço fixado.
+   ============================================================ */
+function lpAplicarFichaNoModelo(modelo, ficha, origem){
+  if(!modelo || !ficha) return false;
+  let mudou = false;
+  const tec = ficha.tec && Object.keys(ficha.tec).length;
+  if(tec){ modelo.dadosTecnicos = ficha.tec; mudou = true; }
+  if(Array.isArray(ficha.serie) && ficha.serie.length){ modelo.itensSerie = ficha.serie; mudou = true; }
+  if(Array.isArray(ficha.cores) && ficha.cores.length){ modelo.cores = ficha.cores; mudou = true; }
+  if(Array.isArray(ficha.opcs) && ficha.opcs.length){
+    /* os opcionais do modelo ficam como a fábrica publicou; os que o carro
+       tem são do carro, não do modelo */
+    modelo.opcionais = ficha.opcs.map(o=>({
+      codigo:o.codigo, nome:o.nome,
+      preco: (typeof valorEmReais==='function') ? valorEmReais(o.preco) : (+String(o.preco||'').replace(/\./g,'').replace(',','.')||0),
+      descricao:o.descricao||''
+    }));
+    mudou = true;
+  }
+  if(ficha.precos && Object.keys(ficha.precos).length){
+    modelo.precos = Object.assign({}, modelo.precos||{}, ficha.precos);
+    mudou = true;
+  }
+  if(ficha.my) modelo.my = ficha.my;
+  if(ficha.titulo && !modelo.tituloFicha) modelo.tituloFicha = ficha.titulo;
+  modelo.fichaDa = origem || 'linha de produtos';
+  modelo.fichaEm = new Date().toISOString();
+  return mudou;
+}
+
+/* aplica a ficha de cada MVS lido; cria o modelo se ele não existir */
+function lpAplicarFichasCompletas(completas, origem){
+  const mvss = Object.keys(completas||{});
+  let modelos = 0, criados = 0, semCadastro = [];
+  mvss.forEach(mvs=>{
+    let m = (typeof modeloPorMvs === 'function') ? modeloPorMvs(mvs) : null;
+    if(!m){
+      const daBase = (typeof MODELOS_FIAT_BASE !== 'undefined')
+        ? MODELOS_FIAT_BASE.find(x=>String(x.mvs).toUpperCase() === mvs) : null;
+      if(daBase && typeof modeloAPartirDaFicha === 'function'){
+        const cfg = (typeof BASES_DA_FABRICA !== 'undefined' && BASES_DA_FABRICA[0]) || {id:'fiat', marca:'FIAT'};
+        m = modeloAPartirDaFicha(daBase, cfg);
+        modelosLista().push(m);
+        criados++;
+      } else {
+        semCadastro.push(mvs);
+        return;
+      }
+    }
+    if(lpAplicarFichaNoModelo(m, completas[mvs], origem)) modelos++;
+  });
+  return {modelos, criados, semCadastro};
+}
+
+/* ============================================================
+   CONSULTA DO VEÍCULO DO ESTOQUE
+   (Dr. Frank, 01/01/2027)
+   ------------------------------------------------------------
+   "todos os carros do estoque precisa mostra estas informações
+    durante a consulta a um veículo do estoque"
+
+   O que ele viu na ficha do STRADA FREEDOM CABINE DUPLA (MVS 281BKP1):
+   preços da linha de produtos com traço na maioria dos tipos de
+   faturamento. Nesse modelo a fábrica publica SÓ o Público — o pdf desta
+   edição (Dez/26) traz um único "Público: 133.490,00" na ficha dele.
+
+   O que esta tela faz:
+     · mostra o que a linha de produtos publica para o MVS do carro, com
+       o rótulo que a fábrica usa e o Público destacado;
+     · quando o tipo não existe para aquele modelo, diz POR QUE
+       ("não publicado para este modelo") em vez de um traço seco;
+     · mostra o preço lido do ARQUIVO da linha, quando ele é diferente do
+       gravado no modelo — é o teste de que a captura pegou o valor;
+     · e a ficha inteira: dados técnicos, itens de série, cores, opcionais
+       (com preço do carro), a conta do Preço de Tabela e a fábrica.
+   ============================================================ */
+
+/* Os cinco tipos de faturamento que a fábrica publica.
+   Nem toda ficha tem os cinco — é o caso do Strada Freedom, só Público. */
+const CV_TIPOS_PRECO = ['Público','Def. físico (IPI/ICMS)','Def. físico (IPI)','Taxi (IPI/ICMS)','Taxi (IPI)'];
+
+/* o preço de um tipo, aceitando o valor como texto da fábrica ou número */
+function cvValor(v){
+  if(v == null || v === '') return 0;
+  if(typeof v === 'number') return v;
+  try{ return valorEmReais(v); }catch(e){
+    return +(String(v).replace(/\./g,'').replace(',','.')) || 0;
+  }
+}
+
+/* o MVS do carro: o cadastrado ou o que vem do modelo */
+function cvMvsDoVeiculo(v){
+  if(!v) return '';
+  const m = (typeof modeloDoVeiculo==='function') ? modeloDoVeiculo(v) : null;
+  return String((v.mvs || (m && m.mvs) || '')).toUpperCase();
+}
+
+/* O mapa de preços do modelo, SÓLIDO:
+   1) o que está gravado no modelo (`precos`);
+   2) completado pelo preço público do modelo;
+   3) e pelo preço lido do arquivo da linha, quando existir e divergir.
+   Sem isso a ficha mostraria traço num modelo que tem preço. */
+function cvPrecosDoVeiculo(v){
+  const m = (typeof modeloDoVeiculo==='function') ? modeloDoVeiculo(v) : null;
+  const out = {tipo:'modelo', precos:{}, mvs:cvMvsDoVeiculo(v), modelo:m};
+  if(!m){
+    out.tipo = 'sem modelo';
+    return out;
+  }
+  const gravado = (m.precos && typeof m.precos === 'object') ? m.precos : {};
+  CV_TIPOS_PRECO.forEach(r=>{
+    const n = cvValor(gravado[r]);
+    if(n > 0.005) out.precos[r] = n;
+  });
+  /* o público é o que a conta do Preço de Tabela usa; se o mapa não tem,
+     cai no preço do modelo */
+  if(!out.precos['Público']){
+    const pub = (typeof precoPublicoDoModelo==='function') ? precoPublicoDoModelo(m) : cvValor(m.preco);
+    if(pub > 0.005) out.precos['Público'] = pub;
+  }
+  out.preco = (typeof precoPublicoDoModelo==='function') ? precoPublicoDoModelo(m) : cvValor(m.preco);
+  out.mvs = String(m.mvs || out.mvs || '').toUpperCase();
+  out.precoDa = m.precoDa || '';
+  out.precoEm = m.precoEm || '';
+  return out;
+}
+
+/* linhas da tabela de preços: cada tipo, com o valor ou o motivo do vazio */
+function cvLinhasDePreco(precos){
+  return CV_TIPOS_PRECO.map(r=>{
+    const n = (precos||{})[r] || 0;
+    return {
+      rotulo: r,
+      valor: n,
+      publicado: n > 0.005,
+      /* o Público é o único que toda ficha tem */
+      motivo: (n > 0.005) ? '' : (r === 'Público'
+        ? 'a fábrica não publicou o Público para este modelo'
+        : 'não publicado para este modelo')
+    };
+  });
+}
+
+/* os opcionais que o carro tem, com o preço (o da linha ou o corrigido) */
+function cvOpcionaisDoVeiculo(v){
+  const lista = (v && Array.isArray(v.opcionaisVeiculo)) ? v.opcionaisVeiculo : [];
+  return lista.map(o=>({
+    codigo: String(o.codigo||''),
+    nome: o.nome || String(o.codigo||''),
+    descricao: o.descricao || '',
+    preco: cvValor(o.preco),
+    ehCor: !!o.ehCor
+  }));
+}
+
+/* A CONTA DO PREÇO DE TABELA do carro, do jeito que o sistema grava */
+function cvContaDaTabela(v){
+  if(typeof contaDoPrecoDeTabela==='function') return contaDoPrecoDeTabela(v);
+  return {publico:0, cor:0, opcionais:0, total:0};
+}
+
+/* ============================================================
+   A TELA
+   ============================================================ */
+function consultarVeiculo(chassiOuId){
+  if(!chassiOuId) return;
+  const v = (typeof acharVeiculo==='function' ? acharVeiculo(chassiOuId) : null)
+         || (DB.veiculos||[]).find(x=>String(x.id)===String(chassiOuId))
+         || (typeof colecaoVendidos==='function' ? colecaoVendidos().find(x=>String(x.id)===String(chassiOuId)) : null);
+  if(!v) return alert('Veículo não encontrado.');
+
+  const pr = cvPrecosDoVeiculo(v);
+  const m = pr.modelo;
+  const linhas = cvLinhasDePreco(pr.precos);
+  const conta = cvContaDaTabela(v);
+  const ops = cvOpcionaisDoVeiculo(v);
+  const fab = (typeof situacaoFabricaDoVeiculo==='function') ? situacaoFabricaDoVeiculo(v) : null;
+  const ficha = (typeof fichaDoModelo==='function') ? fichaDoModelo(m||{}) : {dadosTecnicos:{},itensSerie:[],cores:[],opcionais:[]};
+  const reserva = (typeof reservaDoVeiculo==='function') ? reservaDoVeiculo(v) : null;
+  const vend = (typeof veicVendido==='function') ? veicVendido(v) : false;
+
+  const tec = Object.entries(ficha.dadosTecnicos || {});
+  const cor = String(v.cor||'').toUpperCase();
+
+  const corpo = `
+  <div class="cards" style="margin-bottom:12px">
+    <div class="kpi"><div class="l">Preço público (fábrica)</div>
+      <div class="v inf">${pr.precos['Público'] ? brl(pr.precos['Público']) : '<span class="amb">—</span>'}</div>
+      <div class="s">${m ? esc(m.mvs||'')+' · '+esc(m.ano||'') : 'modelo não encontrado'}</div></div>
+    <div class="kpi"><div class="l">Preço de tabela do carro</div>
+      <div class="v">${conta.total > 0.005 ? brl(conta.total) : '<span class="amb">—</span>'}</div>
+      <div class="s">público ${brl(conta.publico||0)} + cor ${brl(conta.cor||0)} + opcionais ${brl(conta.opcionais||0)}</div></div>
+    <div class="kpi"><div class="l">Pé da NF</div><div class="v">${brl(v.peNF||0)}</div>
+      <div class="s">${v.notaFiscal||v.nf ? 'NF '+esc(v.notaFiscal||v.nf) : 'sem NF'}</div></div>
+    <div class="kpi"><div class="l">Fábrica</div>
+      <div class="v ${fab && fab.saldo > 0.005 ? 'amb' : 'pos'}">${fab ? (fab.saldo > 0.005 ? brl(fab.saldo)+' em aberto' : '✔ quitada') : '—'}</div>
+      <div class="s">${fab ? 'pago '+brl(fab.pago||0)+' de '+brl(fab.total||0) : ''}</div></div>
+  </div>
+
+  <p class="hint" style="margin:0 0 12px">
+    <b>${esc(v.chassi||'—')}</b> · ${esc(v.modelo||v.veiculo||'—')} · ${esc(cor||'—')} ·
+    ${esc(v.anoModelo||'')} · natureza ${esc(natDe(v)||'—')} ·
+    ${vend ? '<b class="amb">vendido</b>' : (reserva ? 'reservado até '+fmt(reserva.ate||'') : 'disponível')}
+  </p>
+
+  <h3 class="ficha-h">Preços da linha de produtos (o que a fábrica publicou)</h3>
+  <div class="tblwrap"><table class="tbl"><thead><tr>
+    <th>Tipo de faturamento</th><th class="num">Preço</th><th>Situação na ficha</th>
+  </tr></thead><tbody>
+  ${linhas.map(l=>`<tr>
+    <td>${esc(l.rotulo)}${l.rotulo==='Público'?' <span class="tag t-ok">entra na tabela</span>':''}</td>
+    <td class="num">${l.publicado ? '<b>'+brl(l.valor)+'</b>' : '<span class="hint" style="margin:0">—</span>'}</td>
+    <td>${l.publicado ? '<span class="hint" style="margin:0">publicado</span>'
+      : '<span class="hint" style="margin:0">'+esc(l.motivo)+'</span>'}</td></tr>`).join('')}
+  </tbody></table></div>
+  <div class="hint" style="margin:5px 0 14px">
+    A edição da linha de produtos não publica os cinco tipos para todo modelo — o
+    <b>Strada Freedom Cabine Dupla</b>, por exemplo, traz só o <b>Público</b>.
+    Traço aqui é "a fábrica não publicou", não "o sistema não leu".
+    ${pr.precoDa ? '<br>Preço gravado em '+esc(dataBR(String(pr.precoEm||'').slice(0,10)))+' · origem: '+esc(pr.precoDa)+'.' : ''}
+  </div>
+
+  ${ops.length ? `<h3 class="ficha-h">Opcionais deste carro (${ops.length})</h3>
+  <div class="tblwrap"><table class="tbl"><thead><tr><th>Código</th><th>Opcional</th><th class="num">Preço</th></tr></thead><tbody>
+  ${ops.map(o=>`<tr><td>${esc(o.codigo)}</td><td>${esc(o.nome)}${o.ehCor?' <span class="tag">pintura</span>':''}
+    ${o.descricao?'<div class="hint" style="margin:0">'+esc(o.descricao)+'</div>':''}</td>
+    <td class="num">${o.preco > 0.005 ? '<b>'+brl(o.preco)+'</b>' : '<span class="hint" style="margin:0">—</span>'}</td></tr>`).join('')}
+  <tr><td></td><td><b>Total dos opcionais</b></td><td class="num"><b>${brl(ops.reduce((s,o)=>s+o.preco,0))}</b></td></tr>
+  </tbody></table></div>` : '<h3 class="ficha-h">Opcionais deste carro</h3><div class="hint">Nenhum opcional marcado neste carro.</div>'}
+
+  ${(ficha.cores||[]).length ? `<h3 class="ficha-h">Cores que a fábrica oferece (${ficha.cores.length})${cor?' · este carro é '+esc(cor):''}</h3>
+  <div style="display:flex;flex-wrap:wrap;gap:5px">
+    ${ficha.cores.map(c=>{
+      const minha = String(c.nome||'').toUpperCase() === cor || String(c.codigo||'') === String(v.corExt||'');
+      return `<span class="tag" style="font-weight:${minha?'700':'500'};${minha?'border-color:#22c55e':''}">${esc(c.codigo||'')} ${esc(c.nome||'')}${minha?' ✔':''}</span>`;
+    }).join('')}
+  </div>` : ''}
+
+  ${tec.length ? `<h3 class="ficha-h">Dados técnicos (${tec.length})</h3>
+  <div class="tblwrap"><table class="tbl"><tbody>
+    ${tec.map(([k,x])=>`<tr><td style="width:45%">${esc(k)}</td><td><b>${esc(x)}</b></td></tr>`).join('')}
+  </tbody></table></div>` : ''}
+
+  ${(ficha.itensSerie||[]).length ? `<h3 class="ficha-h">Itens de série (${ficha.itensSerie.length})</h3>
+  <div style="display:flex;flex-wrap:wrap;gap:4px">
+    ${ficha.itensSerie.map(i=>`<span class="tag" style="font-weight:500;white-space:normal">${esc(i)}</span>`).join('')}
+  </div>` : ''}
+
+  <h3 class="ficha-h">Faturamento e fábrica</h3>
+  <div class="tblwrap"><table class="tbl"><tbody>
+    <tr><td style="width:45%">Faturamento da fábrica</td><td><b>${esc(nomeCondicao(v.condicao||v.fpag||'—'))}</b></td></tr>
+    <tr><td>Data de faturamento</td><td><b>${v.dataFaturamento?fmt(v.dataFaturamento):'—'}</b></td></tr>
+    <tr><td>Juros da fábrica (até hoje)</td><td><b>${brl((typeof juroEfetivoFabrica==='function')?juroEfetivoFabrica(v):0)}</b></td></tr>
+    <tr><td>Custo do carro</td><td><b>${brl((typeof custoFabrica==='function')?custoFabrica(v):0)}</b></td></tr>
+    <tr><td>Pago à fábrica</td><td><b>${brl((typeof pagoFabrica==='function')?pagoFabrica(v.chassi):0)}</b></td></tr>
+  </tbody></table></div>
+  <div class="hint" style="margin:6px 0 0">
+    ${m ? 'Modelo na linha: '+esc(m.modelo||'')+' ('+esc(m.mvs||'')+').' : 'Este carro não está casado com nenhum modelo da linha de produtos — use ✏️ Editar e escolha o modelo na lista.'}
+  </div>
+
+  <div class="mfoot">
+    ${pode('estoque','edit')?`<button class="b sec" onclick="formVeiculo('${esc(v.chassi||v.id)}')">✏️ Editar</button>`:''}
+    <button class="b" onclick="fechar()">Fechar</button>
+  </div>`;
+
+  modal('Consultar veículo · ' + esc(v.chassi||''), corpo);
 }
 
 /* ============================================================
