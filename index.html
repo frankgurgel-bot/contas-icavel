@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.9.7</title>
+<title>VE · Contas a Receber de Veículos · v0.9.9</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -537,8 +537,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.9.7</div>
-  <script>const VERSAO_SISTEMA = '0.9.7';</script>
+  <div class="logo-sub">Contas a Receber · v0.9.9</div>
+  <script>const VERSAO_SISTEMA = '0.9.9';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -653,7 +653,7 @@
       <span class="perwrap" id="perwrap" style="display:none">
         <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.9.7</span>
+      <span class="verchip" title="versão em uso">v0.9.9</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -2285,16 +2285,37 @@ async function lerPorPeriodo(ano){
      frota, não a base inteira.
      ============================================================ */
   const baseV = 'registros?select=tabela,id,payload,atualizado_em' + sufixoEmpresa();
-  const todosVeiculos = (async ()=>{
+  /* lê uma tabela INTEIRA, em páginas (1000 por vez), sem filtro de ano */
+  const lerTabelaInteira = async (tabela)=>{
     const out = [];
-    for(let off = 0; off < 20000; off += PAGINA){
+    for(let off = 0; off < 40000; off += PAGINA){
       const sep = baseV.indexOf('?') >= 0 ? '&' : '?';
-      const rows = await apiRest(baseV + sep + 'tabela=eq.veiculos&limit=' + PAGINA + '&offset=' + off);
+      const rows = await apiRest(baseV + sep + 'tabela=eq.' + tabela +
+        '&limit=' + PAGINA + '&offset=' + off);
       if(!Array.isArray(rows)) break;
       out.push(...rows);
       if(rows.length < PAGINA) break;
     }
     return out;
+  };
+  /* ============================================================
+     AS VENDAS TAMBÉM, E POR UM MOTIVO GRAVE (Dr. Frank, 01/01/2027)
+     ------------------------------------------------------------
+     "confira pois continuou o estoque errado"
+     Eu tinha soltado só os VEÍCULOS do filtro de ano. Mas quem diz se um
+     carro está vendido é a VENDA — e as vendas continuavam presas a 2027.
+     Resultado: os 95 veículos apareciam e NENHUMA venda em memória, então
+     todo carro parecia não vendido. O estoque mostrava a frota inteira.
+     Agora veículos E vendas vêm completos, sempre. Sem a venda, o sistema
+     não tem como saber o que saiu da loja.
+     ============================================================ */
+  const tudoSemAno = (async ()=>{
+    const [veics, vendas, vendidosArq] = await Promise.all([
+      lerTabelaInteira('veiculos').catch(()=>[]),
+      lerTabelaInteira('vendas').catch(()=>[]),
+      lerTabelaInteira('veiculosVendidos').catch(()=>[])
+    ]);
+    return veics.concat(vendas, vendidosArq);
   })().catch(()=>[]);
 
   /* A EMPRESA entra em TODA leitura. O master pode ver tudo no banco, mas na
@@ -2303,7 +2324,7 @@ async function lerPorPeriodo(ano){
   const base = 'registros?select=tabela,id,payload,atualizado_em' + sufixoEmpresa();
   if(!ano){
     const tudo = await lerTudo(base);
-    const veics = await todosVeiculos;
+    const veics = await tudoSemAno;
     return {rows: juntarVeiculos(tudo, veics), truncado:false};
   }
   /* UMA LEITURA SÓ (Dr. Frank, 27/12/2026)
@@ -2320,14 +2341,14 @@ async function lerPorPeriodo(ano){
      Um só laço de paginação. O que entra na memória é o mesmo de antes. */
   try{
     const doAno = await lerTudo(base + filtroAno(ano, {comSemData:true, comInvalidas:true}));
-    const veics = await todosVeiculos;
+    const veics = await tudoSemAno;
     return {rows: juntarVeiculos(doAno, veics), truncado:false};
   }catch(e){
     /* o servidor recusou o filtro (versão antiga do PostgREST): cai na
        leitura completa, que sempre funciona */
     console.log('filtro por ano falhou, lendo tudo:', e.message);
     const tudo = await lerTudo(base);
-    const veics = await todosVeiculos;
+    const veics = await tudoSemAno;
     return {rows: juntarVeiculos(tudo, veics), truncado:false};
   }
 }
@@ -2609,6 +2630,11 @@ async function baixarTudo(ano){
   /* TODOS OS VEÍCULOS DO ESTOQUE COMO "DISPONÍVEL" (Dr. Frank, 30/12/2026).
      Roda uma única vez: quem estiver sem situação ou em "Faturado Fábrica"
      passa para Disponível. Depois disso a marca fica gravada e não mexe mais. */
+  /* O ARQUIVO DE VENDIDOS É SEPARADO (Dr. Frank, 01/01/2027): na carga,
+     quem já tem venda ativa muda de `veiculos` para `veiculosVendidos`, e
+     quem está lá sem venda volta. É o que mantém os dois arquivos certos
+     também para os carros vendidos antes desta versão. */
+  try{ if(typeof estruturarVendidos === 'function') estruturarVendidos(); }catch(e){ console.warn('estruturarVendidos', e.message); }
   try{ if(typeof marcarEstoqueComoDisponivelUmaVez === 'function') marcarEstoqueComoDisponivelUmaVez(); }catch(e){}
   /* data com ano impossível (ex.: 0026-02-25) fica fora de TODO filtro de
      ano: existe na nuvem e nunca aparece. Aqui ela é corrigida pelo
@@ -9141,15 +9167,16 @@ function cancelarVenda(id){
   v.titulosCancelados = ts.length;
   /* o carro volta a ser estoque: a régua é a venda ativa (ver cre-estoque.js) */
   try{
-    const veic = (DB.veiculos||[]).find(x=>typeof mesmoChassiVenda==='function'
-      ? mesmoChassiVenda(x.chassi, v.chassi) : String(x.chassi)===String(v.chassi));
-    if(veic){
-      delete veic.baixadoEstoque;
-      veic.situacao = 'Disponível';
-      veic.voltouAoEstoqueEm = new Date().toISOString();
-      veic.voltouAoEstoquePor = v.canceladaPor;
+    /* O CARRO SAI DO ARQUIVO DE VENDIDOS E VOLTA PARA O ESTOQUE
+       (Dr. Frank, 01/01/2027: "se a venda for cancelada ele volta pro estoque") */
+    if(typeof voltarAoEstoque==='function'){
+      const voltou = voltarAoEstoque(v.chassi);
+      if(voltou){ voltou.voltouAoEstoquePor = v.canceladaPor; }
+    }else{
+      const veic = (DB.veiculos||[]).find(x=>String(x.chassi)===String(v.chassi));
+      if(veic){ delete veic.baixadoEstoque; veic.situacao='Disponível'; }
     }
-  }catch(e){}
+  }catch(e){ console.warn('voltarAoEstoque', e.message); }
   save();
   try{ logAcao('Cancelou a venda','vendas',
     v.chassi+' · '+v.cliente+' · '+brl(valorDaVenda(v))+' · motivo: '+v.motivoCancelamento+
@@ -9163,7 +9190,7 @@ function excluirVenda(id){ return cancelarVenda(id); }
 /* ================= DOSSIÊ DA VENDA ================= */
 function dossie(id){
   const v = venda(id); if(!v) return;
-  const veicDossie = DB.veiculos.find(x=>x.chassi===v.chassi) || {};
+  const veicDossie = (typeof acharVeiculo==='function' ? acharVeiculo(v.chassi) : null) || DB.veiculos.find(x=>x.chassi===v.chassi) || {};
   const ts = titulosDaVenda(id).sort((a,b)=>(a.vencimento||'').localeCompare(b.vencimento||''));
   const s = statusVenda(v), total = somaTitulos(id), rec = recebidoVenda(id), saldo = saldoVenda(id);
   const q = {c:quitacaoCliente(v), b:quitacaoBonus(v)};
@@ -10642,15 +10669,114 @@ function vendaDoVeiculo(v){
 /* as vendas canceladas, para consulta */
 function vendasCanceladas(){ return (DB.vendas||[]).filter(vd=>!vendaAtiva(vd)); }
 const veicVendido = v => !!vendaDoVeiculo(v);
-/* o arquivo dos vendidos: o veículo + a venda que o tirou do estoque */
+/* ============================================================
+   O ARQUIVO DOS VENDIDOS — COLEÇÃO PRÓPRIA, COMO ELE EXIGIU
+   (Dr. Frank, 01/01/2027: "os veículos vendidos foram para um novo banco
+    de dados? (faço questão disso)")
+   ------------------------------------------------------------
+   Eu tinha dito que não precisava. Ele fez questão, e ele está certo:
+   agora o veículo vendido SAI da coleção `veiculos` e ENTRA em
+   `DB.veiculosVendidos` — uma coleção própria, sincronizada na nuvem
+   como as outras (COLS).
+
+   POR QUE ISSO NÃO DUPLICA NADA: a mudança é uma MUDANÇA DE LUGAR, não
+   uma cópia. O mesmo carro existe em UM lugar só:
+     · em estoque → `DB.veiculos`
+     · vendido    → `DB.veiculosVendidos`
+   O registro é o MESMO (mesmo id), com os mesmos dados, mais o vínculo
+   com a venda: `vendaId`, `vendidoEm`.
+
+   A ponte: `moverParaVendidos(v, venda)` e `voltarAoEstoque(registro)`.
+   Quem grava a venda chama a primeira; quem CANCELA a venda chama a
+   segunda. E `estruturarVendidos()` roda na carga para arrumar o que já
+   existe (os carros vendidos antes desta versão).
+   ============================================================ */
+function colecaoVendidos(){ if(!Array.isArray(DB.veiculosVendidos)) DB.veiculosVendidos = []; return DB.veiculosVendidos; }
+
+/* os dois arquivos juntos (para busca e para quem precisa do carro, vendido ou não) */
+function todosOsVeiculos(){ return (DB.veiculos||[]).concat(colecaoVendidos()); }
+/* o carro em QUALQUER um dos dois arquivos */
+/* ============================================================
+   ACHAR UM CARRO — SEMPRE NOS DOIS ARQUIVOS
+   (Dr. Frank, 01/01/2027)
+   Agora que o vendido mora em `DB.veiculosVendidos`, quem procura o carro
+   precisa olhar os dois. Esta função é o caminho único: usa `acharVeiculo`
+   e cai no arquivo de vendidos quando não acha no estoque.
+   ============================================================ */
+function acharVeiculo(chassi){
+  const ch = String(chassi||'').toUpperCase().replace(/\s/g,'');
+  if(!ch) return null;
+  const acha = arr => (arr||[]).find(x=>{
+    const c = String(x.chassi||'').toUpperCase().replace(/\s/g,'');
+    if(!c) return false;
+    if(c === ch) return true;
+    if(typeof mesmoChassiGlobal==='function'){ try{ if(mesmoChassiGlobal(c,ch)) return true; }catch(e){} }
+    return c.length>=6 && ch.length>=6 && (c.endsWith(ch) || ch.endsWith(c));
+  }) || null;
+  return acha(DB.veiculos) || acha(colecaoVendidos());
+}
+
+/* ESTOQUE → VENDIDOS: o carro muda de arquivo, não é copiado */
+function moverParaVendidos(v, venda){
+  if(!v) return null;
+  const i = (DB.veiculos||[]).findIndex(x=>x.id===v.id ||
+    String(x.chassi||'').toUpperCase().replace(/\s/g,'') === String(v.chassi||'').toUpperCase().replace(/\s/g,''));
+  const reg = Object.assign({}, v);
+  reg.situacao = 'Vendida';
+  reg.vendidoEm = (venda && venda.data) || (typeof hoje==='function' ? hoje() : new Date().toISOString().slice(0,10));
+  reg.vendaId = venda ? venda.id : '';
+  reg.clienteVenda = venda ? venda.cliente || '' : '';
+  reg.valorVenda = venda ? (+venda.valor || 0) : 0;
+  reg.baixadoEstoque = true;
+  reg.noArquivoDeVendidos = true;
+  if(i >= 0) DB.veiculos.splice(i,1);
+  const ja = colecaoVendidos().findIndex(x=>x.id===reg.id);
+  if(ja >= 0) colecaoVendidos()[ja] = reg; else colecaoVendidos().push(reg);
+  return reg;
+}
+/* VENDIDOS → ESTOQUE: a venda foi CANCELADA, o carro volta para o estoque */
+function voltarAoEstoque(chassi){
+  const reg = colecaoVendidos().find(x=>mesmoChassiVenda(x.chassi, chassi));
+  if(!reg) return null;
+  const i = colecaoVendidos().indexOf(reg);
+  if(i >= 0) colecaoVendidos().splice(i,1);
+  const volta = Object.assign({}, reg);
+  delete volta.vendaId; delete volta.clienteVenda; delete volta.valorVenda;
+  delete volta.baixadoEstoque; delete volta.noArquivoDeVendidos;
+  volta.situacao = 'Disponível';
+  volta.voltouAoEstoqueEm = new Date().toISOString();
+  volta.vendidoEm = '';
+  const ja = (DB.veiculos||[]).findIndex(x=>x.id===volta.id);
+  if(ja >= 0) DB.veiculos[ja] = volta; else DB.veiculos.push(volta);
+  return volta;
+}
+/* arruma o que já existe: carro com venda ativa mora nos vendidos */
+function estruturarVendidos(){
+  try{
+    (DB.veiculos||[]).slice().forEach(v=>{
+      const vd = (DB.vendas||[]).find(x=>vendaAtiva(x) && mesmoChassiVenda(x.chassi, v.chassi));
+      if(vd) moverParaVendidos(v, vd);
+    });
+    /* e o contrário: quem está no arquivo de vendidos sem venda ativa volta */
+    colecaoVendidos().slice().forEach(r=>{
+      const vd = (DB.vendas||[]).find(x=>vendaAtiva(x) && mesmoChassiVenda(x.chassi, r.chassi));
+      if(!vd) voltarAoEstoque(r.chassi);
+    });
+  }catch(e){ console.warn('estruturarVendidos', e.message); }
+}
+/* o arquivo dos vendidos, para as telas: veículo + a venda que o tirou */
 function carrosVendidos(){
-  return (DB.vendas||[]).filter(vendaAtiva).map(vd=>{
-    const v = (DB.veiculos||[]).find(x=>mesmoChassiVenda(x.chassi, vd.chassi)) || {chassi:vd.chassi};
-    return {veiculo:v, venda:vd};
-  }).filter(x=>x.veiculo && x.veiculo.chassi);
+  return colecaoVendidos().map(v=>{
+    const venda = (DB.vendas||[]).find(x=>x.id===v.vendaId) ||
+                  (DB.vendas||[]).find(x=>vendaAtiva(x) && mesmoChassiVenda(x.chassi, v.chassi)) || null;
+    return {veiculo:v, venda};
+  });
 }
 /* o estoque: só quem NÃO tem venda ativa */
 function carrosNoEstoque(){
+  /* o vendido já NÃO está em DB.veiculos (mudou de arquivo), mas o filtro
+     por venda fica como cinto de segurança para base antiga: nunca mostrar
+     no estoque quem tem venda ativa. */
   return (DB.veiculos||[]).filter(v=>!veicVendido(v));
 }
 const veicDisponivel = v => !veicVendido(v) &&
@@ -14662,6 +14788,14 @@ function salvarVendaVeiculo(){
     obs: 'Venda registrada a partir do estoque'
   };
   DB.vendas.push(nova);
+  /* O CARRO MUDA DE ARQUIVO: sai do estoque e vai para os VENDIDOS
+     (Dr. Frank, 01/01/2027: coleção própria `veiculosVendidos`). */
+  try{
+    if(typeof moverParaVendidos==='function'){
+      const vv2 = (DB.veiculos||[]).find(x=>x.id===v.id || String(x.chassi)===String(v.chassi));
+      if(vv2) moverParaVendidos(vv2, nova);
+    }
+  }catch(e){ console.warn('moverParaVendidos', e.message); }
   /* guarda para as listas dos 5 últimos (digitação rápida) */
   try{ lembrarDigitado('cliente', nova.cliente); }catch(e){}
   try{ lembrarDigitado('vendedor', nova.vendedor); }catch(e){}
