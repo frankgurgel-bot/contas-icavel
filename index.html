@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VE · Contas a Receber de Veículos · v0.9.9</title>
+<title>VE · Contas a Receber de Veículos · v0.9.10</title>
 <style>
   :root{
     --bg:#0d121d; --panel:#151c2b; --panel2:#1c2537; --line:#28324a; --line2:#334056;
@@ -537,8 +537,8 @@
   <!-- O NOME DO ALTO É A EMPRESA EM USO (Dr. Frank, 25/12/2026):
        mostra ICAVEL ou ASSISVEL conforme a empresa em que se entrou. -->
   <div class="logo" id="logo-empresa"><span class="mark" id="logo-mark">IC</span><span id="logo-nome">ICAVEL</span><span class="d">.</span></div>
-  <div class="logo-sub">Contas a Receber · v0.9.9</div>
-  <script>const VERSAO_SISTEMA = '0.9.9';</script>
+  <div class="logo-sub">Contas a Receber · v0.9.10</div>
+  <script>const VERSAO_SISTEMA = '0.9.10';</script>
   <!-- LEITOR DE PDF (Dr. Frank, 27/12/2026): desenha a página no canvas, o que
        permite o MESMO zoom da imagem — o iframe do navegador travava o zoom.
        Se não carregar (sem internet), o visor cai para uma aba nova do PDF. -->
@@ -650,10 +650,15 @@
            para mudar de empresa, sair para a tela de usuário e senha.
            A empresa em uso aparece no alto, no nome da esquerda. -->
       <span class="perwrap" id="empwrap" style="display:none"></span>
+      <!-- O FILTRO DE ANO SAIU DO TOPO (Dr. Frank, 01/01/2027)
+           "pode tirar o filtro 2027, só deve existir em relatórios"
+           O ano não manda mais em tela nenhuma: as telas mostram sempre a
+           realidade inteira (estoque, vendidos, títulos). Quem recorta
+           período é o RELATÓRIO, com mês, período e ano. -->
       <span class="perwrap" id="perwrap" style="display:none">
-        <select id="sel-ano" onchange="trocarAno(this.value)" title="Ano das movimentações"></select>
+        <select id="sel-ano" onchange="relatorioTrocarAno(this.value)" title="Ano dos relatórios" style="display:none"></select>
       </span>
-      <span class="verchip" title="versão em uso">v0.9.9</span>
+      <span class="verchip" title="versão em uso">v0.9.10</span>
       <span id="topo-user"></span>
       <button class="b sec sm" id="btn-instalar" style="display:none;white-space:nowrap" onclick="instalarApp()" title="Instalar o app neste aparelho (Windows, Mac, Android ou iPhone)">⬇ <span class="inst-txt">Instalar app</span></button>
       <button class="b sec sm" onclick="trocarSenha()" title="Trocar senha">🔑 <span class="lbl-txt">Senha</span></button>
@@ -1366,11 +1371,34 @@
   <section class="view" id="v-relatorios">
     <h1>Relatórios</h1>
     <p class="sub">Escolha o relatório, ajuste o período e imprima em PDF ou exporte em CSV.</p>
-    <div class="bar">
-      <label class="hint" style="margin:0">De</label><input id="rep-ini" type="date">
-      <label class="hint" style="margin:0">até</label><input id="rep-fim" type="date">
-      <button class="b sec" onclick="periodoPadrao()">Mês atual</button>
-      <span id="rep-periodo-hint" class="hint" style="margin:0"></span>
+    <!-- OS FILTROS DO RELATÓRIO (Dr. Frank, 01/01/2027)
+         "só deve existir em relatórios que terá os seguintes filtros:
+          mês, período e ano" -->
+    <div class="card no-print" style="margin:0 0 10px">
+      <div class="grid" style="align-items:end">
+        <div class="fld"><label>MÊS</label>
+          <select id="rep-mes" onchange="relatorioEscolherMes(this.value)" style="width:100%">
+            <option value="">— escolha o mês —</option>
+            <option value="1">Janeiro</option><option value="2">Fevereiro</option>
+            <option value="3">Março</option><option value="4">Abril</option>
+            <option value="5">Maio</option><option value="6">Junho</option>
+            <option value="7">Julho</option><option value="8">Agosto</option>
+            <option value="9">Setembro</option><option value="10">Outubro</option>
+            <option value="11">Novembro</option><option value="12">Dezembro</option>
+          </select></div>
+        <div class="fld"><label>ANO</label>
+          <select id="rep-ano" onchange="relatorioEscolherAno(this.value)" style="width:100%"></select></div>
+        <div class="fld"><label>PERÍODO — de</label>
+          <input id="rep-ini" type="date"></div>
+        <div class="fld"><label>PERÍODO — até</label>
+          <input id="rep-fim" type="date"></div>
+      </div>
+      <div class="bar" style="margin:8px 0 0">
+        <button class="b sec sm" onclick="relatorioDoMesAtual()">Mês atual</button>
+        <button class="b sec sm" onclick="relatorioDoAnoAtual()">Ano atual</button>
+        <button class="b sec sm" onclick="relatorioLimparFiltros()">Limpar</button>
+        <span id="rep-periodo-hint" class="hint" style="margin:0"></span>
+      </div>
     </div>
     <div class="rep-opt no-print">
       <button onclick="relCarteira()"><b>1 · Carteira por situação</b><span>Carros quitados, parcialmente quitados e em aberto, com saldo e composição</span></button>
@@ -2309,13 +2337,22 @@ async function lerPorPeriodo(ano){
      Agora veículos E vendas vêm completos, sempre. Sem a venda, o sistema
      não tem como saber o que saiu da loja.
      ============================================================ */
+  /* ============================================================
+     O ANO SAIU DA CARGA INTEIRA (Dr. Frank, 01/01/2027)
+     ------------------------------------------------------------
+     "pode tirar o filtro 2027, só deve existir em relatórios"
+     Antes, TODA a base vinha recortada pelo ano escolhido no topo. Na
+     virada do ano isso escondeu os carros, as vendas e os títulos de 2026.
+     Agora o sistema carrega TUDO, de todos os anos, e quem recorta período
+     é o RELATÓRIO (mês, período e ano). É o que acaba com a classe inteira
+     de defeitos de virada de ano.
+     ============================================================ */
   const tudoSemAno = (async ()=>{
-    const [veics, vendas, vendidosArq] = await Promise.all([
-      lerTabelaInteira('veiculos').catch(()=>[]),
-      lerTabelaInteira('vendas').catch(()=>[]),
-      lerTabelaInteira('veiculosVendidos').catch(()=>[])
-    ]);
-    return veics.concat(vendas, vendidosArq);
+    const pedacos = [];
+    for(const t of COLS){
+      try{ pedacos.push(...await lerTabelaInteira(t)); }catch(e){}
+    }
+    return pedacos;
   })().catch(()=>[]);
 
   /* A EMPRESA entra em TODA leitura. O master pode ver tudo no banco, mas na
@@ -3877,12 +3914,14 @@ async function iniciarAppNuvem(){
   salvarLog('Login', 'sessao', '');
   if(typeof concluirConciliacaoAtrasada === 'function') concluirConciliacaoAtrasada();
   if(typeof marcarUso === 'function') marcarUso();
-  /* seletor de período: só existe na versão nuvem */
+  /* O SELETOR DE ANO DO TOPO NÃO EXISTE MAIS (Dr. Frank, 01/01/2027):
+     "pode tirar o filtro 2027, só deve existir em relatórios".
+     O ano agora é filtro do RELATÓRIO. Nada aqui recorta a carga. */
   const w = document.getElementById('perwrap');
-  if(w){ w.style.display = 'flex'; if(typeof montarSeletorAno === 'function') montarSeletorAno(); }
+  if(w) w.style.display = 'none';
   const lbl = document.getElementById('ano-lbl');
-  if(lbl) lbl.style.display = 'block';
-  if(typeof pintarSeletorAno === 'function') pintarSeletorAno();
+  if(lbl) lbl.style.display = 'none';
+  try{ if(typeof relatorioMontarAnos === 'function') relatorioMontarAnos(); }catch(e){}
 }
 
 /* ============================================================
@@ -8634,6 +8673,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   if(b.dataset.v === 'boncfg' && typeof renderConfigNegociacao==='function'){ try{ renderConfigNegociacao(); }catch(e){ console.warn('boncfg', e.message); } }
   if(b.dataset.v === 'bonchassi' && typeof renderBonusPorChassi==='function'){ try{ renderBonusPorChassi(); }catch(e){ console.warn('bonchassi', e.message); } }
   if(b.dataset.v === 'cfrregras' && typeof renderConferenciaRegras==='function'){ try{ renderConferenciaRegras(); }catch(e){ console.warn('cfrregras', e.message); } }
+  if(b.dataset.v === 'relatorios' && typeof relatorioMontarAnos==='function'){ try{ relatorioMontarAnos(); }catch(e){ console.warn('rel-ano', e.message); } }
   if(b.dataset.v === 'confestoque' && typeof renderConferenciaEstoque==='function'){ try{ if(val('cf-estoque')) renderConferenciaEstoque(); }catch(e){ console.warn('confestoque', e.message); } }
   if(b.dataset.v === 'adequacao' && typeof renderAdequacao==='function'){ try{ renderAdequacao(); }catch(e){ console.warn('adequacao', e.message); } }
   if(b.dataset.v === 'recebimento' && typeof renderRecebimento==='function'){ try{ renderRecebimento(); }catch(e){} }
@@ -10569,6 +10609,97 @@ if(typeof ligarMiniaturasAutomaticas==='function') setTimeout(ligarMiniaturasAut
 if(typeof travarValidacaoDoModal==='function') travarValidacaoDoModal();
 periodoPadrao();
 iniciarSessao();
+
+/* ============================================================
+   OS FILTROS DO RELATÓRIO: MÊS, PERÍODO E ANO
+   (Dr. Frank, 01/01/2027)
+   ------------------------------------------------------------
+   "pode tirar o filtro 2027, só deve existir em relatórios que terá os
+    seguintes filtros: mês, período e ano"
+   O filtro do topo saiu. Aqui o ano é só uma conveniência que PREENCHE o
+   período (de 01/01 a 31/12), e o mês preenche o mês inteiro. O relatório
+   continua lendo `rep-ini` e `rep-fim`, então todos os relatórios que já
+   existem passam a obedecer sem precisar de mudança.
+   ============================================================ */
+function relatorioAnosDisponiveis(){
+  const set = new Set();
+  const atual = new Date().getFullYear();
+  set.add(atual);
+  const olha = (arr, campos)=>{
+    (arr||[]).forEach(x=>{
+      campos.forEach(c=>{
+        const a = String(x[c]||'').slice(0,4);
+        if(/^\d{4}$/.test(a)) set.add(Number(a));
+      });
+    });
+  };
+  olha(DB.vendas, ['data']);
+  olha(DB.veiculos, ['dataFaturamento','dataCompra','data']);
+  olha(DB.titulos, ['emissao','vencimento']);
+  olha(DB.recebimentos, ['data']);
+  return [...set].sort((a,b)=>b-a);
+}
+function relatorioMontarAnos(){
+  const sel = document.getElementById('rep-ano');
+  if(!sel) return;
+  const anos = relatorioAnosDisponiveis();
+  const atual = String(new Date().getFullYear());
+  sel.innerHTML = '<option value="">todos os anos</option>' +
+    anos.map(a=>`<option value="${a}" ${String(a)===atual?'selected':''}>${a}</option>`).join('');
+}
+function relatorioEscolherAno(ano){
+  const a = Number(ano);
+  if(!a){ /* todos os anos = sem recorte */ setv('rep-ini',''); setv('rep-fim',''); renderPeriodoHint(); return; }
+  setv('rep-ini', a + '-01-01');
+  setv('rep-fim', a + '-12-31');
+  const m = document.getElementById('rep-mes'); if(m) m.value = '';
+  renderPeriodoHint();
+}
+function relatorioEscolherMes(mes){
+  const m = Number(mes);
+  if(!m) return;
+  /* O ANO VEM DO CAMPO, e o campo é preenchido por quem o criou (o ano
+     corrente). Se o usuário escolheu "todos os anos", o mês usa o ano de
+     HOJE — mas nesse caso o próprio campo volta a mostrar esse ano, para a
+     tela não dizer uma coisa e o período dizer outra. */
+  const sel = document.getElementById('rep-ano');
+  let ano = Number((sel && sel.value) || 0);
+  if(!ano){
+    ano = new Date().getFullYear();
+    if(sel) sel.value = String(ano);
+  }
+  const ultimo = new Date(ano, m, 0).getDate();
+  const mm = String(m).padStart(2,'0');
+  setv('rep-ini', ano + '-' + mm + '-01');
+  setv('rep-fim', ano + '-' + mm + '-' + String(ultimo).padStart(2,'0'));
+  renderPeriodoHint();
+}
+function relatorioDoMesAtual(){
+  const d = new Date();
+  const sel = document.getElementById('rep-ano');
+  if(sel) sel.value = String(d.getFullYear());
+  const m = document.getElementById('rep-mes');
+  if(m) m.value = String(d.getMonth()+1);
+  periodoPadrao();
+}
+function relatorioDoAnoAtual(){
+  const d = new Date();
+  const sel = document.getElementById('rep-ano');
+  if(sel) sel.value = String(d.getFullYear());
+  const m = document.getElementById('rep-mes'); if(m) m.value = '';
+  setv('rep-ini', d.getFullYear() + '-01-01');
+  setv('rep-fim', d.getFullYear() + '-12-31');
+  renderPeriodoHint();
+}
+function relatorioLimparFiltros(){
+  const m = document.getElementById('rep-mes'); if(m) m.value = '';
+  const a = document.getElementById('rep-ano'); if(a) a.value = '';
+  setv('rep-ini',''); setv('rep-fim','');
+  renderPeriodoHint();
+}
+/* o 'sel-ano' antigo do topo não mexe mais no banco: se algum caminho
+   antigo chamar, cai aqui e só mexe no filtro do relatório */
+function relatorioTrocarAno(ano){ relatorioEscolherAno(ano); }
 
 /* ============================================================
    ICAVEL · SISTEMA DEFINITIVO — ESTOQUE, VEÍCULOS, BOLETOS,
